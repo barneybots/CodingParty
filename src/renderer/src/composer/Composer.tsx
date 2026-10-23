@@ -83,6 +83,9 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
       await Promise.all(
         recipients.map((r) => window.spacepart.pty.submit(r.id, expandMentions(text, nodes, r.data.kind)))
       )
+      for (const r of recipients) {
+        useWorkspace.getState().logActivity({ from: 'voce', to: r.id, kind: 'composer', summary: text })
+      }
       setDraft(targetId, '')
       closeComposer()
       if (target.type === 'terminal') focusTerminal(rf, targetId)

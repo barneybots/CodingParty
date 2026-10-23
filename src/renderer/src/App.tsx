@@ -1,4 +1,5 @@
 import { Canvas } from './canvas/Canvas'
+import { Icon } from './components/Icon'
 import { Logo } from './components/Logo'
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
 import { FloorDialog } from './dialogs/FloorDialog'
@@ -12,6 +13,8 @@ export function App(): React.JSX.Element {
   const agentCount = useWorkspace((s) => s.nodes.filter((n) => n.type === 'terminal').length)
   const waiting = useWorkspace((s) => s.nodes.filter((n) => s.attention[n.id]).length)
   const working = useWorkspace((s) => s.nodes.filter((n) => s.status[n.id] === 'working').length)
+  const activityOpen = useWorkspace((s) => s.activityOpen)
+  const unread = useWorkspace((s) => s.activityUnread)
 
   return (
     <div className="app">
@@ -28,6 +31,14 @@ export function App(): React.JSX.Element {
             {waiting} esperando você
           </span>
         )}
+        <button
+          className={`titlebar__activity${activityOpen ? ' is-active' : ''}`}
+          title="Atividade entre os agentes · Ctrl+Shift+L"
+          onClick={() => useWorkspace.getState().setActivityOpen(!activityOpen)}
+        >
+          <Icon name="activity" size={16} />
+          {unread > 0 && <span className="titlebar__badge">{unread > 99 ? '99+' : unread}</span>}
+        </button>
         <button
           className="titlebar__settings"
           title="Configurações"

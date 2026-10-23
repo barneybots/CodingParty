@@ -1,0 +1,510 @@
+/* Identidade dos agentes, modo cartão, painel de atividade, equipes prontas,
+   barras com ícones e animações. */
+
+/* ---------- Identidade de cada agente ---------- */
+.term-node {
+  --agent-color: var(--neon-cyan);
+}
+
+.term-node .node-header {
+  box-shadow: inset 3px 0 0 var(--agent-color);
+}
+
+.kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--agent-color);
+  border-color: color-mix(in srgb, var(--agent-color) 45%, transparent);
+  background: color-mix(in srgb, var(--agent-color) 8%, transparent);
+}
+
+.kind-chip__glyph {
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* ---------- Modo cartão (zoom baixo) ---------- */
+.space {
+  --canvas-zoom: 1;
+}
+
+.agent-card {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(6px / var(--canvas-zoom));
+  padding: calc(14px / var(--canvas-zoom));
+  text-align: center;
+  background:
+    radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--agent-color) 16%, transparent), transparent 70%),
+    var(--panel);
+  border-radius: var(--radius-lg);
+  cursor: grab;
+  animation: fade-in 160ms ease-out;
+}
+
+.agent-card__glyph {
+  font-size: min(calc(30px / var(--canvas-zoom)), 160px);
+  line-height: 1;
+  color: var(--agent-color);
+  text-shadow: 0 0 calc(18px / var(--canvas-zoom)) color-mix(in srgb, var(--agent-color) 60%, transparent);
+}
+
+.agent-card__title {
+  max-width: 100%;
+  font-size: min(calc(20px / var(--canvas-zoom)), 110px);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-card__subtitle {
+  font-size: min(calc(13px / var(--canvas-zoom)), 70px);
+  color: var(--text-muted);
+}
+
+.agent-card__state {
+  display: flex;
+  align-items: center;
+  gap: calc(6px / var(--canvas-zoom));
+  font-size: min(calc(13px / var(--canvas-zoom)), 70px);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agent-card__state .status-dot {
+  width: calc(9px / var(--canvas-zoom));
+  height: calc(9px / var(--canvas-zoom));
+}
+
+.agent-card--attention .agent-card__state {
+  color: var(--neon-amber);
+}
+
+.agent-card--working .agent-card__state {
+  color: var(--neon-cyan);
+}
+
+.agent-card__last {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: min(calc(12px / var(--canvas-zoom)), 64px);
+  color: var(--text-dim);
+}
+
+/* Título do grupo continua legível com o canvas afastado */
+.group-node__header .node-title {
+  font-size: max(14px, calc(12px / var(--canvas-zoom)));
+}
+
+/* ---------- Barra de título: atividade ---------- */
+.titlebar__activity {
+  position: relative;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar__activity:hover,
+.titlebar__activity.is-active {
+  color: var(--accent);
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+
+.titlebar__badge {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  color: var(--bg);
+  background: var(--neon-pink);
+  border-radius: 999px;
+  box-shadow: 0 0 8px rgb(255 43 214 / 0.6);
+}
+
+/* O botão de configurações agora vem logo depois do de atividade */
+.titlebar .titlebar__settings {
+  margin-left: 4px;
+}
+
+/* ---------- Painel de atividade ---------- */
+.activity {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 11;
+  width: min(360px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  background: rgb(13 13 24 / 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.5);
+  animation: slide-in-right 180ms ease-out;
+}
+
+.activity__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px 10px 14px;
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+}
+
+.activity__title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.activity__count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.activity__list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.activity__empty {
+  margin: 24px 12px;
+  color: var(--text-dim);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.activity__item {
+  --kind-color: var(--neon-cyan);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 9px 10px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-left: 2px solid var(--kind-color);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  user-select: text;
+}
+
+.activity__item:hover {
+  background: var(--panel-header);
+  border-color: var(--border);
+  border-left-color: var(--kind-color);
+}
+
+.activity__item--note {
+  --kind-color: var(--neon-amber);
+}
+
+.activity__item--portal {
+  --kind-color: var(--neon-green);
+}
+
+.activity__item--composer {
+  --kind-color: var(--neon-pink);
+}
+
+.activity__meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--kind-color);
+}
+
+.activity__time {
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+  text-transform: none;
+}
+
+.activity__route {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.activity__arrow {
+  color: var(--text-dim);
+}
+
+.activity__summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* ---------- Equipes prontas ---------- */
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.team-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.team-card:hover {
+  border-color: var(--text-dim);
+}
+
+.team-card.is-active {
+  border-color: var(--accent);
+  box-shadow: var(--glow-cyan);
+}
+
+.team-card__name {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.team-card__desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.team-card__members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.team-card__member,
+.team-card__extra {
+  --role-color: var(--text-muted);
+  padding: 1px 7px;
+  font-size: 11px;
+  color: var(--role-color);
+  border: 1px solid color-mix(in srgb, var(--role-color) 45%, transparent);
+  border-radius: 999px;
+}
+
+.team-card__extra {
+  color: var(--text-dim);
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+/* ---------- Tela inicial ---------- */
+.empty-state__logo {
+  width: 64px;
+  height: 64px;
+  filter: drop-shadow(0 0 18px rgb(168 85 247 / 0.45));
+  animation: float 4s ease-in-out infinite;
+}
+
+.empty-state__choices {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.choice {
+  width: 230px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 16px;
+  color: var(--text);
+  background: rgb(13 13 24 / 0.85);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.choice:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-2);
+  box-shadow: var(--glow-violet);
+}
+
+.choice--primary {
+  border-color: rgb(34 229 255 / 0.5);
+}
+
+.choice--primary svg {
+  color: var(--accent);
+}
+
+.choice__title {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.choice__text {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* ---------- Barra de ferramentas com ícones ---------- */
+.toolbar__button--primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toolbar__icon {
+  width: 34px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.toolbar__icon:hover {
+  color: var(--text);
+  background: var(--panel-header);
+  border-color: var(--border);
+}
+
+button.toolbar__zoom {
+  height: 32px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+button.toolbar__zoom:hover {
+  color: var(--text);
+  background: var(--panel-header);
+}
+
+.draw-tools__button {
+  display: grid;
+  place-items: center;
+}
+
+.draw-tools--collapsed {
+  padding: 4px;
+}
+
+/* ---------- Animações ---------- */
+.react-flow__node .term-node,
+.react-flow__node .note-node,
+.react-flow__node .portal-node,
+.react-flow__node .group-node,
+.react-flow__node .shape-node {
+  animation: node-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.dialog,
+.palette {
+  animation: pop-in 160ms ease-out;
+}
+
+.dialog-backdrop {
+  animation: fade-in 140ms ease-out;
+}
+
+.composer {
+  animation: slide-up 180ms ease-out;
+}
+
+@keyframes node-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

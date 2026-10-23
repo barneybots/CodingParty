@@ -37,6 +37,9 @@ export function useShortcuts(): void {
         case 'KeyG':
           ws.groupSelection()
           break
+        case 'KeyL':
+          ws.setActivityOpen(!ws.activityOpen)
+          break
         case 'Space': {
           const id = currentTerminalId() ?? ws.nodes.find((n) => n.type === 'terminal')?.id
           if (id) ws.openComposer(id)

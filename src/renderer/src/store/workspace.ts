@@ -29,6 +29,7 @@ import {
   type WorkspaceFile,
   type WorkspaceMeta
 } from '@shared/ipc'
+import type { TeamBlueprint } from '../canvas/teams'
 
 export type TerminalFlowNode = Node<TerminalNodeData, 'terminal'>
 export type NoteFlowNode = Node<NoteNodeData, 'note'>
@@ -47,6 +48,21 @@ const GROUP_PADDING = 40
 const GROUP_HEADER = 44
 const PULSE_MS = 1400
 const GAP = 40
+
+// Uma linha do painel de atividade. from/to são ids de nós ("voce" = mensagem pelo Composer).
+export interface ActivityEntry {
+  id: number
+  at: number
+  from: string
+  to: string
+  fromTitle: string
+  toTitle: string
+  kind: 'message' | 'note' | 'portal' | 'composer'
+  summary: string
+}
+
+const MAX_ACTIVITY = 300
+let activitySeq = 0
 
 interface Pulse {
   at: number
@@ -77,6 +93,10 @@ interface WorkspaceState {
 
   // Estado de tela (não é salvo)
   pulses: Record<string, Pulse>
+  activity: ActivityEntry[]
+  activityUnread: number
+  activityOpen: boolean
+  teamsDialogOpen: boolean
   status: Record<string, AgentStatus>
   attention: Record<string, true>
   newAgentDialog: DialogState
@@ -115,6 +135,7 @@ interface WorkspaceState {
   addGroup(center: XYPosition): string
   groupSelection(): string | null
   addConductor(groupId: string): string | null
+  addTeam(team: TeamBlueprint, center: XYPosition): string
   addPortal(center: XYPosition, url?: string): string
   setPortalUrl(id: string, url: string): void
   addShape(shape: ShapeKind, rect: { x: number; y: number; width: number; height: number }, points?: [number, number][]): string
@@ -128,6 +149,9 @@ interface WorkspaceState {
   setDraft(id: string, text: string): void
 
   pulse(from: string, to: string): void
+  logActivity(entry: Pick<ActivityEntry, 'from' | 'to' | 'kind' | 'summary'>): void
+  setActivityOpen(open: boolean): void
+  setTeamsDialogOpen(open: boolean): void
   setStatus(id: string, status: AgentStatus, notify: boolean): void
   clearAttention(id: string): void
 
@@ -249,6 +273,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   drafts: {},
   roles: [],
   pulses: {},
+  activity: [],
+  activityUnread: 0,
+  activityOpen: false,
+  teamsDialogOpen: false,
   status: {},
   attention: {},
   newAgentDialog: { open: false },
@@ -514,6 +542,66 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return id
   },
 
+  // Cria uma equipe pronta (ver canvas/teams.ts) dentro de um grupo, centrada no ponto pedido.
+  addTeam(team, center) {
+    let nodes = get().nodes
+    const ids = new Map<string, string>()
+    const xs = team.items.flatMap((it) => [it.x, it.x + it.width])
+    const ys = team.items.flatMap((it) => [it.y, it.y + it.height])
+    const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }
+    const dx = center.x - box.x - box.w / 2
+    const dy = center.y - box.y - box.h / 2
+
+    const created: AppNode[] = []
+    for (const it of team.items) {
+      const prefix = it.type === 'terminal' ? 't' : it.type === 'note' ? 'n' : 'p'
+      const id = newId(prefix)
+      if (it.type === 'terminal') createdThisSession.add(id)
+      ids.set(it.key, id)
+      const node = withNodeDefaults({
+        id,
+        type: it.type,
+        position: { x: it.x + dx, y: it.y + dy },
+        width: it.width,
+        height: it.height,
+        data: { ...it.data, title: uniqueTitle(it.data.title, [...nodes, ...created]) }
+      } as SavedNode)
+      created.push(node)
+    }
+
+    // Ligações saem do lado voltado para o outro nó
+    const center0 = (n: AppNode): XYPosition => ({ x: n.position.x + (n.width ?? 0) / 2, y: n.position.y + (n.height ?? 0) / 2 })
+    const edges: Edge[] = team.links.map(([a, b]) => {
+      const [na, nb] = [created.find((n) => n.id === ids.get(a))!, created.find((n) => n.id === ids.get(b))!]
+      const [ca, cb] = [center0(na), center0(nb)]
+      const horizontal = Math.abs(cb.x - ca.x) > Math.abs(cb.y - ca.y)
+      return {
+        id: newId('e'),
+        source: na.id,
+        target: nb.id,
+        sourceHandle: horizontal ? (cb.x > ca.x ? 'r' : 'l') : cb.y > ca.y ? 'b' : 't',
+        targetHandle: horizontal ? (cb.x > ca.x ? 'l' : 'r') : cb.y > ca.y ? 't' : 'b',
+        type: 'neon'
+      }
+    })
+
+    const groupId = newId('g')
+    const group = withNodeDefaults({
+      id: groupId,
+      type: 'frame',
+      position: { x: box.x + dx - GROUP_PADDING, y: box.y + dy - GROUP_PADDING - GROUP_HEADER },
+      width: box.w + GROUP_PADDING * 2,
+      height: box.h + GROUP_PADDING * 2 + GROUP_HEADER,
+      data: {
+        title: uniqueTitle(team.name, nodes),
+        color: NEON_COLORS[nodes.filter((n) => n.type === 'frame').length % NEON_COLORS.length]
+      }
+    })
+    nodes = [group, ...nodes.map((n) => ({ ...n, selected: false })), ...created]
+    set({ nodes, edges: [...get().edges, ...edges] })
+    return groupId
+  },
+
   addPortal(center, url = '') {
     const id = newId('p')
     const node = withNodeDefaults({
@@ -614,6 +702,34 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (text) drafts[id] = text
     else delete drafts[id]
     set({ drafts })
+  },
+
+  logActivity({ from, to, kind, summary }) {
+    const { nodes, activity, activityOpen, activityUnread } = get()
+    // Guarda os nomes do momento (o nó pode ser renomeado ou apagado depois)
+    const titleOf = (id: string): string => (id === 'voce' ? 'Você' : nodes.find((n) => n.id === id)?.data.title ?? '?')
+    const entry: ActivityEntry = {
+      id: ++activitySeq,
+      at: Date.now(),
+      from,
+      to,
+      fromTitle: titleOf(from),
+      toTitle: titleOf(to),
+      kind,
+      summary: summary.replace(/\s+/g, ' ').trim().slice(0, 500)
+    }
+    set({
+      activity: [entry, ...activity].slice(0, MAX_ACTIVITY),
+      activityUnread: activityOpen ? 0 : activityUnread + 1
+    })
+  },
+
+  setActivityOpen(activityOpen) {
+    set({ activityOpen, ...(activityOpen ? { activityUnread: 0 } : {}) })
+  },
+
+  setTeamsDialogOpen(teamsDialogOpen) {
+    set({ teamsDialogOpen })
   },
 
   pulse(from, to) {

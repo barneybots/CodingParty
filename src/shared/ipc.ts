@@ -170,10 +170,13 @@ export interface Topology {
   edges: { a: string; b: string }[]
 }
 
-// Eventos do bus mostrados no canvas
+// Eventos do bus mostrados no canvas e no painel de atividade
 export interface BusActivity {
   from: string
   to: string
+  kind: 'message' | 'note' | 'portal'
+  // Trecho do que aconteceu (texto da mensagem, linha da nota, ação no portal)
+  summary: string
 }
 
 export interface NoteAppend {

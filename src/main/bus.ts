@@ -212,7 +212,7 @@ export class AgentBus {
     const entry = `[${timeNow()}] ${me.title}: ${text}`
     note.text = note.text ? `${note.text}\n${entry}` : entry
     this.events.noteAppend({ noteId: note.id, text: entry })
-    this.events.activity({ from: me.id, to: note.id })
+    this.events.activity({ from: me.id, to: note.id, kind: 'note', summary: text })
     return ok(`Escrito na nota ${note.title}.`)
   }
 
@@ -264,7 +264,7 @@ export class AgentBus {
         default:
           return fail(PORTAL_HELP)
       }
-      this.events.activity({ from: me.id, to: portal.id })
+      this.events.activity({ from: me.id, to: portal.id, kind: 'portal', summary: [action, ...rest].join(' ') })
       return ok(output)
     } catch (err) {
       return fail(err instanceof PortalError ? err.message : `falha no portal: ${String(err)}`)
@@ -302,7 +302,7 @@ export class AgentBus {
           ? `[SpacePart] Mensagem de ${sender} (responda com: spacepart send ${cliName(from.title)} "<resposta>"): ${text}`
           : `[SpacePart] Mensagem de ${sender}: ${text}`
     await ptys.submit(to.id, message)
-    this.events.activity({ from: from.id, to: to.id })
+    this.events.activity({ from: from.id, to: to.id, kind: 'message', summary: text })
   }
 
   // ---------- Topologia ----------

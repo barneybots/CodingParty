@@ -53,6 +53,24 @@ Clique no nome do workspace na barra de título para trocar, criar, renomear ou 
 `Ctrl+Shift+PageUp` / `PageDown` alternam entre eles. Os terminais de um workspace continuam rodando enquanto
 você está em outro, e ao voltar o terminal mostra tudo o que aconteceu.
 
+### Equipes prontas
+
+Na tela inicial, no ícone de equipe da barra de baixo ou na paleta: Dupla, Equipe de código, Caça ao bug ou App
+web. Os agentes já vêm com papéis, ligados ao líder e dentro de um grupo, com nota de plano ou portal quando o modelo
+pede. Você escolhe o tipo de agente (Claude Code, OpenCode, Freebuff ou Codex) e a pasta do projeto.
+
+### Atividade
+
+O ícone de pulso na barra de título (ou `Ctrl+Shift+L`) abre o painel com tudo o que passou entre os agentes:
+mensagens, notas escritas, ações em portals e o que você mandou pelo Composer. Clicar num item leva até quem recebeu.
+Passar o mouse numa ligação mostra a última mensagem que passou por ela.
+
+### Visual
+
+Cada tipo de agente tem cor e símbolo próprios (Claude Code laranja ✳, Freebuff verde ϟ, OpenCode cinza ▣,
+Codex azul ◇, shell ciano). Com o canvas afastado (abaixo de 45%), os terminais viram cartões legíveis com nome,
+papel, estado e a última mensagem; duplo clique num cartão volta ao terminal.
+
 ### Portals
 
 `+ Portal` abre uma página web dentro do canvas (um site, ou o app que você está desenvolvendo em `localhost`).
@@ -106,6 +124,7 @@ Quando um agente trabalha e para enquanto você está olhando outra coisa, ele f
 | `Ctrl+Shift+G` | Agrupar seleção |
 | `Ctrl+Shift+Espaço` | Prompt Composer |
 | `Ctrl+Shift+A` | Ir para o agente que está esperando |
+| `Ctrl+Shift+L` | Painel de atividade |
 | `Ctrl+Shift+PageUp` / `PageDown` | Workspace anterior / próximo |
 | `Ctrl+Shift+0` | Visão geral |
 | `Ctrl+Shift+1` | Zoom 100% no nó atual |

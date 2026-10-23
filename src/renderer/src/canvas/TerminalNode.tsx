@@ -1,12 +1,16 @@
 import { memo, useState } from 'react'
-import { NodeResizer, useReactFlow, type NodeProps } from '@xyflow/react'
+import { NodeResizer, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
 import { AGENT_LABELS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
+import { AGENT_STYLE } from '../agents'
 import { TerminalView } from '../terminal/TerminalView'
 import { useWorkspace, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { RoleChip } from './RoleChip'
 import { confirmRemove, focusNode } from './actions'
+
+// Abaixo deste zoom o texto do terminal fica ilegível: o nó vira um cartão
+export const CARD_ZOOM = 0.45
 
 const folderName = (cwd: string): string => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
 
@@ -34,12 +38,15 @@ export const TerminalNode = memo(function TerminalNode({
   const attention = useWorkspace((s) => s.attention[id] === true)
   const hasDraft = useWorkspace((s) => Boolean(s.drafts[id]))
   const fontSize = useWorkspace((s) => s.prefs.terminalFontSize)
+  const roleName = useWorkspace((s) => s.roles.find((r) => r.id === data.roleId)?.name)
   // OpenCode e Freebuff retomam "a última conversa da pasta": com outro agente do mesmo tipo
   // na mesma pasta, os dois pegariam a mesma. Aí cada um começa do zero.
   const sharesFolder = useWorkspace((s) =>
     s.nodes.some((n) => n.id !== id && n.type === 'terminal' && n.data.kind === data.kind && n.data.cwd === data.cwd)
   )
+  const isCard = useStore((s) => s.transform[2] < CARD_ZOOM)
   const { renameNode, removeNodes, setTerminalRole, clearAttention, openComposer } = useWorkspace.getState()
+  const agent = AGENT_STYLE[data.kind]
 
   // Cada reinício monta um TerminalView novo com o mesmo id de processo
   const [generation, setGeneration] = useState(0)
@@ -58,17 +65,13 @@ export const TerminalNode = memo(function TerminalNode({
     if (confirmRemove([id])) removeNodes([id])
   }
 
-  const dotClass = exited
-    ? 'status-dot--off'
-    : attention
-      ? 'status-dot--attention'
-      : status === 'working'
-        ? 'status-dot--working'
-        : ''
+  const state = exited ? 'off' : attention ? 'attention' : status === 'working' ? 'working' : 'idle'
+  const stateLabel = { off: 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', idle: 'Parado' }[state]
 
   return (
     <div
       className={`term-node${selected ? ' is-selected' : ''}${attention ? ' needs-attention' : ''}`}
+      style={{ '--agent-color': agent.color } as React.CSSProperties}
       onMouseDown={() => clearAttention(id)}
     >
       <NodeResizer
@@ -83,12 +86,12 @@ export const TerminalNode = memo(function TerminalNode({
         className="node-header node-drag"
         onDoubleClick={(e) => e.target === e.currentTarget && focusNode(rf, id)}
       >
-        <span
-          className={`status-dot ${dotClass}`}
-          title={exited ? 'Encerrado' : attention ? 'Parou: pode estar esperando você' : status === 'working' ? 'Trabalhando' : 'Parado'}
-        />
+        <span className={`status-dot status-dot--${state}`} title={stateLabel} />
         <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
-        <span className="kind-chip">{AGENT_LABELS[data.kind]}</span>
+        <span className="kind-chip">
+          <span className="kind-chip__glyph">{agent.glyph}</span>
+          {AGENT_LABELS[data.kind]}
+        </span>
         {data.host && data.host.type !== 'local' && (
           <span className="host-chip" title={hostDescription(data.host)}>
             {HOST_LABELS[data.host.type]}
@@ -137,6 +140,55 @@ export const TerminalNode = memo(function TerminalNode({
         onExit={() => setExited(true)}
         onFocus={() => clearAttention(id)}
       />
+      {isCard && (
+        <AgentCard
+          id={id}
+          title={data.title}
+          glyph={agent.glyph}
+          subtitle={[AGENT_LABELS[data.kind], roleName].filter(Boolean).join(' · ')}
+          state={state}
+          stateLabel={stateLabel}
+          onOpen={() => focusNode(rf, id)}
+        />
+      )}
     </div>
   )
 })
+
+// Com o canvas afastado, o terminal vira um cartão legível: nome, tipo, estado e a última
+// mensagem trocada pelo SpacePart. O tamanho do texto compensa o zoom (ver --canvas-zoom).
+function AgentCard({
+  id,
+  title,
+  glyph,
+  subtitle,
+  state,
+  stateLabel,
+  onOpen
+}: {
+  id: string
+  title: string
+  glyph: string
+  subtitle: string
+  state: string
+  stateLabel: string
+  onOpen(): void
+}): React.JSX.Element {
+  const last = useWorkspace((s) => s.activity.find((a) => a.from === id || a.to === id))
+  return (
+    <div className={`agent-card agent-card--${state}`} onDoubleClick={onOpen} title="Duplo clique para abrir">
+      <div className="agent-card__glyph">{glyph}</div>
+      <div className="agent-card__title">{title}</div>
+      <div className="agent-card__subtitle">{subtitle}</div>
+      <div className="agent-card__state">
+        <span className={`status-dot status-dot--${state}`} />
+        {stateLabel}
+      </div>
+      {last && (
+        <div className="agent-card__last">
+          {last.from === id ? `→ ${last.toTitle}` : `${last.fromTitle} →`} {last.summary}
+        </div>
+      )}
+    </div>
+  )
+}

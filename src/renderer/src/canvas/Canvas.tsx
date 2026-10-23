@@ -11,11 +11,16 @@ import {
   type Edge,
   type IsValidConnection,
   type OnNodeDrag,
-  type XYPosition
+  type XYPosition,
+  useOnViewportChange
 } from '@xyflow/react'
 import { Composer } from '../composer/Composer'
+import { Icon } from '../components/Icon'
+import { Logo } from '../components/Logo'
 import { useWorkspace, type AppNode } from '../store/workspace'
+import { ActivityPanel } from './ActivityPanel'
 import { CommandPalette } from './CommandPalette'
+import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
 import { PortalNode } from './PortalNode'
@@ -69,6 +74,15 @@ function CanvasInner(): React.JSX.Element {
   const { nodes, edges, viewport, onNodesChange, onEdgesChange, onConnect, setViewport, setPositions } = useWorkspace()
   const [menu, setMenu] = useState<PaneMenu | null>(null)
   const groupDrag = useRef<GroupDrag | null>(null)
+  const spaceRef = useRef<HTMLDivElement>(null)
+
+  // Zoom atual como variável CSS: textos que devem ter tamanho fixo na tela (cartões dos
+  // agentes no zoom baixo) se dividem por ele.
+  const setZoomVar = useCallback((zoom: number) => {
+    spaceRef.current?.style.setProperty('--canvas-zoom', String(zoom))
+  }, [])
+  useEffect(() => setZoomVar(viewport.zoom), [setZoomVar]) // eslint-disable-line react-hooks/exhaustive-deps
+  useOnViewportChange({ onChange: (vp) => setZoomVar(vp.zoom) })
   useShortcuts()
 
   // Clique na notificação do Windows: vai até o terminal que parou
@@ -124,7 +138,7 @@ function CanvasInner(): React.JSX.Element {
   }
 
   return (
-    <div className="space">
+    <div className="space" ref={spaceRef}>
       <ReactFlow<AppNode>
         nodes={nodes}
         edges={edges}
@@ -169,6 +183,8 @@ function CanvasInner(): React.JSX.Element {
       <DrawTools />
       <Toolbar />
       <Composer />
+      <ActivityPanel />
+      <TeamsDialog />
       <NewAgentDialog />
       <CommandPalette />
 
@@ -197,17 +213,27 @@ function CanvasInner(): React.JSX.Element {
 }
 
 function EmptyState(): React.JSX.Element {
-  const openNewAgentDialog = useWorkspace((s) => s.openNewAgentDialog)
+  const { openNewAgentDialog, setTeamsDialogOpen } = useWorkspace.getState()
   return (
     <div className="empty-state">
-      <h1 className="empty-state__title">Seu espaço está vazio</h1>
+      <Logo className="empty-state__logo" />
+      <h1 className="empty-state__title">Monte sua equipe de agentes</h1>
       <p className="empty-state__text">
-        Crie agentes, ligue um ao outro arrastando os pontos das bordas e eles poderão trocar mensagens com{' '}
-        <code>spacepart send</code>.
+        Cada agente roda no seu terminal. Ligue um ao outro e eles conversam, dividem tarefas e registram o
+        progresso em notas.
       </p>
-      <button className="button button--primary" onClick={() => openNewAgentDialog()}>
-        Criar o primeiro agente
-      </button>
+      <div className="empty-state__choices">
+        <button className="choice choice--primary" onClick={() => setTeamsDialogOpen(true)}>
+          <Icon name="team" size={26} />
+          <span className="choice__title">Equipe pronta</span>
+          <span className="choice__text">Líder, programador, revisor… já ligados e com papéis.</span>
+        </button>
+        <button className="choice" onClick={() => openNewAgentDialog()}>
+          <Icon name="plus" size={26} />
+          <span className="choice__title">Agente avulso</span>
+          <span className="choice__text">Um Claude Code, OpenCode, Freebuff, Codex ou shell.</span>
+        </button>
+      </div>
       <p className="empty-state__keys">
         <kbd>Ctrl+Shift+T</kbd> novo agente · <kbd>Ctrl+Shift+N</kbd> nova nota · <kbd>Ctrl+Shift+P</kbd> todos os
         comandos

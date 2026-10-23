@@ -76,7 +76,11 @@ export async function initWorkspace(): Promise<void> {
     if (s.workspaceId) api().workspace.saveSync(s.workspaceId, s.toFile())
   })
 
-  api().bus.onActivity(({ from, to }) => useWorkspace.getState().pulse(from, to))
+  api().bus.onActivity((a) => {
+    const s = useWorkspace.getState()
+    s.pulse(a.from, a.to)
+    s.logActivity(a)
+  })
   api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
   api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
 }
