@@ -3,6 +3,7 @@ import { Logo } from './components/Logo'
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
 import { FloorDialog } from './dialogs/FloorDialog'
 import { RolesDialog } from './dialogs/RolesDialog'
+import { SettingsDialog } from './dialogs/SettingsDialog'
 import { useWorkspace } from './store/workspace'
 
 export function App(): React.JSX.Element {
@@ -27,12 +28,20 @@ export function App(): React.JSX.Element {
             {waiting} esperando você
           </span>
         )}
+        <button
+          className="titlebar__settings"
+          title="Configurações"
+          onClick={() => useWorkspace.getState().setSettingsOpen(true)}
+        >
+          ⚙
+        </button>
       </header>
       {/* O canvas só monta depois de carregar o workspace, e remonta ao trocar de workspace,
           para abrir na posição salva */}
       {loaded ? <Canvas key={workspaceId} /> : <main className="space" />}
       <RolesDialog />
       <FloorDialog />
+      <SettingsDialog />
     </div>
   )
 }

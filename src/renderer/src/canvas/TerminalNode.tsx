@@ -2,7 +2,7 @@ import { memo, useState } from 'react'
 import { NodeResizer, useReactFlow, type NodeProps } from '@xyflow/react'
 import { AGENT_LABELS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
 import { TerminalView } from '../terminal/TerminalView'
-import { useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { useWorkspace, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { RoleChip } from './RoleChip'
@@ -33,6 +33,12 @@ export const TerminalNode = memo(function TerminalNode({
   const status = useWorkspace((s) => s.status[id])
   const attention = useWorkspace((s) => s.attention[id] === true)
   const hasDraft = useWorkspace((s) => Boolean(s.drafts[id]))
+  const fontSize = useWorkspace((s) => s.prefs.terminalFontSize)
+  // OpenCode e Freebuff retomam "a última conversa da pasta": com outro agente do mesmo tipo
+  // na mesma pasta, os dois pegariam a mesma. Aí cada um começa do zero.
+  const sharesFolder = useWorkspace((s) =>
+    s.nodes.some((n) => n.id !== id && n.type === 'terminal' && n.data.kind === data.kind && n.data.cwd === data.cwd)
+  )
   const { renameNode, removeNodes, setTerminalRole, clearAttention, openComposer } = useWorkspace.getState()
 
   // Cada reinício monta um TerminalView novo com o mesmo id de processo
@@ -124,6 +130,9 @@ export const TerminalNode = memo(function TerminalNode({
         cwd={data.cwd}
         roleId={data.roleId}
         host={data.host}
+        // Ao reabrir o app, continua a conversa; terminal novo ou reiniciado começa do zero
+        resume={generation === 0 && !wasCreatedThisSession(id) && (data.kind === 'claude' || !sharesFolder)}
+        fontSize={fontSize}
         autoFocus={generation > 0}
         onExit={() => setExited(true)}
         onFocus={() => clearAttention(id)}

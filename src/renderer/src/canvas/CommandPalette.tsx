@@ -43,6 +43,8 @@ function Palette(): React.JSX.Element {
       { id: 'draw-text', group: 'Desenhar', label: 'Texto', run: () => ws.setDrawTool('text') },
       { id: 'overview', group: 'Ver', label: 'Visão geral', hint: 'Ctrl+Shift+0', run: () => fitAll(rf) },
       { id: 'roles', group: 'Papéis', label: 'Gerenciar papéis', run: () => ws.setRolesDialogOpen(true) },
+      { id: 'settings', group: 'App', label: 'Configurações', run: () => ws.setSettingsOpen(true) },
+      { id: 'logs', group: 'App', label: 'Abrir pasta de logs', run: () => window.spacepart.log.openFolder() },
       {
         id: 'floor',
         group: 'Workspace',

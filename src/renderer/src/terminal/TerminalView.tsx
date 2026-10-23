@@ -1,9 +1,86 @@
 import { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
 import type { AgentKind, TerminalHost } from '@shared/ipc'
 import { neonTerminalTheme } from './xterm-theme'
+
+const MOUSE_EVENTS = ['mousedown', 'mouseup', 'mousemove', 'click', 'dblclick', 'wheel'] as const
+// Eventos que nós mesmos recriamos com a posição corrigida (não corrigir de novo)
+const corrected = new WeakSet<Event>()
+
+// O canvas encolhe ou aumenta o terminal com uma transformação CSS (zoom), mas o xterm calcula a
+// célula do mouse como se o tamanho fosse o real. Com zoom em 66%, um clique no meio da tela
+// virava um clique mais à direita e mais abaixo: botões de programas como o Freebuff não
+// respondiam e a seleção de texto saía deslocada. Aqui cada evento de mouse é recriado com a
+// posição convertida para o tamanho sem zoom, antes de o xterm vê-lo.
+function fixMouseForZoom(el: HTMLElement): () => void {
+  let dragging = false
+
+  const redispatch = (e: Event): void => {
+    if (corrected.has(e) || !(e instanceof MouseEvent) || !e.target) return
+    const screen = el.querySelector<HTMLElement>('.xterm-screen')
+    if (!screen?.offsetWidth) return
+    const rect = screen.getBoundingClientRect()
+    const zoom = rect.width / screen.offsetWidth
+    if (Math.abs(zoom - 1) < 0.01) return
+
+    e.stopImmediatePropagation()
+    const init: MouseEventInit = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      detail: e.detail,
+      screenX: e.screenX,
+      screenY: e.screenY,
+      clientX: rect.left + (e.clientX - rect.left) / zoom,
+      clientY: rect.top + (e.clientY - rect.top) / zoom,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      button: e.button,
+      buttons: e.buttons,
+      relatedTarget: e.relatedTarget
+    }
+    const fixed =
+      e instanceof WheelEvent
+        ? new WheelEvent(e.type, { ...init, deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode })
+        : new MouseEvent(e.type, init)
+    corrected.add(fixed)
+    if (!e.target.dispatchEvent(fixed)) e.preventDefault()
+  }
+
+  // Ao arrastar (seleção de texto), o mouse pode sair do terminal: o xterm ouve o documento
+  // inteiro, então esses movimentos também são corrigidos enquanto o botão está pressionado.
+  const onDown = (e: Event): void => {
+    if (!corrected.has(e)) dragging = true
+    redispatch(e)
+  }
+  const onWindowMove = (e: Event): void => {
+    if (dragging && !el.contains(e.target as Node)) redispatch(e)
+  }
+  const onWindowUp = (e: Event): void => {
+    if (dragging && !el.contains(e.target as Node)) redispatch(e)
+    if (!corrected.has(e)) dragging = false
+  }
+
+  for (const type of MOUSE_EVENTS) {
+    el.addEventListener(type, type === 'mousedown' ? onDown : redispatch, { capture: true, passive: false })
+  }
+  window.addEventListener('mousemove', onWindowMove, true)
+  window.addEventListener('mouseup', onWindowUp, true)
+
+  return () => {
+    for (const type of MOUSE_EVENTS) {
+      el.removeEventListener(type, type === 'mousedown' ? onDown : redispatch, { capture: true })
+    }
+    window.removeEventListener('mousemove', onWindowMove, true)
+    window.removeEventListener('mouseup', onWindowUp, true)
+  }
+}
 
 interface Props {
   id: string
@@ -13,6 +90,9 @@ interface Props {
   // Lido só ao iniciar o processo: trocar o papel não reinicia o agente
   roleId?: string
   host?: TerminalHost
+  // Continuar a última conversa do agente (ao reabrir o app)
+  resume?: boolean
+  fontSize: number
   autoFocus?: boolean
   onExit?: (exitCode: number) => void
   onFocus?: () => void
@@ -20,21 +100,35 @@ interface Props {
 
 // Um terminal xterm.js ligado a um processo real (node-pty) no main.
 // Se o processo já estava rodando (troca de workspace), redesenha a saída anterior.
-export function TerminalView({ id, workspaceId, kind, cwd, roleId, host, autoFocus, onExit, onFocus }: Props): React.JSX.Element {
+export function TerminalView({
+  id,
+  workspaceId,
+  kind,
+  cwd,
+  roleId,
+  host,
+  resume,
+  fontSize,
+  autoFocus,
+  onExit,
+  onFocus
+}: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
-  // Papel e host são lidos só ao iniciar o processo (mudar não reinicia o agente)
-  const callbacks = useRef({ onExit, onFocus, roleId, host })
-  callbacks.current = { onExit, onFocus, roleId, host }
+  const termRef = useRef<Terminal | null>(null)
+  const fitRef = useRef<FitAddon | null>(null)
+  // Lidos só ao iniciar o processo (mudar não reinicia o agente)
+  const latest = useRef({ onExit, onFocus, roleId, host, resume, fontSize })
+  latest.current = { onExit, onFocus, roleId, host, resume, fontSize }
 
   useEffect(() => {
-    const host = hostRef.current!
-    const { pty } = window.spacepart
+    const el = hostRef.current!
+    const { pty, clipboard } = window.spacepart
     let disposed = false
 
     const term = new Terminal({
       theme: neonTerminalTheme,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono'),
-      fontSize: 13,
+      fontSize: latest.current.fontSize,
       lineHeight: 1.2,
       cursorBlink: true,
       cursorStyle: 'bar',
@@ -43,7 +137,13 @@ export function TerminalView({ id, workspaceId, kind, cwd, roleId, host, autoFoc
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    term.open(host)
+    // Tabela Unicode 11: emojis (📁, ✅…) ocupam duas colunas, como nos terminais modernos.
+    // Na tabela padrão eles contam como uma, e interfaces como a do Freebuff entortam.
+    term.loadAddon(new Unicode11Addon())
+    term.unicode.activeVersion = '11'
+    term.open(el)
+    termRef.current = term
+    fitRef.current = fit
 
     try {
       const webgl = new WebglAddon()
@@ -54,6 +154,45 @@ export function TerminalView({ id, workspaceId, kind, cwd, roleId, host, autoFoc
     }
 
     fit.fit()
+
+    const offMouseFix = fixMouseForZoom(el)
+
+    // Copiar e colar como no Windows Terminal: Ctrl+C copia se houver seleção (senão
+    // interrompe, como sempre), Ctrl+Shift+C copia, Ctrl+V / Ctrl+Shift+V colam.
+    const copy = (): void => {
+      const text = term.getSelection()
+      if (!text) return
+      clipboard.writeText(text)
+      term.clearSelection()
+    }
+    const paste = async (): Promise<void> => {
+      const text = await clipboard.readText()
+      // Sem texto (por exemplo, uma imagem copiada), manda o Ctrl+V para o programa,
+      // que pode saber colar imagens sozinho.
+      if (text) term.paste(text)
+      else pty.write(id, '\x16')
+    }
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !e.ctrlKey || e.altKey || e.metaKey) return true
+      if (e.code === 'KeyC' && (e.shiftKey || term.hasSelection())) {
+        e.preventDefault()
+        copy()
+        return false
+      }
+      if (e.code === 'KeyV') {
+        e.preventDefault()
+        paste()
+        return false
+      }
+      return true
+    })
+    // Botão direito: copia a seleção ou, sem seleção, cola
+    const onContextMenu = (e: MouseEvent): void => {
+      e.preventDefault()
+      if (term.hasSelection()) copy()
+      else paste()
+    }
+    el.addEventListener('contextmenu', onContextMenu)
 
     // Até o spawn responder, a saída nova fica na fila; depois, só entra o que veio
     // depois do fim do histórico (offset), para nada aparecer duplicado.
@@ -67,10 +206,10 @@ export function TerminalView({ id, workspaceId, kind, cwd, roleId, host, autoFoc
     })
     const offExit = pty.onExit(id, (code) => {
       term.write(`\r\n\x1b[90m[processo encerrado com código ${code}]\x1b[0m\r\n`)
-      callbacks.current.onExit?.(code)
+      latest.current.onExit?.(code)
     })
     const input = term.onData((data) => pty.write(id, data))
-    term.textarea?.addEventListener('focus', () => callbacks.current.onFocus?.())
+    term.textarea?.addEventListener('focus', () => latest.current.onFocus?.())
 
     pty
       .spawn({
@@ -78,8 +217,9 @@ export function TerminalView({ id, workspaceId, kind, cwd, roleId, host, autoFoc
         workspaceId,
         kind,
         cwd,
-        roleId: callbacks.current.roleId,
-        host: callbacks.current.host,
+        roleId: latest.current.roleId,
+        host: latest.current.host,
+        resume: latest.current.resume,
         cols: term.cols,
         rows: term.rows
       })
@@ -93,23 +233,36 @@ export function TerminalView({ id, workspaceId, kind, cwd, roleId, host, autoFoc
       })
 
     const resizeObserver = new ResizeObserver(() => {
-      if (!host.offsetWidth || !host.offsetHeight) return
+      if (!el.offsetWidth || !el.offsetHeight) return
       fit.fit()
       pty.resize(id, term.cols, term.rows)
     })
-    resizeObserver.observe(host)
+    resizeObserver.observe(el)
 
     if (autoFocus) term.focus()
 
     return () => {
       disposed = true
+      offMouseFix()
       resizeObserver.disconnect()
+      el.removeEventListener('contextmenu', onContextMenu)
       input.dispose()
       offData()
       offExit()
       term.dispose()
+      termRef.current = null
+      fitRef.current = null
     }
   }, [id, workspaceId, kind, cwd, autoFocus])
+
+  // Fonte muda sem recriar o terminal
+  useEffect(() => {
+    const term = termRef.current
+    if (!term || term.options.fontSize === fontSize) return
+    term.options.fontSize = fontSize
+    fitRef.current?.fit()
+    window.spacepart.pty.resize(id, term.cols, term.rows)
+  }, [fontSize, id])
 
   // nodrag/nowheel/nopan: dentro do terminal o mouse seleciona texto e a roda rola o histórico,
   // em vez de mover o nó ou o canvas.

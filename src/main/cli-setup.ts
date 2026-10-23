@@ -1,4 +1,6 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { AgentBus } from './bus'
@@ -28,9 +30,8 @@ const SH_SHIM = [
   ''
 ].join('\n')
 
-// Uma linha só e sem aspas duplas: o texto vira argumento de linha de comando, e o
-// PowerShell 5.1 e os atalhos .cmd (claude instalado via npm) quebram argumentos com
-// quebras de linha ou aspas duplas internas.
+// Uma linha só: para o Claude Code vai por arquivo, mas para os outros agentes é digitada
+// como primeira mensagem, e uma quebra de linha enviaria a mensagem no meio.
 const AGENT_INSTRUCTIONS = [
   'Você está rodando dentro do SpacePart, um canvas onde vários agentes de IA trabalham juntos, cada um no seu terminal.',
   'Agentes ligados a você no canvas podem trocar mensagens com você.',
@@ -58,12 +59,52 @@ function cliScript(name: string): string {
     : join(app.getAppPath(), 'resources', 'cli', name)
 }
 
-export function setupCli(bus: AgentBus, findRole: SpawnContext['findRole']): SpawnContext {
+// Pastas onde os instaladores dos agentes costumam colocar os comandos. Entram no PATH dos
+// terminais mesmo que o instalador não tenha atualizado o PATH do Windows (ou que o app tenha
+// sido aberto antes da instalação).
+function agentInstallDirs(): string[] {
+  const dirs = [join(os.homedir(), '.local', 'bin')]
+  if (process.env.APPDATA) dirs.push(join(process.env.APPDATA, 'npm'))
+  return dirs.filter((d) => existsSync(d))
+}
+
+// Variáveis salvas no Windows (usuário e máquina), lidas do registro.
+function persistentEnvNames(): Set<string> {
+  const names = new Set<string>()
+  for (const key of ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment']) {
+    const out = spawnSync('reg', ['query', key], { windowsHide: true, encoding: 'utf8' })
+    for (const line of out.stdout?.split(/\r?\n/) ?? []) {
+      const m = /^\s{4}(\S+)\s{4}REG_/.exec(line)
+      if (m) names.add(m[1].toUpperCase())
+    }
+  }
+  return names
+}
+
+// Ambiente dos terminais: o do app, sem as marcas de uma sessão do Claude Code que tenha
+// aberto o SpacePart. Herdadas, elas fazem os agentes se acharem "sessões filhas" (e, por
+// exemplo, não salvarem as conversas). Variáveis que você mesmo configurou no Windows ficam.
+function terminalBaseEnv(): Record<string, string> {
+  const persistent = persistentEnvNames()
+  const env: Record<string, string> = {}
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value === undefined) continue
+    const inheritedSession = /^(CLAUDE|ANTHROPIC_|MCP_)/i.test(name) && !persistent.has(name.toUpperCase())
+    if (!inheritedSession) env[name] = value
+  }
+  return env
+}
+
+export function setupCli(
+  bus: AgentBus,
+  findRole: SpawnContext['findRole'],
+  getPrefs: SpawnContext['getPrefs']
+): SpawnContext {
   const userData = app.getPath('userData')
   const binDir = join(userData, 'bin')
   const mcpDir = join(userData, 'mcp')
-  mkdirSync(binDir, { recursive: true })
-  mkdirSync(mcpDir, { recursive: true })
+  const briefingDir = join(userData, 'instrucoes')
+  for (const d of [binDir, mcpDir, briefingDir]) mkdirSync(d, { recursive: true })
   writeFileSync(join(binDir, 'spacepart.cmd'), CMD_SHIM)
   writeFileSync(join(binDir, 'spacepart'), SH_SHIM)
 
@@ -71,6 +112,43 @@ export function setupCli(bus: AgentBus, findRole: SpawnContext['findRole']): Spa
   // para não criar duas versões com maiúsculas diferentes.
   const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'Path'
   const currentPath = process.env[pathKey] ?? ''
+  const known = currentPath.toLowerCase().split(';')
+  const extraDirs = agentInstallDirs().filter((d) => !known.includes(d.toLowerCase()))
+  const terminalPath = [binDir, currentPath, ...extraDirs].filter(Boolean).join(';')
+
+  // Procura no mesmo PATH que os terminais usam, só executáveis de verdade: o atalho .ps1 que
+  // o npm cria é bloqueado pela política padrão de execução do PowerShell.
+  const findExecutable = (name: string): string | null => {
+    const found = spawnSync('where', [name], {
+      windowsHide: true,
+      encoding: 'utf8',
+      env: { ...process.env, [pathKey]: terminalPath }
+    })
+    if (found.status !== 0) return null
+    return found.stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => /\.(exe|cmd|bat|com)$/i.test(l)) ?? null
+  }
+
+  // terminal → ID da conversa do Claude Code, em sessoes-claude.json
+  const sessionsFile = join(userData, 'sessoes-claude.json')
+  let sessions: Record<string, string> = {}
+  try {
+    if (existsSync(sessionsFile)) sessions = JSON.parse(readFileSync(sessionsFile, 'utf8'))
+  } catch {
+    // arquivo ilegível: as conversas recomeçam do zero
+  }
+  const claudeSessions: SpawnContext['claudeSessions'] = {
+    get: (terminalId) => sessions[terminalId],
+    set: (terminalId, sessionId) => {
+      sessions[terminalId] = sessionId
+      writeFileSync(sessionsFile, JSON.stringify(sessions, null, 2), 'utf8')
+    }
+  }
+
+  const briefingFileFor = (terminalId: string, text: string): string => {
+    const file = join(briefingDir, `${terminalId}.md`)
+    writeFileSync(file, text, 'utf8')
+    return file
+  }
 
   // Servidor MCP "spacepart" para o Claude Code: as mesmas ações da CLI como ferramentas nativas.
   // O token muda a cada execução do app, então o arquivo é regravado a cada início de agente.
@@ -100,9 +178,14 @@ export function setupCli(bus: AgentBus, findRole: SpawnContext['findRole']): Spa
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
     mcpConfigFor,
+    briefingFileFor,
+    claudeSessions,
+    findExecutable,
     findRole,
+    getPrefs,
+    baseEnv: terminalBaseEnv(),
     env: {
-      [pathKey]: `${binDir};${currentPath}`,
+      [pathKey]: terminalPath,
       SPACEPART_EXE: process.execPath,
       SPACEPART_CLI: cliScript('spacepart.cjs'),
       SPACEPART_BUS: bus.pipePath,

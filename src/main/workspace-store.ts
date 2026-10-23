@@ -4,13 +4,13 @@ import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
 import type { WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
+import { getCurrentWorkspaceId, setCurrentWorkspaceId } from './app-settings'
 
 // Um arquivo JSON por workspace em %APPDATA%\SpacePart\workspaces\<id>.json.
 // O workspace aberto por último fica em settings.json.
 
 const dir = (): string => join(app.getPath('userData'), 'workspaces')
 const fileFor = (id: string): string => join(dir(), `${id}.json`)
-const settingsFile = (): string => join(app.getPath('userData'), 'settings.json')
 
 const VALID_ID = /^[\w-]+$/
 
@@ -115,12 +115,7 @@ export async function deleteWorkspace(id: string): Promise<void> {
 // ---------- Workspace atual ----------
 
 export function getCurrentWorkspace(): WorkspaceMeta {
-  let current: string | undefined
-  try {
-    current = readJson<{ currentWorkspace?: string }>(settingsFile()).currentWorkspace
-  } catch {
-    // sem settings ainda
-  }
+  const current = getCurrentWorkspaceId()
   const all = listWorkspaces()
   const found = all.find((w) => w.id === current) ?? all[0]
   if (found) return found
@@ -131,5 +126,5 @@ export function getCurrentWorkspace(): WorkspaceMeta {
 
 export function setCurrentWorkspace(id: string): void {
   assertId(id)
-  writeFileSync(settingsFile(), JSON.stringify({ currentWorkspace: id }, null, 2), 'utf8')
+  setCurrentWorkspaceId(id)
 }

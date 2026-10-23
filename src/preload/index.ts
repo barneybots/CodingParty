@@ -4,6 +4,7 @@ import {
   type BusActivity,
   type FloorResult,
   type NoteAppend,
+  type Prefs,
   type PtyExitEvent,
   type PtySpawnOptions,
   type PtySpawnResult,
@@ -97,6 +98,21 @@ const api = {
   dialog: {
     pickFolder: (defaultPath?: string): Promise<string | null> =>
       ipcRenderer.invoke(IPC.pickFolder, defaultPath)
+  },
+
+  clipboard: {
+    readText: (): Promise<string> => ipcRenderer.invoke(IPC.clipboardRead),
+    writeText: (text: string): void => ipcRenderer.send(IPC.clipboardWrite, text)
+  },
+
+  prefs: {
+    get: (): Promise<Prefs> => ipcRenderer.invoke(IPC.prefsGet),
+    set: (patch: Partial<Prefs>): Promise<Prefs> => ipcRenderer.invoke(IPC.prefsSet, patch)
+  },
+
+  log: {
+    error: (message: string): void => ipcRenderer.send(IPC.logError, message),
+    openFolder: (): void => ipcRenderer.send(IPC.openLogs)
   }
 }
 

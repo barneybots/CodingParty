@@ -1,18 +1,21 @@
 import crypto from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, screen, shell } from 'electron'
 import {
   IPC,
+  type Prefs,
   type PtySpawnOptions,
   type PtyStatusEvent,
   type Role,
   type Topology,
   type WorkspaceFile
 } from '@shared/ipc'
+import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
 import { AgentBus } from './bus'
 import { setupCli } from './cli-setup'
 import { createFloor, removeFloor } from './floors'
+import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager } from './pty-manager'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
@@ -28,6 +31,12 @@ import {
   saveWorkspaceSync,
   setCurrentWorkspace
 } from './workspace-store'
+
+// Perfil alternativo: outra pasta de dados (workspaces, papéis, configurações). Usado nos
+// testes para não mexer nos dados de quem está usando o app ao mesmo tempo.
+if (process.env.SPACEPART_PROFILE_DIR) app.setPath('userData', process.env.SPACEPART_PROFILE_DIR)
+
+installLogging()
 
 let mainWindow: BrowserWindow | null = null
 
@@ -45,7 +54,7 @@ const portals = new PortalManager()
 
 // Aviso do Windows quando um agente para de trabalhar e o app não está em foco.
 function notifyIdle(ev: PtyStatusEvent): void {
-  if (!ev.notify || !mainWindow || mainWindow.isFocused()) return
+  if (!ev.notify || !mainWindow || mainWindow.isFocused() || !getPrefs().notifications) return
   const title = bus.titleOf(ev.id) ?? 'Um agente'
   mainWindow.flashFrame(true)
   if (!Notification.isSupported()) return
@@ -62,10 +71,27 @@ function notifyIdle(ev: PtyStatusEvent): void {
   n.show()
 }
 
+// Posição salva, se ainda couber numa tela (o monitor pode ter sido desconectado)
+function restoredBounds(): { x?: number; y?: number; width: number; height: number; maximized: boolean } {
+  const saved = getWindowState()
+  if (!saved) return { width: 1500, height: 950, maximized: false }
+  const visible =
+    saved.x === undefined ||
+    saved.y === undefined ||
+    screen.getAllDisplays().some(({ workArea: a }) => {
+      const [x, y] = [saved.x!, saved.y!]
+      return x >= a.x - 50 && y >= a.y - 50 && x < a.x + a.width - 100 && y < a.y + a.height - 100
+    })
+  return visible ? saved : { width: saved.width, height: saved.height, maximized: saved.maximized }
+}
+
 function createWindow(): void {
+  const bounds = restoredBounds()
   mainWindow = new BrowserWindow({
-    width: 1500,
-    height: 950,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     minWidth: 800,
     minHeight: 500,
     show: false,
@@ -103,8 +129,28 @@ function createWindow(): void {
     })
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    if (bounds.maximized) mainWindow?.maximize()
+    mainWindow?.show()
+  })
   mainWindow.on('focus', () => mainWindow?.flashFrame(false))
+  // Lembra tamanho e posição (sem maximizar) para a próxima vez. Salva ao mexer na janela,
+  // não só ao fechar: se o app cair, a posição não se perde.
+  let saveBoundsTimer: ReturnType<typeof setTimeout> | undefined
+  const saveBounds = (): void => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized()) return
+    setWindowState({ ...mainWindow.getNormalBounds(), maximized: mainWindow.isMaximized() })
+  }
+  const saveBoundsSoon = (): void => {
+    clearTimeout(saveBoundsTimer)
+    saveBoundsTimer = setTimeout(saveBounds, 500)
+  }
+  for (const event of ['resize', 'move', 'maximize', 'unmaximize'] as const) mainWindow.on(event as 'resize', saveBoundsSoon)
+  mainWindow.once('show', saveBoundsSoon)
+  mainWindow.on('close', () => {
+    clearTimeout(saveBoundsTimer)
+    saveBounds()
+  })
 
   // Links abrem no navegador do sistema, nunca dentro do app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -127,6 +173,16 @@ function createWindow(): void {
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
 
 function registerIpc(): void {
+  // Área de transferência (copiar e colar nos terminais)
+  ipcMain.handle(IPC.clipboardRead, () => clipboard.readText())
+  ipcMain.on(IPC.clipboardWrite, (_e, text: string) => clipboard.writeText(text))
+
+  // Preferências e log
+  ipcMain.handle(IPC.prefsGet, () => getPrefs())
+  ipcMain.handle(IPC.prefsSet, (_e, patch: Partial<Prefs>) => setPrefs(patch))
+  ipcMain.on(IPC.logError, (_e, message: string) => writeLog('ERRO', 'Interface:', message))
+  ipcMain.on(IPC.openLogs, () => shell.openPath(logDir()))
+
   // Terminais
   ipcMain.handle(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))
   ipcMain.on(IPC.ptyWrite, (_e, id: string, data: string) => ptys.write(id, data))
@@ -201,7 +257,7 @@ app.setAppUserModelId('com.spacepart.app')
 
 app.whenReady().then(async () => {
   await bus.start()
-  ptys = new PtyManager(setupCli(bus, findRole), {
+  ptys = new PtyManager(setupCli(bus, findRole, getPrefs), {
     data: (id, data, offset) => send(IPC.ptyData, id, data, offset),
     exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
     status: (ev) => {

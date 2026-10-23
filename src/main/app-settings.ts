@@ -1,0 +1,55 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { app } from 'electron'
+import { DEFAULT_PREFS, type Prefs } from '@shared/ipc'
+
+// Configurações do app em %APPDATA%\SpacePart\settings.json:
+// workspace aberto por último, posição da janela e preferências.
+
+export interface WindowState {
+  x?: number
+  y?: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
+interface AppSettings {
+  currentWorkspace?: string
+  window?: WindowState
+  prefs?: Partial<Prefs>
+}
+
+const file = (): string => join(app.getPath('userData'), 'settings.json')
+
+let cache: AppSettings | null = null
+
+function read(): AppSettings {
+  if (cache) return cache
+  try {
+    if (existsSync(file())) cache = JSON.parse(readFileSync(file(), 'utf8').replace(/^﻿/, '')) as AppSettings
+  } catch (err) {
+    console.error('settings.json ilegível, usando o padrão:', err)
+  }
+  return (cache ??= {})
+}
+
+function update(patch: Partial<AppSettings>): void {
+  cache = { ...read(), ...patch }
+  const tmp = file() + '.tmp'
+  writeFileSync(tmp, JSON.stringify(cache, null, 2), 'utf8')
+  renameSync(tmp, file())
+}
+
+export const getCurrentWorkspaceId = (): string | undefined => read().currentWorkspace
+export const setCurrentWorkspaceId = (id: string): void => update({ currentWorkspace: id })
+
+export const getWindowState = (): WindowState | undefined => read().window
+export const setWindowState = (window: WindowState): void => update({ window })
+
+export const getPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read().prefs })
+export function setPrefs(patch: Partial<Prefs>): Prefs {
+  const prefs = { ...getPrefs(), ...patch }
+  update({ prefs })
+  return prefs
+}

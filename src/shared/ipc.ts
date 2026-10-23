@@ -1,6 +1,6 @@
 // Contrato entre o processo main e o renderer.
 
-export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode'
+export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff'
 
 export interface PtySpawnOptions {
   id: string
@@ -9,8 +9,26 @@ export interface PtySpawnOptions {
   cwd?: string
   roleId?: string
   host?: TerminalHost
+  // Continuar a última conversa do agente nesta pasta (ao reabrir o app)
+  resume?: boolean
   cols: number
   rows: number
+}
+
+// Preferências do app (Configurações)
+export interface Prefs {
+  terminalFontSize: number
+  notifications: boolean
+  resumeConversations: boolean
+  // Claude Code usa as ferramentas do SpacePart sem pedir permissão a cada vez
+  autoAllowSpacepartTools: boolean
+}
+
+export const DEFAULT_PREFS: Prefs = {
+  terminalFontSize: 13,
+  notifications: true,
+  resumeConversations: true,
+  autoAllowSpacepartTools: true
 }
 
 export interface PtySpawnResult {
@@ -196,14 +214,22 @@ export const IPC = {
 
   focusNode: 'app:focus-node',
   saveAttachment: 'app:save-attachment',
-  pickFolder: 'dialog:pick-folder'
+  pickFolder: 'dialog:pick-folder',
+
+  clipboardRead: 'clipboard:read',
+  clipboardWrite: 'clipboard:write',
+  prefsGet: 'prefs:get',
+  prefsSet: 'prefs:set',
+  logError: 'log:error',
+  openLogs: 'log:open-folder'
 } as const
 
 export const AGENT_LABELS: Record<AgentKind, string> = {
   shell: 'Shell',
   claude: 'Claude Code',
   codex: 'Codex',
-  opencode: 'OpenCode'
+  opencode: 'OpenCode',
+  freebuff: 'Freebuff'
 }
 
 export const HOST_LABELS: Record<HostType, string> = {

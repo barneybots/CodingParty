@@ -15,6 +15,7 @@ const KINDS: { kind: AgentKind; hint: string }[] = [
   { kind: 'claude', hint: 'Agente da Anthropic (comando claude)' },
   { kind: 'codex', hint: 'Agente da OpenAI (comando codex)' },
   { kind: 'opencode', hint: 'Agente open source (comando opencode)' },
+  { kind: 'freebuff', hint: 'Agente gratuito do Codebuff (comando freebuff)' },
   { kind: 'shell', hint: 'PowerShell comum, sem agente' }
 ]
 

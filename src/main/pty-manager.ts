@@ -1,7 +1,10 @@
 import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import os from 'node:os'
+import { join } from 'node:path'
 import * as pty from 'node-pty'
-import type { AgentKind, PtySpawnOptions, PtySpawnResult, PtyStatusEvent, Role, TerminalHost } from '@shared/ipc'
+import type { AgentKind, Prefs, PtySpawnOptions, PtySpawnResult, PtyStatusEvent, Role, TerminalHost } from '@shared/ipc'
 
 interface Listeners {
   data(id: string, data: string, offset: number): void
@@ -10,6 +13,9 @@ interface Listeners {
 }
 
 export interface SpawnContext {
+  // Ambiente de partida dos terminais (o do app, sem marcas de sessões de agentes)
+  baseEnv: Record<string, string>
+  // Variáveis do SpacePart acrescentadas por cima
   env: Record<string, string>
   // Pasta com o comando spacepart (vai para o PATH, inclusive dentro do WSL)
   binDir: string
@@ -19,7 +25,14 @@ export interface SpawnContext {
   remoteInstructions: string
   // Escreve a configuração MCP do terminal e devolve o caminho do arquivo
   mcpConfigFor(terminalId: string): string
+  // Grava as instruções do agente num arquivo e devolve o caminho
+  briefingFileFor(terminalId: string, text: string): string
+  // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
+  claudeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
+  // Caminho do executável (.exe/.cmd) no PATH dos terminais, ou null se não estiver instalado
+  findExecutable(name: string): string | null
   findRole(id: string | undefined): Role | undefined
+  getPrefs(): Prefs
 }
 
 interface Session {
@@ -37,6 +50,8 @@ interface Session {
   state: 'working' | 'idle'
   workStartedAt: number
   idleTimer?: ReturnType<typeof setTimeout>
+  // Instruções do SpacePart que ainda não chegaram ao agente (vão com a primeira mensagem)
+  pendingBriefing?: string
 }
 
 const BUFFER_LIMIT = 256 * 1024
@@ -65,10 +80,6 @@ function resolveShell(): string {
 // Aspas simples do PowerShell: só precisa dobrar as aspas internas.
 const psQuote = (s: string): string => `'${s.replace(/'/g, "''")}'`
 
-// Texto que vira argumento de linha de comando: uma linha só e sem aspas duplas, porque o
-// PowerShell 5.1 e os atalhos .cmd (claude instalado via npm) quebram esses argumentos.
-const asArgument = (s: string): string => s.replace(/\s*\r?\n\s*/g, ' ').replace(/"/g, '”').trim()
-
 // Terminais PowerShell do app falam UTF-8 com programas externos. Sem isso, o Windows
 // PowerShell 5.1 lê a saída deles na página de código antiga do console e estraga acentos.
 const UTF8_INIT =
@@ -81,48 +92,143 @@ const AGENT_BINARIES: Record<AgentKind, string | null> = {
   shell: null,
   claude: 'claude',
   codex: 'codex',
-  opencode: 'opencode'
+  opencode: 'opencode',
+  freebuff: 'freebuff'
+}
+
+// Flag para continuar a última conversa na pasta (o Claude Code usa o ID da conversa de cada
+// terminal; o Codex não tem uma equivalente simples)
+const RESUME_FLAGS: Partial<Record<AgentKind, string>> = {
+  opencode: '--continue',
+  freebuff: '--continue'
+}
+
+const INSTALL_HINTS: Partial<Record<AgentKind, string>> = {
+  claude: 'irm https://claude.ai/install.ps1 | iex',
+  codex: 'npm install -g @openai/codex',
+  opencode: 'npm install -g opencode-ai',
+  freebuff: 'npm install -g freebuff'
+}
+
+const AGENT_NAMES: Record<AgentKind, string> = {
+  shell: 'Shell',
+  claude: 'Claude Code',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  freebuff: 'Freebuff'
 }
 
 function agentBriefing(base: string, role: Role | undefined): string {
   return role ? `${base} Seu papel nesta equipe: ${role.name}. ${role.instructions}` : base
 }
 
+// O Claude Code guarda cada conversa em ~/.claude/projects/<pasta com tudo que não é letra
+// ou número trocado por "-">/<id>.jsonl. Sem o arquivo, "--resume" falharia e o agente não abriria.
+function claudeConversationExists(cwd: string, sessionId: string): boolean {
+  const dir = join(os.homedir(), '.claude', 'projects', (cwd || os.homedir()).replace(/[^a-zA-Z0-9]/g, '-'))
+  return existsSync(join(dir, `${sessionId}.jsonl`))
+}
+
+interface LocalAgent {
+  command: string | null
+  // false quando o agente não está instalado (aí não há a quem mandar o briefing)
+  running: boolean
+  resumed: boolean
+}
+
 // Comando que cada tipo de agente executa dentro do PowerShell local.
 // Rodar dentro do shell (em vez de direto) mantém o terminal aberto quando o agente sai.
-function localAgentCommand(id: string, kind: AgentKind, role: Role | undefined, ctx: SpawnContext): string | null {
-  if (kind === 'claude') {
-    return (
-      `claude --append-system-prompt ${psQuote(asArgument(agentBriefing(ctx.agentInstructions, role)))}` +
-      ` --mcp-config ${psQuote(ctx.mcpConfigFor(id))}`
-    )
+function localAgentCommand(
+  id: string,
+  kind: AgentKind,
+  cwd: string | undefined,
+  role: Role | undefined,
+  resume: boolean,
+  ctx: SpawnContext
+): LocalAgent {
+  const bin = AGENT_BINARIES[kind]
+  if (!bin) return { command: null, running: false, resumed: false }
+
+  // Chama o .exe/.cmd direto: o atalho .ps1 do npm é bloqueado pela política padrão do PowerShell
+  const exe = ctx.findExecutable(bin)
+  if (!exe) {
+    const lines = [
+      `${AGENT_NAMES[kind]} não foi encontrado neste computador.`,
+      ...(INSTALL_HINTS[kind] ? [`Para instalar, rode neste terminal:  ${INSTALL_HINTS[kind]}`] : []),
+      'Depois clique em ↻ no cabeçalho para reiniciar este terminal.'
+    ]
+    const command = lines.map((l) => `Write-Host ${psQuote(l)} -ForegroundColor Yellow`).join('; ')
+    return { command, running: false, resumed: false }
   }
-  return AGENT_BINARIES[kind]
+
+  const parts = [`& ${psQuote(exe)}`]
+  let resumed = false
+  if (kind === 'claude') {
+    // Cada terminal tem a própria conversa, identificada por um ID que o app guarda. Assim dois
+    // agentes na mesma pasta retomam cada um a sua (o --continue pegaria a mais recente da pasta).
+    const previous = ctx.claudeSessions.get(id)
+    if (resume && previous && claudeConversationExists(cwd ?? '', previous)) {
+      parts.push('--resume', psQuote(previous))
+      resumed = true
+    } else {
+      const sessionId = randomUUID()
+      ctx.claudeSessions.set(id, sessionId)
+      parts.push('--session-id', psQuote(sessionId))
+    }
+  } else if (resume && RESUME_FLAGS[kind]) {
+    parts.push(RESUME_FLAGS[kind]!)
+    resumed = true
+  }
+  if (kind === 'claude') {
+    // Instruções por arquivo: nada de aspas ou quebras de linha passando pela linha de comando
+    parts.push('--append-system-prompt-file', psQuote(ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role))))
+    if (ctx.getPrefs().autoAllowSpacepartTools) {
+      parts.push('--allowedTools', psQuote('mcp__spacepart'), psQuote('Bash(spacepart:*)'))
+    }
+    parts.push('--mcp-config', psQuote(ctx.mcpConfigFor(id)))
+  }
+  return { command: parts.join(' '), running: true, resumed }
 }
 
 interface Launch {
   file: string
   args: string[]
   env?: Record<string, string>
+  // Agente iniciado de fato e se continuou uma conversa (decide se vai o briefing digitado)
+  agentRunning: boolean
+  resumed: boolean
 }
 
-// Acha o executável no PATH. Um .cmd/.bat precisa passar pelo cmd.exe.
-function resolveExecutable(name: string, args: string[]): Launch {
-  const found = spawnSync('where', [name], { windowsHide: true, encoding: 'utf8' })
-  const path = found.status === 0 ? found.stdout.split(/\r?\n/)[0].trim() : `${name}.exe`
-  return /\.(cmd|bat)$/i.test(path) ? { file: 'cmd.exe', args: ['/d', '/c', path, ...args] } : { file: path, args }
+// Prepara um comando do Windows (ssh, docker, wsl) para o node-pty. Um .cmd/.bat precisa
+// passar pelo cmd.exe.
+function resolveExecutable(name: string, args: string[], ctx: SpawnContext): Launch {
+  const path = ctx.findExecutable(name) ?? `${name}.exe`
+  const base = { agentRunning: true, resumed: false }
+  return /\.(cmd|bat)$/i.test(path)
+    ? { ...base, file: 'cmd.exe', args: ['/d', '/c', path, ...args] }
+    : { ...base, file: path, args }
 }
 
 // Como iniciar o terminal em cada lugar. Remotos rodam o agente e, quando ele sai,
 // continuam num shell de login do outro lado.
-function launchFor(id: string, kind: AgentKind, cwd: string | undefined, host: TerminalHost, role: Role | undefined, ctx: SpawnContext): Launch {
+function launchFor(
+  id: string,
+  kind: AgentKind,
+  cwd: string | undefined,
+  host: TerminalHost,
+  role: Role | undefined,
+  resume: boolean,
+  ctx: SpawnContext
+): Launch {
   const agent = AGENT_BINARIES[kind]
   switch (host.type) {
     case 'local': {
-      const command = localAgentCommand(id, kind, role, ctx)
+      const local = localAgentCommand(id, kind, cwd, role, resume, ctx)
       return {
         file: resolveShell(),
-        args: ['-NoLogo', '-NoExit', '-Command', command ? `${UTF8_INIT}; ${command}` : UTF8_INIT]
+        args: ['-NoLogo', '-NoExit', '-Command', local.command ? `${UTF8_INIT}; ${local.command}` : UTF8_INIT],
+        agentRunning: local.running,
+        resumed: local.resumed
       }
     }
     case 'wsl': {
@@ -132,15 +238,15 @@ function launchFor(id: string, kind: AgentKind, cwd: string | undefined, host: T
       const args = [...(host.distro ? ['-d', host.distro] : []), '--cd', cwd || '~', '--', 'bash', '-lc', script]
       const shared = 'SPACEPART_BIN/p:SPACEPART_EXE/p:SPACEPART_CLI:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID:SPACEPART_AGENT_KIND'
       const wslenv = process.env.WSLENV ? `${process.env.WSLENV}:${shared}` : shared
-      return { ...resolveExecutable('wsl', args), env: { WSLENV: wslenv, SPACEPART_BIN: ctx.binDir } }
+      return { ...resolveExecutable('wsl', args, ctx), env: { WSLENV: wslenv, SPACEPART_BIN: ctx.binDir } }
     }
     case 'ssh': {
       const remote = `${cwd ? `cd ${shQuote(cwd)} && ` : ''}${agent ? `${agent}; ` : ''}exec $SHELL -l`
-      return resolveExecutable('ssh', ['-t', host.target, remote])
+      return resolveExecutable('ssh', ['-t', host.target, remote], ctx)
     }
     case 'docker': {
       const script = `${agent ? `${agent}; ` : ''}command -v bash >/dev/null && exec bash -l || exec sh -l`
-      return resolveExecutable('docker', ['exec', '-it', ...(cwd ? ['-w', cwd] : []), host.container, 'sh', '-lc', script])
+      return resolveExecutable('docker', ['exec', '-it', ...(cwd ? ['-w', cwd] : []), host.container, 'sh', '-lc', script], ctx)
     }
   }
 }
@@ -153,7 +259,7 @@ export class PtyManager {
     private on: Listeners
   ) {}
 
-  spawn({ id, workspaceId, kind, cwd, roleId, host, cols, rows }: PtySpawnOptions): PtySpawnResult {
+  spawn({ id, workspaceId, kind, cwd, roleId, host, resume, cols, rows }: PtySpawnOptions): PtySpawnResult {
     // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes):
     // devolve o histórico para o terminal ser redesenhado.
     const existing = this.sessions.get(id)
@@ -164,7 +270,9 @@ export class PtyManager {
 
     const where: TerminalHost = host ?? { type: 'local' }
     const role = this.ctx.findRole(roleId)
-    const launch = launchFor(id, kind, cwd, where, role, this.ctx)
+    // Retomar só vale para agentes locais (do outro lado não dá para saber se há conversa)
+    const wantsResume = Boolean(resume) && where.type === 'local' && this.ctx.getPrefs().resumeConversations
+    const launch = launchFor(id, kind, cwd, where, role, wantsResume, this.ctx)
 
     const proc = pty.spawn(launch.file, launch.args, {
       name: 'xterm-256color',
@@ -173,7 +281,7 @@ export class PtyManager {
       // Remotos usam a pasta do outro lado (passada no comando); localmente, a pasta do nó
       cwd: where.type === 'local' && cwd ? cwd : os.homedir(),
       env: {
-        ...(process.env as Record<string, string>),
+        ...this.ctx.baseEnv,
         ...this.ctx.env,
         ...launch.env,
         SPACEPART_TERMINAL_ID: id,
@@ -205,12 +313,15 @@ export class PtyManager {
     )
     this.sessions.set(id, s)
 
-    // Sem flag de instruções (Codex, OpenCode e qualquer agente remoto), o briefing vai
-    // como primeira mensagem quando o agente fica pronto.
-    const typedBriefing = kind !== 'shell' && (kind !== 'claude' || where.type !== 'local')
-    if (typedBriefing) {
+    // Sem flag de instruções (Codex, OpenCode, Freebuff e qualquer agente remoto), o briefing vai
+    // junto com a primeira mensagem que o agente receber pelo SpacePart. Nada é digitado às cegas:
+    // o agente pode estar numa tela de login ou de boas-vindas, onde um Enter faria outra coisa.
+    // Não há briefing se o agente não abriu nem se a conversa foi retomada (ele já recebeu).
+    const needsBriefing =
+      kind !== 'shell' && launch.agentRunning && !launch.resumed && (kind !== 'claude' || where.type !== 'local')
+    if (needsBriefing) {
       const base = where.type === 'ssh' || where.type === 'docker' ? this.ctx.remoteInstructions : this.ctx.agentInstructions
-      this.briefWhenReady(id, s, agentBriefing(base, role))
+      s.pendingBriefing = agentBriefing(base, role)
     }
     return { replay: '', offset: 0 }
   }
@@ -239,17 +350,6 @@ export class PtyManager {
     }, IDLE_AFTER_MS)
   }
 
-  // Espera a interface do agente ficar pronta (saída parada) e envia o briefing.
-  private async briefWhenReady(id: string, s: Session, briefing: string): Promise<void> {
-    const deadline = Date.now() + 20_000
-    while (Date.now() < deadline) {
-      await sleep(500)
-      if (this.sessions.get(id) !== s) return
-      if (s.offset > 0 && Date.now() - s.lastOutputAt > 1500) break
-    }
-    await this.submit(id, `${briefing} Por enquanto, responda apenas: Pronto. Depois aguarde instruções.`)
-  }
-
   has(id: string): boolean {
     return this.sessions.has(id)
   }
@@ -273,6 +373,11 @@ export class PtyManager {
         this.write(id, '\r')
       }
       return
+    }
+    // Primeira mensagem pelo SpacePart: leva junto as instruções (ver spawn)
+    if (s.pendingBriefing) {
+      text = `${s.pendingBriefing}\n\n---\n\n${text}`
+      s.pendingBriefing = undefined
     }
     // Texto com várias linhas vai como colagem (bracketed paste) para não enviar no meio
     const payload = text.includes('\n') ? `\x1b[200~${text.replace(/\r?\n/g, '\r')}\x1b[201~` : text

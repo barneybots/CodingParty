@@ -28,6 +28,10 @@ npm run dev
 - **Ligar:** passe o mouse num nó e arraste um dos pontos das bordas até outro nó.
   Só terminais ligados conversam; um terminal ligado a uma nota pode ler e escrever nela.
 - **Renomear:** duplo clique no título. **Apagar:** `×` no cabeçalho, ou selecione e aperte `Delete`.
+- **Copiar e colar no terminal:** como no Windows Terminal. `Ctrl+C` com texto selecionado copia (sem seleção,
+  interrompe o programa), `Ctrl+V` cola, e o botão direito copia a seleção ou cola.
+- **Configurações** (⚙ na barra de título): tamanho da fonte, notificações, continuar conversas e liberar as
+  ferramentas do SpacePart no Claude Code. Erros ficam em `%APPDATA%\SpacePart\logs\`.
 - **Zoom 100% no nó:** duplo clique no cabeçalho ou `Ctrl+Shift+1`. O terminal fica nítido e a seleção de texto, precisa.
 
 ### Papéis
@@ -137,8 +141,21 @@ O Claude Code abre com o servidor MCP `spacepart` configurado, com as mesmas aç
 
 ### Como cada agente recebe as instruções
 
-- **Claude Code no Windows:** instruções do SpacePart e do papel via `--append-system-prompt`, MCP via `--mcp-config`.
-- **Codex, OpenCode e agentes remotos:** as instruções são enviadas como primeira mensagem quando o agente fica pronto.
+- **Claude Code no Windows:** instruções do SpacePart e do papel via `--append-system-prompt-file`, MCP via
+  `--mcp-config`. Com a opção ligada nas Configurações, `spacepart` e as ferramentas `spacepart_*` ficam liberadas.
+- **Codex, OpenCode, Freebuff e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
+  recebe pelo SpacePart (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
+  login, onde um Enter faria outra coisa.
+- **Agente não instalado:** o terminal mostra como instalar. O SpacePart chama o executável do agente direto
+  (não o atalho `.ps1` do npm, que o PowerShell bloqueia) e procura também em `%USERPROFILE%\.local\bin` e
+  `%APPDATA%\npm`.
+- **Ao reabrir o app:** cada Claude Code continua a própria conversa (o app guarda o ID da conversa de cada
+  terminal, então dois agentes na mesma pasta não se misturam). OpenCode e Freebuff continuam a última conversa
+  da pasta, quando são o único agente do tipo nela. Terminais novos ou reiniciados começam do zero.
+  Dá para desligar nas Configurações.
+- **Variáveis de ambiente:** marcas de uma sessão do Claude Code que tenha aberto o SpacePart não passam para os
+  terminais (fariam os agentes se acharem "sessões filhas"). As que você configurou no Windows passam normalmente.
+- **Emojis no terminal** ocupam duas colunas (tabela Unicode 11), como nos terminais modernos.
 - Para um **agente**, uma mensagem chega como prompt:
   `[SpacePart] Mensagem de Lead (Líder) (responda com: spacepart send Lead "<resposta>"): ...`
 - Para um **shell**, a mensagem é digitada e executada como comando (uma linha por comando).

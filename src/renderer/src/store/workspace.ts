@@ -12,8 +12,10 @@ import {
   type XYPosition
 } from '@xyflow/react'
 import {
+  DEFAULT_PREFS,
   NEON_COLORS,
   type AgentKind,
+  type Prefs,
   type GroupNodeData,
   type NoteNodeData,
   type PortalNodeData,
@@ -82,6 +84,8 @@ interface WorkspaceState {
   paletteOpen: boolean
   rolesDialogOpen: boolean
   floorDialogOpen: boolean
+  settingsOpen: boolean
+  prefs: Prefs
   drawTool: DrawTool
   drawColor: string
   floor?: WorkspaceFile['floor']
@@ -136,9 +140,16 @@ interface WorkspaceState {
   setFloorDialogOpen(open: boolean): void
   setDrawTool(tool: DrawTool): void
   setDrawColor(color: string): void
+  setSettingsOpen(open: boolean): void
+  setPrefs(patch: Partial<Prefs>): void
 }
 
 const newId = (prefix: string): string => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
+
+// Terminais criados agora (não vieram de um workspace salvo): esses começam conversa nova
+// em vez de continuar a última da pasta.
+const createdThisSession = new Set<string>()
+export const wasCreatedThisSession = (id: string): boolean => createdThisSession.has(id)
 
 export const nodeSize = (n: AppNode): { width: number; height: number } => ({
   width: n.width ?? n.measured?.width ?? 0,
@@ -247,6 +258,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   floorDialogOpen: false,
   drawTool: 'select',
   drawColor: NEON_COLORS[0],
+  settingsOpen: false,
+  prefs: DEFAULT_PREFS,
 
   hydrate(id, ws, fallbackName) {
     set({
@@ -356,6 +369,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   addTerminal({ title, kind, cwd, roleId, host, center }) {
     const id = newId('t')
+    createdThisSession.add(id)
     const node = withNodeDefaults({
       id,
       type: 'terminal',
@@ -466,6 +480,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const side = sides.find((s) => free(s.pos)) ?? sides[0]
 
     const id = newId('t')
+    createdThisSession.add(id)
     const conductor = withNodeDefaults({
       id,
       type: 'terminal',
@@ -660,6 +675,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setDrawTool(drawTool) {
     set({ drawTool })
+  },
+
+  setSettingsOpen(settingsOpen) {
+    set({ settingsOpen })
+  },
+
+  setPrefs(patch) {
+    set({ prefs: { ...get().prefs, ...patch } })
+    window.spacepart.prefs.set(patch)
   },
 
   setDrawColor(drawColor) {

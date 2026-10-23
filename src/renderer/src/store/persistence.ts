@@ -39,8 +39,13 @@ async function refreshList(): Promise<WorkspaceMeta[]> {
 }
 
 export async function initWorkspace(): Promise<void> {
-  const [roles, current] = await Promise.all([api().roles.load(), api().workspace.current()])
+  // Erros da interface vão para o mesmo arquivo de log do app
+  window.addEventListener('error', (e) => api().log.error(`${e.message} (${e.filename}:${e.lineno})`))
+  window.addEventListener('unhandledrejection', (e) => api().log.error(`Promise rejeitada: ${String(e.reason)}`))
+
+  const [roles, current, prefs] = await Promise.all([api().roles.load(), api().workspace.current(), api().prefs.get()])
   useWorkspace.getState().setRoles(roles)
+  useWorkspace.setState({ prefs })
   await refreshList()
   await openWorkspace(current)
 

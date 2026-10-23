@@ -333,6 +333,106 @@
   border: 1px solid rgb(255 201 61 / 0.35);
 }
 
+/* ---------- Configurações ---------- */
+/* Fica à esquerda dos botões da janela (minimizar, maximizar, fechar) do Windows */
+.titlebar__settings {
+  margin-left: auto;
+  margin-right: 140px;
+  width: 30px;
+  height: 28px;
+  font-size: 15px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar__settings:hover {
+  color: var(--text);
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stepper .button {
+  width: 34px;
+  padding: 0;
+}
+
+.stepper__value {
+  min-width: 48px;
+  text-align: center;
+  font-family: var(--font-mono);
+}
+
+.toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.toggle__switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  margin-top: 1px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  transition: background 150ms ease;
+}
+
+.toggle__switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.toggle input:checked + .toggle__switch {
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--neon-cyan), var(--neon-violet));
+}
+
+.toggle input:checked + .toggle__switch::after {
+  transform: translateX(16px);
+  background: var(--bg);
+}
+
+.toggle input:focus-visible + .toggle__switch {
+  box-shadow: var(--glow-cyan);
+}
+
+.toggle__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.toggle__label {
+  font-weight: 600;
+}
+
 /* ---------- Grupo como equipe ---------- */
 .group-node__count {
   font-size: 11px;
