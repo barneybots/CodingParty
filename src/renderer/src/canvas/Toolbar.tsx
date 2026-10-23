@@ -5,7 +5,7 @@ import { fitAll, viewportCenter } from './actions'
 export function Toolbar(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
   const { zoom } = useViewport()
-  const { openNewAgentDialog, addNote, addGroup, groupSelection, setPaletteOpen } = useWorkspace.getState()
+  const { openNewAgentDialog, addNote, addGroup, addPortal, groupSelection, setPaletteOpen } = useWorkspace.getState()
   const hasSelection = useWorkspace((s) => s.nodes.some((n) => n.selected && n.type !== 'frame'))
 
   return (
@@ -22,6 +22,9 @@ export function Toolbar(): React.JSX.Element {
         onClick={() => (hasSelection ? groupSelection() : addGroup(viewportCenter(rf)))}
       >
         <span className="toolbar__plus">+</span> Grupo
+      </button>
+      <button className="toolbar__button" title="Página web dentro do canvas" onClick={() => addPortal(viewportCenter(rf))}>
+        <span className="toolbar__plus">+</span> Portal
       </button>
       <span className="toolbar__divider" />
       <button className="toolbar__button" title="Diminuir zoom" onClick={() => rf.zoomOut({ duration: 200 })}>

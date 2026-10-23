@@ -12,6 +12,8 @@ import {
 } from '@shared/ipc'
 import { AgentBus } from './bus'
 import { setupCli } from './cli-setup'
+import { createFloor, removeFloor } from './floors'
+import { PortalManager } from './portals'
 import { PtyManager } from './pty-manager'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
 import {
@@ -20,6 +22,7 @@ import {
   getCurrentWorkspace,
   listWorkspaces,
   loadWorkspace,
+  peekWorkspace,
   renameWorkspace,
   saveWorkspace,
   saveWorkspaceSync,
@@ -38,6 +41,7 @@ const bus = new AgentBus({
 })
 
 let ptys: PtyManager
+const portals = new PortalManager()
 
 // Aviso do Windows quando um agente para de trabalhar e o app não está em foco.
 function notifyIdle(ev: PtyStatusEvent): void {
@@ -77,8 +81,26 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
-      contextIsolation: true
+      contextIsolation: true,
+      // Portals usam <webview>; ver o endurecimento em 'will-attach-webview'
+      webviewTag: true
     }
+  })
+
+  // Portals: a página nunca ganha preload nem acesso ao Node, e fica numa sessão própria.
+  mainWindow.webContents.on('will-attach-webview', (_e, prefs, params) => {
+    delete prefs.preload
+    prefs.nodeIntegration = false
+    prefs.contextIsolation = true
+    prefs.sandbox = true
+    params.partition = 'persist:spacepart-portais'
+  })
+  mainWindow.webContents.on('did-attach-webview', (_e, guest) => {
+    // Links que abririam outra janela navegam dentro do próprio portal
+    guest.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) guest.loadURL(url)
+      return { action: 'deny' }
+    })
   })
 
   mainWindow.once('ready-to-show', () => mainWindow?.show())
@@ -117,10 +139,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.workspaceCurrent, () => getCurrentWorkspace())
   ipcMain.handle(IPC.workspaceCreate, (_e, name: string) => createWorkspace(name))
   ipcMain.handle(IPC.workspaceRename, (_e, id: string, name: string) => renameWorkspace(id, name))
-  ipcMain.handle(IPC.workspaceDelete, async (_e, id: string) => {
+  ipcMain.handle(IPC.workspaceDelete, async (_e, id: string, removeWorktrees: boolean) => {
     ptys.killWorkspace(id)
     bus.forgetWorkspace(id)
+    // Lê o andar antes de o arquivo ir para a Lixeira
+    const floor = removeWorktrees ? peekWorkspace(id)?.floor : undefined
     await deleteWorkspace(id)
+    return floor ? removeFloor(floor) : []
   })
   ipcMain.handle(IPC.workspaceLoad, (_e, id: string) => {
     setCurrentWorkspace(id)
@@ -143,6 +168,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.rolesDefaults, () => DEFAULT_ROLES)
 
   ipcMain.on(IPC.topology, (_e, workspaceId: string, t: Topology) => bus.setTopology(workspaceId, t))
+
+  ipcMain.handle(IPC.floorCreate, (_e, sourceId: string, ws: WorkspaceFile, name: string) =>
+    createFloor(sourceId, ws, name)
+  )
+
+  ipcMain.on(IPC.portalRegister, (_e, nodeId: string, wcId: number) => portals.register(nodeId, wcId))
+  ipcMain.on(IPC.portalUnregister, (_e, nodeId: string, wcId: number) => portals.unregister(nodeId, wcId))
 
   // Imagem colada no Prompt Composer: vira um arquivo que o agente pode abrir
   ipcMain.handle(IPC.saveAttachment, async (_e, bytes: Uint8Array, ext: string) => {
@@ -177,7 +209,7 @@ app.whenReady().then(async () => {
       notifyIdle(ev)
     }
   })
-  bus.attach(ptys)
+  bus.attach(ptys, portals)
   registerIpc()
   createWindow()
 

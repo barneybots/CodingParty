@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS } from '@shared/ipc'
-import { useWorkspace, type AppNode } from '../store/workspace'
-import { cycleWorkspace, switchWorkspace } from '../store/persistence'
+import { terminalsInside, useWorkspace, type AppNode } from '../store/workspace'
+import { cycleWorkspace, ensureRole, switchWorkspace } from '../store/persistence'
 import { fold } from '../composer/mentions'
 import { fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
 
@@ -35,8 +35,20 @@ function Palette(): React.JSX.Element {
       { id: 'new-note', group: 'Criar', label: 'Nova nota', hint: 'Ctrl+Shift+N', run: () => ws.addNote(viewportCenter(rf)) },
       { id: 'new-group', group: 'Criar', label: 'Novo grupo', run: () => ws.addGroup(viewportCenter(rf)) },
       { id: 'group-sel', group: 'Criar', label: 'Agrupar seleção', hint: 'Ctrl+Shift+G', run: () => ws.groupSelection() },
+      { id: 'new-portal', group: 'Criar', label: 'Novo portal (página web)', run: () => ws.addPortal(viewportCenter(rf)) },
+      { id: 'draw-rect', group: 'Desenhar', label: 'Retângulo', run: () => ws.setDrawTool('rect') },
+      { id: 'draw-ellipse', group: 'Desenhar', label: 'Elipse', run: () => ws.setDrawTool('ellipse') },
+      { id: 'draw-arrow', group: 'Desenhar', label: 'Seta', run: () => ws.setDrawTool('arrow') },
+      { id: 'draw-pen', group: 'Desenhar', label: 'Caneta', run: () => ws.setDrawTool('pen') },
+      { id: 'draw-text', group: 'Desenhar', label: 'Texto', run: () => ws.setDrawTool('text') },
       { id: 'overview', group: 'Ver', label: 'Visão geral', hint: 'Ctrl+Shift+0', run: () => fitAll(rf) },
       { id: 'roles', group: 'Papéis', label: 'Gerenciar papéis', run: () => ws.setRolesDialogOpen(true) },
+      {
+        id: 'floor',
+        group: 'Workspace',
+        label: 'Novo andar (cópia em git worktree)',
+        run: () => ws.setFloorDialogOpen(true)
+      },
       { id: 'ws-next', group: 'Workspace', label: 'Próximo workspace', hint: 'Ctrl+Shift+PageDown', run: () => cycleWorkspace(1) },
       { id: 'ws-prev', group: 'Workspace', label: 'Workspace anterior', hint: 'Ctrl+Shift+PageUp', run: () => cycleWorkspace(-1) }
     ]
@@ -63,13 +75,29 @@ function Palette(): React.JSX.Element {
             run: () => ws.openComposer(n.id)
           }
         )
-      } else {
+      } else if (n.type !== 'shape') {
         list.push({
           id: `go-${n.id}`,
-          group: n.type === 'note' ? 'Notas' : 'Grupos',
+          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals' }[n.type],
           label: `Ir para ${n.data.title}`,
           run: () => focusNode(rf, n.id)
         })
+      }
+      if (n.type === 'frame' && terminalsInside(n, nodes).length > 0) {
+        list.push(
+          {
+            id: `compose-${n.id}`,
+            group: 'Grupos',
+            label: `Escrever para todos do grupo ${n.data.title}`,
+            run: () => ws.openComposer(n.id)
+          },
+          {
+            id: `conductor-${n.id}`,
+            group: 'Grupos',
+            label: `Adicionar regente ao grupo ${n.data.title}`,
+            run: () => ensureRole('regente').then(() => ws.addConductor(n.id))
+          }
+        )
       }
     }
     return list

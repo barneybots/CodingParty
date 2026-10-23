@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC,
   type BusActivity,
+  type FloorResult,
   type NoteAppend,
   type PtyExitEvent,
   type PtySpawnOptions,
@@ -51,7 +52,9 @@ const api = {
     current: (): Promise<WorkspaceMeta> => ipcRenderer.invoke(IPC.workspaceCurrent),
     create: (name: string): Promise<WorkspaceMeta> => ipcRenderer.invoke(IPC.workspaceCreate, name),
     rename: (id: string, name: string): Promise<void> => ipcRenderer.invoke(IPC.workspaceRename, id, name),
-    remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.workspaceDelete, id),
+    // Num andar, removeWorktrees também apaga as worktrees; devolve as que falharam
+    remove: (id: string, removeWorktrees = false): Promise<string[]> =>
+      ipcRenderer.invoke(IPC.workspaceDelete, id, removeWorktrees),
     load: (id: string): Promise<WorkspaceFile | null> => ipcRenderer.invoke(IPC.workspaceLoad, id),
     save: (id: string, ws: WorkspaceFile): void => ipcRenderer.send(IPC.workspaceSave, id, ws),
     // Usado ao fechar a janela, quando não dá tempo de esperar uma gravação assíncrona
@@ -76,6 +79,19 @@ const api = {
     onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
     saveAttachment: (bytes: Uint8Array, ext: string): Promise<string> =>
       ipcRenderer.invoke(IPC.saveAttachment, bytes, ext)
+  },
+
+  portal: {
+    // Liga o nó do canvas ao conteúdo da página, para os agentes poderem agir nela
+    register: (nodeId: string, webContentsId: number): void =>
+      ipcRenderer.send(IPC.portalRegister, nodeId, webContentsId),
+    unregister: (nodeId: string, webContentsId: number): void =>
+      ipcRenderer.send(IPC.portalUnregister, nodeId, webContentsId)
+  },
+
+  floor: {
+    create: (sourceId: string, ws: WorkspaceFile, name: string): Promise<FloorResult> =>
+      ipcRenderer.invoke(IPC.floorCreate, sourceId, ws, name)
   },
 
   dialog: {

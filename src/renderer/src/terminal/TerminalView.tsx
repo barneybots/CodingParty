@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
-import type { AgentKind } from '@shared/ipc'
+import type { AgentKind, TerminalHost } from '@shared/ipc'
 import { neonTerminalTheme } from './xterm-theme'
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
   cwd?: string
   // Lido só ao iniciar o processo: trocar o papel não reinicia o agente
   roleId?: string
+  host?: TerminalHost
   autoFocus?: boolean
   onExit?: (exitCode: number) => void
   onFocus?: () => void
@@ -19,10 +20,11 @@ interface Props {
 
 // Um terminal xterm.js ligado a um processo real (node-pty) no main.
 // Se o processo já estava rodando (troca de workspace), redesenha a saída anterior.
-export function TerminalView({ id, workspaceId, kind, cwd, roleId, autoFocus, onExit, onFocus }: Props): React.JSX.Element {
+export function TerminalView({ id, workspaceId, kind, cwd, roleId, host, autoFocus, onExit, onFocus }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
-  const callbacks = useRef({ onExit, onFocus, roleId })
-  callbacks.current = { onExit, onFocus, roleId }
+  // Papel e host são lidos só ao iniciar o processo (mudar não reinicia o agente)
+  const callbacks = useRef({ onExit, onFocus, roleId, host })
+  callbacks.current = { onExit, onFocus, roleId, host }
 
   useEffect(() => {
     const host = hostRef.current!
@@ -71,7 +73,16 @@ export function TerminalView({ id, workspaceId, kind, cwd, roleId, autoFocus, on
     term.textarea?.addEventListener('focus', () => callbacks.current.onFocus?.())
 
     pty
-      .spawn({ id, workspaceId, kind, cwd, roleId: callbacks.current.roleId, cols: term.cols, rows: term.rows })
+      .spawn({
+        id,
+        workspaceId,
+        kind,
+        cwd,
+        roleId: callbacks.current.roleId,
+        host: callbacks.current.host,
+        cols: term.cols,
+        rows: term.rows
+      })
       .then(({ replay, offset }) => {
         if (disposed) return
         if (replay) term.write(replay)

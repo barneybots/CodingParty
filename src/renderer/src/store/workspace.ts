@@ -16,8 +16,12 @@ import {
   type AgentKind,
   type GroupNodeData,
   type NoteNodeData,
+  type PortalNodeData,
   type Role,
   type SavedNode,
+  type ShapeKind,
+  type ShapeNodeData,
+  type TerminalHost,
   type TerminalNodeData,
   type Topology,
   type WorkspaceFile,
@@ -27,11 +31,16 @@ import {
 export type TerminalFlowNode = Node<TerminalNodeData, 'terminal'>
 export type NoteFlowNode = Node<NoteNodeData, 'note'>
 export type GroupFlowNode = Node<GroupNodeData, 'frame'>
-export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode
+export type PortalFlowNode = Node<PortalNodeData, 'portal'>
+export type ShapeFlowNode = Node<ShapeNodeData, 'shape'>
+export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode | PortalFlowNode | ShapeFlowNode
+
+export type DrawTool = 'select' | ShapeKind
 
 export const TERMINAL_SIZE = { width: 640, height: 400 }
 export const NOTE_SIZE = { width: 280, height: 220 }
 export const GROUP_SIZE = { width: 760, height: 520 }
+export const PORTAL_SIZE = { width: 900, height: 600 }
 const GROUP_PADDING = 40
 const GROUP_HEADER = 44
 const PULSE_MS = 1400
@@ -72,6 +81,10 @@ interface WorkspaceState {
   composerTarget: string | null
   paletteOpen: boolean
   rolesDialogOpen: boolean
+  floorDialogOpen: boolean
+  drawTool: DrawTool
+  drawColor: string
+  floor?: WorkspaceFile['floor']
 
   hydrate(id: string, ws: WorkspaceFile | null, fallbackName: string): void
   toFile(): WorkspaceFile
@@ -86,10 +99,22 @@ interface WorkspaceState {
   setViewport(v: Viewport): void
   setPositions(positions: Map<string, XYPosition>): void
 
-  addTerminal(opts: { title: string; kind: AgentKind; cwd: string; roleId?: string; center: XYPosition }): string
+  addTerminal(opts: {
+    title: string
+    kind: AgentKind
+    cwd: string
+    roleId?: string
+    host?: TerminalHost
+    center: XYPosition
+  }): string
   addNote(center: XYPosition): string
   addGroup(center: XYPosition): string
   groupSelection(): string | null
+  addConductor(groupId: string): string | null
+  addPortal(center: XYPosition, url?: string): string
+  setPortalUrl(id: string, url: string): void
+  addShape(shape: ShapeKind, rect: { x: number; y: number; width: number; height: number }, points?: [number, number][]): string
+  updateShape(id: string, patch: Partial<ShapeNodeData>): void
   removeNodes(ids: string[]): void
   renameNode(id: string, title: string): void
   setTerminalRole(id: string, roleId: string | undefined): void
@@ -108,6 +133,9 @@ interface WorkspaceState {
   closeComposer(): void
   setPaletteOpen(open: boolean): void
   setRolesDialogOpen(open: boolean): void
+  setFloorDialogOpen(open: boolean): void
+  setDrawTool(tool: DrawTool): void
+  setDrawColor(color: string): void
 }
 
 const newId = (prefix: string): string => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
@@ -139,10 +167,10 @@ export function defaultAgentTitle(nodes: AppNode[]): string {
 }
 
 // Procura, em espiral a partir do centro pedido, um lugar onde o nó novo não cubra nenhum outro.
-// Grupos não contam: um nó pode nascer dentro de um grupo. Devolve o canto superior esquerdo.
+// Grupos e desenhos não contam: um nó pode nascer em cima deles. Devolve o canto superior esquerdo.
 function freeSpot(center: XYPosition, size: { width: number; height: number }, nodes: AppNode[]): XYPosition {
   const rects = nodes
-    .filter((n) => n.type !== 'frame')
+    .filter((n) => n.type !== 'frame' && n.type !== 'shape')
     .map((n) => ({ ...n.position, ...nodeSize(n) }))
   const fits = (x: number, y: number): boolean =>
     rects.every(
@@ -168,14 +196,31 @@ function freeSpot(center: XYPosition, size: { width: number; height: number }, n
   return origin
 }
 
-// Grupos ficam atrás de tudo e só o cabeçalho arrasta.
+// Grupos ficam atrás de tudo. Desenhos arrastam por qualquer ponto; os demais, pelo cabeçalho.
 function withNodeDefaults(n: SavedNode | AppNode): AppNode {
   return {
     ...n,
-    dragHandle: '.node-drag',
+    ...(n.type === 'shape' ? {} : { dragHandle: '.node-drag' }),
     ...(n.type === 'frame' ? { zIndex: -1, className: 'group-wrapper' } : {})
   } as AppNode
 }
+
+// Terminais inteiramente dentro de um grupo
+function terminalsInside(group: AppNode, nodes: AppNode[]): TerminalFlowNode[] {
+  const g = { ...group.position, ...nodeSize(group) }
+  return nodes.filter((n): n is TerminalFlowNode => {
+    if (n.type !== 'terminal') return false
+    const s = nodeSize(n)
+    return (
+      n.position.x >= g.x &&
+      n.position.y >= g.y &&
+      n.position.x + s.width <= g.x + g.width &&
+      n.position.y + s.height <= g.y + g.height
+    )
+  })
+}
+
+export { terminalsInside }
 
 function toSaved(n: AppNode): SavedNode {
   return { id: n.id, type: n.type, position: n.position, ...nodeSize(n), data: n.data }
@@ -199,12 +244,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   composerTarget: null,
   paletteOpen: false,
   rolesDialogOpen: false,
+  floorDialogOpen: false,
+  drawTool: 'select',
+  drawColor: NEON_COLORS[0],
 
   hydrate(id, ws, fallbackName) {
     set({
       loaded: true,
       workspaceId: id,
       name: ws?.name ?? fallbackName,
+      floor: ws?.floor,
+      drawTool: 'select',
       viewport: ws?.viewport ?? { x: 0, y: 0, zoom: 1 },
       lastCwd: ws?.settings.lastCwd,
       lastKind: ws?.settings.lastKind ?? 'claude',
@@ -232,7 +282,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         targetHandle
       })),
       drafts: s.drafts,
-      settings: { lastCwd: s.lastCwd, lastKind: s.lastKind, lastRoleId: s.lastRoleId }
+      settings: { lastCwd: s.lastCwd, lastKind: s.lastKind, lastRoleId: s.lastRoleId },
+      ...(s.floor ? { floor: s.floor } : {})
     }
   },
 
@@ -240,15 +291,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const { nodes, edges, roles } = get()
     const terminals: Topology['terminals'] = []
     const notes: Topology['notes'] = []
+    const portals: Topology['portals'] = []
     for (const n of nodes) {
       if (n.type === 'terminal') {
         const role = roles.find((r) => r.id === n.data.roleId)?.name
-        terminals.push({ id: n.id, title: n.data.title, kind: n.data.kind, role })
+        const remote = n.data.host && n.data.host.type !== 'local' ? n.data.host.type : undefined
+        terminals.push({ id: n.id, title: n.data.title, kind: n.data.kind, role, remote })
       } else if (n.type === 'note') {
         notes.push({ id: n.id, title: n.data.title, text: n.data.text })
+      } else if (n.type === 'portal') {
+        portals.push({ id: n.id, title: n.data.title, url: n.data.url })
       }
     }
-    return { terminals, notes, edges: edges.map((e) => ({ a: e.source, b: e.target })) }
+    return { terminals, notes, portals, edges: edges.map((e) => ({ a: e.source, b: e.target })) }
   },
 
   setWorkspaces(workspaces) {
@@ -299,16 +354,24 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
   },
 
-  addTerminal({ title, kind, cwd, roleId, center }) {
+  addTerminal({ title, kind, cwd, roleId, host, center }) {
     const id = newId('t')
     const node = withNodeDefaults({
       id,
       type: 'terminal',
       position: freeSpot(center, TERMINAL_SIZE, get().nodes),
       ...TERMINAL_SIZE,
-      data: { title: uniqueTitle(title, get().nodes), kind, cwd, roleId }
+      data: {
+        title: uniqueTitle(title, get().nodes),
+        kind,
+        cwd,
+        roleId,
+        ...(host && host.type !== 'local' ? { host } : {})
+      }
     })
-    set({ nodes: [...get().nodes, node], lastCwd: cwd, lastKind: kind, lastRoleId: roleId })
+    // A "última pasta" lembrada é sempre do Windows; pastas remotas ficam só no nó
+    const isRemote = host !== undefined && host.type !== 'local'
+    set({ nodes: [...get().nodes, node], lastCwd: isRemote ? get().lastCwd : cwd, lastKind: kind, lastRoleId: roleId })
     return id
   },
 
@@ -366,6 +429,119 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
     set({ nodes: [node, ...nodes.map((n) => ({ ...n, selected: false }))] })
     return id
+  },
+
+  // Regente: um agente com o papel "regente", dentro do grupo e ligado a todos os terminais dele.
+  // O grupo cresce para o primeiro lado livre (direita, baixo, esquerda, cima) para caber o regente.
+  addConductor(groupId) {
+    const { nodes, lastKind, lastCwd } = get()
+    const group = nodes.find((n): n is GroupFlowNode => n.id === groupId && n.type === 'frame')
+    if (!group) return null
+    const members = terminalsInside(group, nodes)
+    const { x, y } = group.position
+    const { width: w, height: h } = nodeSize(group)
+    const T = TERMINAL_SIZE
+    const inner = GROUP_HEADER + GROUP_PADDING
+
+    // Para cada lado: onde o regente fica e como o grupo fica depois de crescer
+    // handles: ponto do regente e ponto dos membros usados nas ligações
+    const sides = [
+      { handles: ['l', 'r'], pos: { x: x + w, y: y + inner }, box: { x, y, width: w + T.width + GROUP_PADDING, height: Math.max(h, T.height + inner + GROUP_PADDING) } },
+      { handles: ['t', 'b'], pos: { x: x + GROUP_PADDING, y: y + h }, box: { x, y, width: Math.max(w, T.width + GROUP_PADDING * 2), height: h + T.height + GROUP_PADDING } },
+      { handles: ['r', 'l'], pos: { x: x - T.width - GROUP_PADDING, y: y + inner }, box: { x: x - T.width - GROUP_PADDING * 2, y, width: w + T.width + GROUP_PADDING * 2, height: Math.max(h, T.height + inner + GROUP_PADDING) } },
+      { handles: ['b', 't'], pos: { x: x + GROUP_PADDING, y: y - T.height - GROUP_PADDING }, box: { x, y: y - T.height - GROUP_PADDING * 2, width: Math.max(w, T.width + GROUP_PADDING * 2), height: h + T.height + GROUP_PADDING * 2 } }
+    ]
+    const insideIds = new Set([group.id, ...members.map((m) => m.id)])
+    const others = nodes.filter((n) => !insideIds.has(n.id) && n.type !== 'shape' && n.type !== 'frame')
+    const free = (pos: XYPosition): boolean =>
+      others.every((n) => {
+        const s = nodeSize(n)
+        return (
+          pos.x + T.width + GAP <= n.position.x ||
+          n.position.x + s.width + GAP <= pos.x ||
+          pos.y + T.height + GAP <= n.position.y ||
+          n.position.y + s.height + GAP <= pos.y
+        )
+      })
+    const side = sides.find((s) => free(s.pos)) ?? sides[0]
+
+    const id = newId('t')
+    const conductor = withNodeDefaults({
+      id,
+      type: 'terminal',
+      position: side.pos,
+      ...TERMINAL_SIZE,
+      data: {
+        title: uniqueTitle(`Regente ${group.data.title}`, nodes),
+        kind: lastKind === 'shell' ? 'claude' : lastKind,
+        cwd: members[0]?.data.cwd ?? lastCwd ?? '',
+        roleId: 'regente'
+      }
+    })
+    const grown: GroupFlowNode = {
+      ...group,
+      position: { x: side.box.x, y: side.box.y },
+      width: side.box.width,
+      height: side.box.height
+    }
+    const edges: Edge[] = members.map((m) => ({
+      id: newId('e'),
+      source: id,
+      target: m.id,
+      sourceHandle: side.handles[0],
+      targetHandle: side.handles[1],
+      type: 'neon'
+    }))
+    set({
+      nodes: [...nodes.map((n) => (n.id === groupId ? grown : n)), conductor],
+      edges: [...get().edges, ...edges]
+    })
+    return id
+  },
+
+  addPortal(center, url = '') {
+    const id = newId('p')
+    const node = withNodeDefaults({
+      id,
+      type: 'portal',
+      position: freeSpot(center, PORTAL_SIZE, get().nodes),
+      ...PORTAL_SIZE,
+      data: { title: nextDefaultTitle('Portal', get().nodes), url }
+    })
+    set({ nodes: [...get().nodes, node] })
+    return id
+  },
+
+  setPortalUrl(id, url) {
+    set({
+      nodes: get().nodes.map((n) => (n.id === id && n.type === 'portal' ? { ...n, data: { ...n.data, url } } : n))
+    })
+  },
+
+  addShape(shape, rect, points) {
+    const id = newId('s')
+    const node = withNodeDefaults({
+      id,
+      type: 'shape',
+      position: { x: rect.x, y: rect.y },
+      width: rect.width,
+      height: rect.height,
+      data: {
+        shape,
+        color: get().drawColor,
+        title: nextDefaultTitle('Desenho', get().nodes),
+        ...(points ? { points } : {}),
+        ...(shape === 'text' ? { text: '' } : {})
+      }
+    })
+    set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), { ...node, selected: true }] })
+    return id
+  },
+
+  updateShape(id, patch) {
+    set({
+      nodes: get().nodes.map((n) => (n.id === id && n.type === 'shape' ? { ...n, data: { ...n.data, ...patch } } : n))
+    })
   },
 
   removeNodes(ids) {
@@ -476,5 +652,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setRolesDialogOpen(rolesDialogOpen) {
     set({ rolesDialogOpen })
+  },
+
+  setFloorDialogOpen(floorDialogOpen) {
+    set({ floorDialogOpen })
+  },
+
+  setDrawTool(drawTool) {
+    set({ drawTool })
+  },
+
+  setDrawColor(drawColor) {
+    set({ drawColor })
   }
 }))

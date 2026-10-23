@@ -1,6 +1,7 @@
 import { Canvas } from './canvas/Canvas'
 import { Logo } from './components/Logo'
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
+import { FloorDialog } from './dialogs/FloorDialog'
 import { RolesDialog } from './dialogs/RolesDialog'
 import { useWorkspace } from './store/workspace'
 
@@ -31,6 +32,7 @@ export function App(): React.JSX.Element {
           para abrir na posição salva */}
       {loaded ? <Canvas key={workspaceId} /> : <main className="space" />}
       <RolesDialog />
+      <FloorDialog />
     </div>
   )
 }

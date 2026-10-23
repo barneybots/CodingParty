@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import net from 'node:net'
 import { AGENT_LABELS, type BusActivity, type NoteAppend, type Topology } from '@shared/ipc'
 import type { PtyManager } from './pty-manager'
+import { PortalError, type PortalManager } from './portals'
 
 // AgentBus: servidor local (named pipe) que a CLI `spacepart` e o servidor MCP usam para os
 // agentes conversarem. Uma ligação no canvas é a permissão: só terminais ligados trocam mensagens.
@@ -23,6 +24,14 @@ interface BusEvents {
 
 type TerminalInfo = Topology['terminals'][number]
 type NoteInfo = Topology['notes'][number]
+type PortalInfo = Topology['portals'][number]
+
+// Destinos que significam "todos os terminais ligados a mim"
+const BROADCAST = new Set(['todos', '--todos', 'all', '--all', '*'])
+
+const PORTAL_HELP =
+  'Uso: spacepart portal <portal> <ação>. Ações: ler | clicar <nº ou texto> | digitar <nº ou texto> <texto> | ' +
+  'tecla <Enter, Tab, Esc…> | abrir <endereço> | print'
 
 const MAX_REQUEST_BYTES = 1024 * 1024
 const BETWEEN_MESSAGES_MS = 400
@@ -48,13 +57,15 @@ export class AgentBus {
   private topologies = new Map<string, Topology>()
   private server?: net.Server
   private ptys?: PtyManager
+  private portals?: PortalManager
   // Fila por destino, para mensagens não se misturarem no mesmo terminal
   private queues = new Map<string, Promise<void>>()
 
   constructor(private events: BusEvents) {}
 
-  attach(ptys: PtyManager): void {
+  attach(ptys: PtyManager, portals: PortalManager): void {
     this.ptys = ptys
+    this.portals = portals
   }
 
   setTopology(workspaceId: string, t: Topology): void {
@@ -123,20 +134,26 @@ export class AgentBus {
         return this.writeNote(me, topology, args)
       case 'notes':
         return this.readNotes(me, topology)
+      case 'portal':
+        return this.portal(me, topology, args)
       default:
         return fail(`Comando desconhecido: ${req.cmd}. Use "spacepart help".`)
     }
   }
 
   private describeNeighbors(me: TerminalInfo, topology: Topology): string {
-    const { terminals, notes } = this.neighbors(me.id, topology)
+    const { terminals, notes, portals } = this.neighbors(me.id, topology)
     const lines = [`Você: ${describe(me)}`, '']
-    lines.push('Terminais ligados a você:')
+    lines.push('Terminais ligados a você (spacepart send <nome> ou todos):')
     if (terminals.length === 0) lines.push('  (nenhum: ligue terminais a este no canvas)')
     for (const t of terminals) lines.push(`  - ${describe(t)}`)
     lines.push('', 'Notas ligadas a você:')
     if (notes.length === 0) lines.push('  (nenhuma)')
     for (const n of notes) lines.push(`  - ${n.title}`)
+    if (portals.length) {
+      lines.push('', 'Portals ligados a você (spacepart portal <nome> ler):')
+      for (const p of portals) lines.push(`  - ${p.title} (${p.url})`)
+    }
     return lines.join('\n')
   }
 
@@ -146,6 +163,14 @@ export class AgentBus {
     if (!targetName || !text) return fail('Uso: spacepart send <nome> "<mensagem>"')
 
     const { terminals } = this.neighbors(me.id, topology)
+
+    if (BROADCAST.has(targetName.toLowerCase())) {
+      const running = terminals.filter((t) => this.ptys?.has(t.id))
+      if (running.length === 0) return fail('Nenhum terminal ligado a você está rodando.')
+      for (const t of running) this.enqueue(t.id, () => this.deliver(me, t, text))
+      return ok(`Mensagem enviada para ${running.length} terminais: ${running.map((t) => t.title).join(', ')}.`)
+    }
+
     const target = this.findByName(terminals, targetName)
     if (!target) {
       const exists = this.findByName(topology.terminals, targetName)
@@ -191,6 +216,61 @@ export class AgentBus {
     return ok(`Escrito na nota ${note.title}.`)
   }
 
+  private async portal(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
+    const [portalName, action, ...rest] = args
+    if (!portalName || !action || !this.portals) return fail(PORTAL_HELP)
+    const { portals } = this.neighbors(me.id, topology)
+    const portal: PortalInfo | undefined = this.findByName(portals, portalName)
+    if (!portal) {
+      return fail(
+        this.findByName(topology.portals, portalName)
+          ? `O portal "${portalName}" não está ligado a você. Ligue os dois no canvas.`
+          : `Nenhum portal ligado chamado "${portalName}". Use "spacepart list".`
+      )
+    }
+
+    const p = this.portals
+    try {
+      let output: string
+      switch (action.toLowerCase()) {
+        case 'ler':
+        case 'read':
+          output = await p.read(portal.id)
+          break
+        case 'clicar':
+        case 'click':
+          if (!rest[0]) return fail('Uso: spacepart portal <portal> clicar <nº ou texto>')
+          output = await p.click(portal.id, rest.join(' '))
+          break
+        case 'digitar':
+        case 'type':
+          if (rest.length < 2) return fail('Uso: spacepart portal <portal> digitar <nº ou texto> <texto>')
+          output = await p.type(portal.id, rest[0], rest.slice(1).join(' '))
+          break
+        case 'tecla':
+        case 'key':
+          if (!rest[0]) return fail('Uso: spacepart portal <portal> tecla <Enter, Tab, Esc…>')
+          output = await p.key(portal.id, rest[0])
+          break
+        case 'abrir':
+        case 'open':
+          if (!rest[0]) return fail('Uso: spacepart portal <portal> abrir <endereço>')
+          output = await p.open(portal.id, rest[0])
+          break
+        case 'print':
+        case 'screenshot':
+          output = await p.screenshot(portal.id)
+          break
+        default:
+          return fail(PORTAL_HELP)
+      }
+      this.events.activity({ from: me.id, to: portal.id })
+      return ok(output)
+    } catch (err) {
+      return fail(err instanceof PortalError ? err.message : `falha no portal: ${String(err)}`)
+    }
+  }
+
   private readNotes(me: TerminalInfo, topology: Topology): BusReply {
     const { notes } = this.neighbors(me.id, topology)
     if (notes.length === 0) return ok('(nenhuma nota ligada a você)')
@@ -212,11 +292,15 @@ export class AgentBus {
     const ptys = this.ptys
     if (!ptys?.has(to.id)) return
     // Num shell a mensagem é digitada como comando; num agente, vai com cabeçalho.
+    // Terminais por SSH ou Docker não têm a CLI, então não recebem a dica de resposta.
+    const canReply = to.remote !== 'ssh' && to.remote !== 'docker'
+    const sender = `${from.title}${from.role ? ` (${from.role})` : ''}`
     const message =
       to.kind === 'shell'
         ? text
-        : `[SpacePart] Mensagem de ${from.title}${from.role ? ` (${from.role})` : ''} ` +
-          `(responda com: spacepart send ${cliName(from.title)} "<resposta>"): ${text}`
+        : canReply
+          ? `[SpacePart] Mensagem de ${sender} (responda com: spacepart send ${cliName(from.title)} "<resposta>"): ${text}`
+          : `[SpacePart] Mensagem de ${sender}: ${text}`
     await ptys.submit(to.id, message)
     this.events.activity({ from: from.id, to: to.id })
   }
@@ -231,7 +315,10 @@ export class AgentBus {
     return undefined
   }
 
-  private neighbors(id: string, topology: Topology): { terminals: TerminalInfo[]; notes: NoteInfo[] } {
+  private neighbors(
+    id: string,
+    topology: Topology
+  ): { terminals: TerminalInfo[]; notes: NoteInfo[]; portals: PortalInfo[] } {
     const ids = new Set<string>()
     for (const e of topology.edges) {
       if (e.a === id) ids.add(e.b)
@@ -239,7 +326,8 @@ export class AgentBus {
     }
     return {
       terminals: topology.terminals.filter((t) => ids.has(t.id)),
-      notes: topology.notes.filter((n) => ids.has(n.id))
+      notes: topology.notes.filter((n) => ids.has(n.id)),
+      portals: (topology.portals ?? []).filter((p) => ids.has(p.id))
     }
   }
 

@@ -1,4 +1,4 @@
-import type { WorkspaceMeta } from '@shared/ipc'
+import type { FloorResult, WorkspaceMeta } from '@shared/ipc'
 import { useWorkspace } from './workspace'
 
 // Liga o estado do canvas ao disco e ao AgentBus:
@@ -116,14 +116,37 @@ export async function renameWorkspace(id: string, name: string): Promise<void> {
   }
 }
 
-// Encerra os terminais do workspace e manda o arquivo para a Lixeira.
-export async function deleteWorkspace(id: string): Promise<void> {
+// Encerra os terminais do workspace e manda o arquivo para a Lixeira. Num andar, pode também
+// remover as worktrees; devolve as que não puderam ser removidas.
+export async function deleteWorkspace(id: string, removeWorktrees = false): Promise<string[]> {
   const s = useWorkspace.getState()
-  if (s.workspaces.length < 2) return
+  if (s.workspaces.length < 2) return []
   if (id === s.workspaceId) {
     const other = s.workspaces.find((w) => w.id !== id)!
     await switchWorkspace(other.id)
   }
-  await api().workspace.remove(id)
+  const failures = await api().workspace.remove(id, removeWorktrees)
   await refreshList()
+  return failures
+}
+
+// Cria um andar (cópia do workspace atual em git worktrees) e abre ele.
+export async function createFloor(name: string): Promise<FloorResult> {
+  saveNow()
+  const s = useWorkspace.getState()
+  const result = await api().floor.create(s.workspaceId, s.toFile(), name)
+  await refreshList()
+  await switchWorkspace(result.meta.id)
+  return result
+}
+
+// Garante que um papel padrão existe (quem já tinha roles.json não recebe papéis novos sozinho).
+export async function ensureRole(id: string): Promise<void> {
+  const { roles, setRoles } = useWorkspace.getState()
+  if (roles.some((r) => r.id === id)) return
+  const role = (await api().roles.defaults()).find((r) => r.id === id)
+  if (!role) return
+  const next = [...roles, role]
+  await api().roles.save(next)
+  setRoles(next)
 }

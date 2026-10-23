@@ -7,6 +7,7 @@ export function WorkspaceSwitcher(): React.JSX.Element {
   const name = useWorkspace((s) => s.name)
   const workspaces = useWorkspace((s) => s.workspaces)
   const currentId = useWorkspace((s) => s.workspaceId)
+  const floor = useWorkspace((s) => s.floor)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<{ id: string | null; value: string } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -31,14 +32,26 @@ export function WorkspaceSwitcher(): React.JSX.Element {
     setOpen(false)
   }
 
-  const remove = async (id: string, wsName: string): Promise<void> => {
+  const remove = async (id: string, wsName: string, isFloor: boolean): Promise<void> => {
     if (!window.confirm(`Apagar o workspace "${wsName}"? Os terminais dele serão encerrados e o arquivo vai para a Lixeira.`)) return
-    await deleteWorkspace(id)
+    // Num andar, pergunta também pelas worktrees (as branches ficam, podem ter trabalho para juntar)
+    const removeWorktrees =
+      isFloor &&
+      window.confirm('Remover também as pastas das git worktrees deste andar? As branches continuam no repositório.')
+    const failures = await deleteWorkspace(id, removeWorktrees)
+    if (failures.length) {
+      window.alert(`Algumas worktrees não foram removidas (talvez tenham mudanças não commitadas):\n\n${failures.join('\n')}`)
+    }
   }
 
   return (
     <div className="ws-switcher" ref={ref}>
       <button className="ws-switcher__button" title="Trocar de workspace · Ctrl+Shift+PageUp/PageDown" onClick={() => setOpen((o) => !o)}>
+        {floor && (
+          <span className="floor-badge" title={`Andar na branch ${floor.branch}`}>
+            ⎇ {floor.branch.replace(/^spacepart\//, '')}
+          </span>
+        )}
         {name}
         <span className="ws-switcher__caret">▾</span>
       </button>
@@ -56,14 +69,14 @@ export function WorkspaceSwitcher(): React.JSX.Element {
                     setOpen(false)
                   }}
                 >
-                  <span className="menu__index">{i + 1}</span>
+                  <span className="menu__index">{w.floor ? '⎇' : i + 1}</span>
                   {w.name}
                 </button>
                 <button className="icon-button" title="Renomear" onClick={() => setEditing({ id: w.id, value: w.name })}>
                   ✎
                 </button>
                 {workspaces.length > 1 && (
-                  <button className="icon-button icon-button--danger" title="Apagar" onClick={() => remove(w.id, w.name)}>
+                  <button className="icon-button icon-button--danger" title="Apagar" onClick={() => remove(w.id, w.name, Boolean(w.floor))}>
                     ×
                   </button>
                 )}
@@ -78,6 +91,16 @@ export function WorkspaceSwitcher(): React.JSX.Element {
               + Novo workspace
             </button>
           )}
+          <button
+            className="menu__item"
+            title="Cópia deste workspace em git worktrees, numa branch nova"
+            onClick={() => {
+              setOpen(false)
+              useWorkspace.getState().setFloorDialogOpen(true)
+            }}
+          >
+            ⎇ Novo andar deste workspace…
+          </button>
         </div>
       )}
     </div>

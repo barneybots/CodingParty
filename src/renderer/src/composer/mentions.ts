@@ -4,9 +4,9 @@ import type { AppNode } from '../store/workspace'
 // Normaliza para comparar sem acento e sem diferença de maiúsculas.
 export const fold = (s: string): string => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-// Nós que podem ser citados com @ (terminais e notas).
+// Nós que podem ser citados com @ (terminais, notas e portals).
 export function mentionables(nodes: AppNode[]): AppNode[] {
-  return nodes.filter((n) => n.type === 'terminal' || n.type === 'note')
+  return nodes.filter((n) => n.type === 'terminal' || n.type === 'note' || n.type === 'portal')
 }
 
 // Acrescenta ao prompt o conteúdo das notas citadas e como falar com os agentes citados.
@@ -34,6 +34,10 @@ export function expandMentions(text: string, nodes: AppNode[], targetKind: Agent
   }
   if (agents.length) {
     out += `\n\n[Agentes citados: ${agents.map((a) => a.data.title).join(', ')}. Para falar com eles use spacepart send <nome>.]`
+  }
+  for (const portal of cited.filter((n) => n.type === 'portal')) {
+    const url = (portal.data.url as string) || 'sem endereço'
+    out += `\n\n[Portal ${portal.data.title} (${url}): use spacepart portal ${portal.data.title} ler para ver a página.]`
   }
   return out
 }

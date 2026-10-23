@@ -1,8 +1,15 @@
 import { useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { AGENT_LABELS, type AgentKind } from '@shared/ipc'
+import { AGENT_LABELS, HOST_LABELS, type AgentKind, type HostType, type TerminalHost } from '@shared/ipc'
 import { defaultAgentTitle, useWorkspace, type AppNode } from '../store/workspace'
 import { viewportCenter } from './actions'
+
+const HOST_FIELDS: Record<HostType, { label: string; placeholder: string } | null> = {
+  local: null,
+  wsl: { label: 'Distribuição (opcional)', placeholder: 'a padrão do WSL, ou ex.: Ubuntu' },
+  ssh: { label: 'Destino SSH', placeholder: 'usuario@servidor' },
+  docker: { label: 'Container', placeholder: 'nome ou id do container rodando' }
+}
 
 const KINDS: { kind: AgentKind; hint: string }[] = [
   { kind: 'claude', hint: 'Agente da Anthropic (comando claude)' },
@@ -27,16 +34,43 @@ function NewAgentForm(): React.JSX.Element {
     roles.some((r) => r.id === lastRoleId) ? lastRoleId : undefined
   )
   const [cwd, setCwd] = useState(lastCwd ?? '')
+  const [hostType, setHostType] = useState<HostType>('local')
+  // Distro do WSL, destino do SSH (usuario@servidor) ou nome do container
+  const [hostValue, setHostValue] = useState('')
+  const remote = hostType !== 'local'
+  const hostMissing = (hostType === 'ssh' || hostType === 'docker') && !hostValue.trim()
 
   const pickFolder = async (): Promise<void> => {
     const folder = await window.spacepart.dialog.pickFolder(cwd || undefined)
     if (folder) setCwd(folder)
   }
 
+  const buildHost = (): TerminalHost => {
+    const value = hostValue.trim()
+    switch (hostType) {
+      case 'wsl':
+        return value ? { type: 'wsl', distro: value } : { type: 'wsl' }
+      case 'ssh':
+        return { type: 'ssh', target: value }
+      case 'docker':
+        return { type: 'docker', container: value }
+      default:
+        return { type: 'local' }
+    }
+  }
+
   const create = (e: React.FormEvent): void => {
     e.preventDefault()
+    if (hostMissing) return
     const center = newAgentDialog.position ?? viewportCenter(rf)
-    addTerminal({ title, kind, cwd: cwd.trim(), roleId: kind === 'shell' ? undefined : roleId, center })
+    addTerminal({
+      title,
+      kind,
+      cwd: cwd.trim(),
+      roleId: kind === 'shell' ? undefined : roleId,
+      host: buildHost(),
+      center
+    })
     closeNewAgentDialog()
   }
 
@@ -99,18 +133,60 @@ function NewAgentForm(): React.JSX.Element {
           </div>
         )}
 
+        <div className="field">
+          <span className="field__label">Onde roda</span>
+          <div className="segmented">
+            {(Object.keys(HOST_LABELS) as HostType[]).map((h) => (
+              <button
+                type="button"
+                key={h}
+                className={`segmented__option${hostType === h ? ' is-active' : ''}`}
+                onClick={() => {
+                  // A pasta do Windows não serve do outro lado (e vice-versa)
+                  if ((h === 'local') !== (hostType === 'local')) setCwd(h === 'local' ? (lastCwd ?? '') : '')
+                  setHostType(h)
+                  setHostValue('')
+                }}
+              >
+                {HOST_LABELS[h]}
+              </button>
+            ))}
+          </div>
+          {remote && (
+            <span className="field__hint">
+              {hostType === 'wsl'
+                ? 'O comando spacepart funciona dentro do WSL.'
+                : 'O agente recebe mensagens, mas daqui não consegue usar o comando spacepart (ele roda em outra máquina).'}
+            </span>
+          )}
+        </div>
+
+        {HOST_FIELDS[hostType] && (
+          <label className="field">
+            <span className="field__label">{HOST_FIELDS[hostType]!.label}</span>
+            <input
+              className="input"
+              value={hostValue}
+              placeholder={HOST_FIELDS[hostType]!.placeholder}
+              onChange={(e) => setHostValue(e.target.value)}
+            />
+          </label>
+        )}
+
         <label className="field">
-          <span className="field__label">Pasta</span>
+          <span className="field__label">{remote ? 'Pasta do outro lado (opcional)' : 'Pasta'}</span>
           <div className="input-row">
             <input
               className="input"
               value={cwd}
-              placeholder="Pasta pessoal do usuário"
+              placeholder={remote ? 'ex.: /home/usuario/projeto' : 'Pasta pessoal do usuário'}
               onChange={(e) => setCwd(e.target.value)}
             />
-            <button type="button" className="button" onClick={pickFolder}>
-              Escolher…
-            </button>
+            {!remote && (
+              <button type="button" className="button" onClick={pickFolder}>
+                Escolher…
+              </button>
+            )}
           </div>
         </label>
 
@@ -118,7 +194,7 @@ function NewAgentForm(): React.JSX.Element {
           <button type="button" className="button" onClick={closeNewAgentDialog}>
             Cancelar
           </button>
-          <button type="submit" className="button button--primary">
+          <button type="submit" className="button button--primary" disabled={hostMissing}>
             Criar agente
           </button>
         </div>

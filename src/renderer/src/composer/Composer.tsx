@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS } from '@shared/ipc'
-import { useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { terminalsInside, useWorkspace, type AppNode, type GroupFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { focusTerminal } from '../canvas/actions'
 import { expandMentions, fold, mentionables } from './mentions'
 
@@ -37,7 +37,10 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
   const [uploading, setUploading] = useState(false)
 
   const terminals = nodes.filter((n): n is TerminalFlowNode => n.type === 'terminal')
-  const target = terminals.find((t) => t.id === targetId)
+  const groups = nodes.filter((n): n is GroupFlowNode => n.type === 'frame' && terminalsInside(n, nodes).length > 0)
+  // O destino pode ser um terminal ou um grupo (aí vai para todos os terminais dentro dele)
+  const target = terminals.find((t) => t.id === targetId) ?? groups.find((g) => g.id === targetId)
+  const recipients = !target ? [] : target.type === 'terminal' ? [target] : terminalsInside(target, nodes)
 
   const candidates = useMemo(() => {
     if (!mention) return []
@@ -47,7 +50,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
       .slice(0, 8)
   }, [mention, nodes])
 
-  if (!target) return null
+  if (!target || recipients.length === 0) return null
 
   // Detecta "@algo" logo antes do cursor
   const updateMention = (el: HTMLTextAreaElement): void => {
@@ -77,10 +80,12 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
     if (!text || sending) return
     setSending(true)
     try {
-      await window.spacepart.pty.submit(targetId, expandMentions(text, nodes, target.data.kind))
+      await Promise.all(
+        recipients.map((r) => window.spacepart.pty.submit(r.id, expandMentions(text, nodes, r.data.kind)))
+      )
       setDraft(targetId, '')
       closeComposer()
-      focusTerminal(rf, targetId)
+      if (target.type === 'terminal') focusTerminal(rf, targetId)
     } finally {
       setSending(false)
     }
@@ -145,6 +150,15 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
               {t.data.title} · {AGENT_LABELS[t.data.kind]}
             </option>
           ))}
+          {groups.length > 0 && (
+            <optgroup label="Grupos (todos os agentes dentro)">
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.data.title} · {terminalsInside(g, nodes).length} agentes
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <span className="node-spacer" />
         <span className="composer__saved">{draft ? 'rascunho salvo' : ''}</span>

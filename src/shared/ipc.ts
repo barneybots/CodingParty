@@ -8,6 +8,7 @@ export interface PtySpawnOptions {
   kind: AgentKind
   cwd?: string
   roleId?: string
+  host?: TerminalHost
   cols: number
   rows: number
 }
@@ -43,11 +44,21 @@ export interface Role {
 
 // ---------- Workspace salvo em disco ----------
 
+// Onde o terminal roda. Sem host (ou "local"), roda no Windows.
+export type TerminalHost =
+  | { type: 'local' }
+  | { type: 'wsl'; distro?: string }
+  | { type: 'ssh'; target: string }
+  | { type: 'docker'; container: string }
+
+export type HostType = TerminalHost['type']
+
 export interface TerminalNodeData {
   title: string
   kind: AgentKind
   cwd: string
   roleId?: string
+  host?: TerminalHost
   [key: string]: unknown
 }
 
@@ -63,7 +74,26 @@ export interface GroupNodeData {
   [key: string]: unknown
 }
 
-export type NodeKind = 'terminal' | 'note' | 'frame'
+export interface PortalNodeData {
+  title: string
+  url: string
+  [key: string]: unknown
+}
+
+export type ShapeKind = 'rect' | 'ellipse' | 'arrow' | 'pen' | 'text'
+
+export interface ShapeNodeData {
+  shape: ShapeKind
+  color: string
+  text?: string
+  // Seta: de que canto a que canto (0 ou 1 em cada eixo). Caneta: pontos de 0 a 1 dentro da caixa.
+  points?: [number, number][]
+  // Usado só para nomear o nó (paleta, menções); desenhos não têm título visível
+  title: string
+  [key: string]: unknown
+}
+
+export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape'
 
 export interface SavedNode {
   id: string
@@ -71,7 +101,7 @@ export interface SavedNode {
   position: { x: number; y: number }
   width?: number
   height?: number
-  data: TerminalNodeData | NoteNodeData | GroupNodeData
+  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData
 }
 
 export interface SavedEdge {
@@ -91,18 +121,34 @@ export interface WorkspaceFile {
   // Rascunho do Prompt Composer por terminal
   drafts?: Record<string, string>
   settings: { lastCwd?: string; lastKind?: AgentKind; lastRoleId?: string }
+  // Presente quando o workspace é um andar: cópia isolada em git worktrees
+  floor?: FloorInfo
+}
+
+export interface FloorInfo {
+  baseWorkspaceId: string
+  branch: string
+  worktrees: { repo: string; path: string }[]
 }
 
 export interface WorkspaceMeta {
   id: string
   name: string
+  floor?: boolean
+}
+
+export interface FloorResult {
+  meta: WorkspaceMeta
+  // Pastas que não estão em repositório git e ficaram como estavam
+  unchanged: string[]
 }
 
 // ---------- Topologia que o AgentBus usa para rotear mensagens ----------
 
 export interface Topology {
-  terminals: { id: string; title: string; kind: AgentKind; role?: string }[]
+  terminals: { id: string; title: string; kind: AgentKind; role?: string; remote?: HostType }[]
   notes: { id: string; title: string; text: string }[]
+  portals: { id: string; title: string; url: string }[]
   edges: { a: string; b: string }[]
 }
 
@@ -135,6 +181,10 @@ export const IPC = {
   workspaceLoad: 'workspace:load',
   workspaceSave: 'workspace:save',
   workspaceSaveSync: 'workspace:save-sync',
+  floorCreate: 'floor:create',
+
+  portalRegister: 'portal:register',
+  portalUnregister: 'portal:unregister',
 
   rolesLoad: 'roles:load',
   rolesSave: 'roles:save',
@@ -156,5 +206,12 @@ export const AGENT_LABELS: Record<AgentKind, string> = {
   opencode: 'OpenCode'
 }
 
-// Cores neon usadas em papéis e grupos
+export const HOST_LABELS: Record<HostType, string> = {
+  local: 'Windows',
+  wsl: 'WSL',
+  ssh: 'SSH',
+  docker: 'Docker'
+}
+
+// Cores neon usadas em papéis, grupos e desenhos
 export const NEON_COLORS = ['#22e5ff', '#a855f7', '#ff2bd6', '#3dffa2', '#ffc93d', '#ff4d7e'] as const

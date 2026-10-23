@@ -45,6 +45,16 @@ export function loadWorkspace(id: string): WorkspaceFile | null {
   }
 }
 
+// Lê sem efeitos colaterais (não vira backup se estiver ilegível).
+export function peekWorkspace(id: string): WorkspaceFile | null {
+  assertId(id)
+  try {
+    return readJson<WorkspaceFile>(fileFor(id))
+  } catch {
+    return null
+  }
+}
+
 // Escreve num arquivo temporário e renomeia: se o app fechar no meio, o arquivo antigo fica inteiro.
 export async function saveWorkspace(id: string, ws: WorkspaceFile): Promise<void> {
   assertId(id)
@@ -70,16 +80,19 @@ export function listWorkspaces(): WorkspaceMeta[] {
       const id = f.slice(0, -'.json'.length)
       const file = join(dir(), f)
       let name = id
+      let floor = false
       try {
-        name = readJson<WorkspaceFile>(file).name || id
+        const ws = readJson<WorkspaceFile>(file)
+        name = ws.name || id
+        floor = Boolean(ws.floor)
       } catch {
         // arquivo ilegível: aparece com o id; ao abrir, vira backup
       }
-      return { id, name, created: statSync(file).birthtimeMs }
+      return { id, name, floor, created: statSync(file).birthtimeMs }
     })
     .filter((w) => VALID_ID.test(w.id))
     .sort((a, b) => a.created - b.created)
-    .map(({ id, name }) => ({ id, name }))
+    .map(({ id, name, floor }) => ({ id, name, ...(floor ? { floor } : {}) }))
 }
 
 export function createWorkspace(name: string): WorkspaceMeta {

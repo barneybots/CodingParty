@@ -16,6 +16,10 @@ import {
 import { Composer } from '../composer/Composer'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { CommandPalette } from './CommandPalette'
+import { DrawLayer } from './DrawLayer'
+import { DrawTools } from './DrawTools'
+import { PortalNode } from './PortalNode'
+import { ShapeNode } from './ShapeNode'
 import { confirmRemove, focusTerminal, nodesInsideGroup } from './actions'
 import { GroupNode } from './GroupNode'
 import { NeonEdge } from './NeonEdge'
@@ -26,13 +30,18 @@ import { Toolbar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
 // "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
-const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode }
+const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode, portal: PortalNode, shape: ShapeNode }
+
+// Quem pode ser ligado a quem: terminais com terminais, notas e portals
+const CONNECTABLE = new Set(['terminal-terminal', 'note-terminal', 'portal-terminal'])
 const edgeTypes = { neon: NeonEdge }
 
 const MINIMAP_COLORS: Record<string, [string, string]> = {
   terminal: ['rgba(34, 229, 255, 0.35)', '#22e5ff'],
   note: ['rgba(255, 201, 61, 0.45)', '#ffc93d'],
-  frame: ['rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0.5)']
+  frame: ['rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0.5)'],
+  portal: ['rgba(61, 255, 162, 0.3)', '#3dffa2'],
+  shape: ['rgba(139, 139, 167, 0.15)', 'rgba(139, 139, 167, 0.5)']
 }
 
 interface PaneMenu {
@@ -71,13 +80,11 @@ function CanvasInner(): React.JSX.Element {
     [rf]
   )
 
-  // Liga terminal↔terminal e terminal↔nota. Nota com nota e grupos não fazem sentido.
   const isValidConnection: IsValidConnection<Edge> = useCallback((c: Connection | Edge) => {
     if (c.source === c.target) return false
     const byId = new Map(useWorkspace.getState().nodes.map((n) => [n.id, n.type]))
-    const [a, b] = [byId.get(c.source), byId.get(c.target)]
-    if (a === 'frame' || b === 'frame') return false
-    return !(a === 'note' && b === 'note')
+    const pair = [byId.get(c.source), byId.get(c.target)].sort().join('-')
+    return CONNECTABLE.has(pair)
   }, [])
 
   const onNodeDragStart: OnNodeDrag<AppNode> = useCallback((_e, node) => {
@@ -157,7 +164,9 @@ function CanvasInner(): React.JSX.Element {
         />
       </ReactFlow>
 
+      <DrawLayer />
       {nodes.length === 0 && <EmptyState />}
+      <DrawTools />
       <Toolbar />
       <Composer />
       <NewAgentDialog />
@@ -170,6 +179,9 @@ function CanvasInner(): React.JSX.Element {
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addNote(p))}>
             Nova nota aqui
+          </button>
+          <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addPortal(p))}>
+            Novo portal aqui
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGroup(p))}>
             Novo grupo aqui

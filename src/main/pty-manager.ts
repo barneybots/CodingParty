@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import * as pty from 'node-pty'
-import type { AgentKind, PtySpawnOptions, PtySpawnResult, PtyStatusEvent, Role } from '@shared/ipc'
+import type { AgentKind, PtySpawnOptions, PtySpawnResult, PtyStatusEvent, Role, TerminalHost } from '@shared/ipc'
 
 interface Listeners {
   data(id: string, data: string, offset: number): void
@@ -11,8 +11,12 @@ interface Listeners {
 
 export interface SpawnContext {
   env: Record<string, string>
+  // Pasta com o comando spacepart (vai para o PATH, inclusive dentro do WSL)
+  binDir: string
   // Instruções do SpacePart para os agentes (uma linha)
   agentInstructions: string
+  // Versão para terminais por SSH ou Docker, que não têm a CLI spacepart
+  remoteInstructions: string
   // Escreve a configuração MCP do terminal e devolve o caminho do arquivo
   mcpConfigFor(terminalId: string): string
   findRole(id: string | undefined): Role | undefined
@@ -65,27 +69,79 @@ const psQuote = (s: string): string => `'${s.replace(/'/g, "''")}'`
 // PowerShell 5.1 e os atalhos .cmd (claude instalado via npm) quebram esses argumentos.
 const asArgument = (s: string): string => s.replace(/\s*\r?\n\s*/g, ' ').replace(/"/g, '”').trim()
 
-function agentBriefing(ctx: SpawnContext, role: Role | undefined): string {
-  const parts = [ctx.agentInstructions]
-  if (role) parts.push(`Seu papel nesta equipe: ${role.name}. ${role.instructions}`)
-  return parts.join(' ')
+// Terminais PowerShell do app falam UTF-8 com programas externos. Sem isso, o Windows
+// PowerShell 5.1 lê a saída deles na página de código antiga do console e estraga acentos.
+const UTF8_INIT =
+  '$OutputEncoding = [Console]::InputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()'
+
+// Aspas simples do sh (Linux): fecha, escapa a aspa e reabre.
+const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+
+const AGENT_BINARIES: Record<AgentKind, string | null> = {
+  shell: null,
+  claude: 'claude',
+  codex: 'codex',
+  opencode: 'opencode'
 }
 
-// Comando que cada tipo de agente executa dentro do shell.
+function agentBriefing(base: string, role: Role | undefined): string {
+  return role ? `${base} Seu papel nesta equipe: ${role.name}. ${role.instructions}` : base
+}
+
+// Comando que cada tipo de agente executa dentro do PowerShell local.
 // Rodar dentro do shell (em vez de direto) mantém o terminal aberto quando o agente sai.
-function agentCommand(id: string, kind: AgentKind, role: Role | undefined, ctx: SpawnContext): string | null {
-  switch (kind) {
-    case 'shell':
-      return null
-    case 'claude':
-      return (
-        `claude --append-system-prompt ${psQuote(asArgument(agentBriefing(ctx, role)))}` +
-        ` --mcp-config ${psQuote(ctx.mcpConfigFor(id))}`
-      )
-    case 'codex':
-      return 'codex'
-    case 'opencode':
-      return 'opencode'
+function localAgentCommand(id: string, kind: AgentKind, role: Role | undefined, ctx: SpawnContext): string | null {
+  if (kind === 'claude') {
+    return (
+      `claude --append-system-prompt ${psQuote(asArgument(agentBriefing(ctx.agentInstructions, role)))}` +
+      ` --mcp-config ${psQuote(ctx.mcpConfigFor(id))}`
+    )
+  }
+  return AGENT_BINARIES[kind]
+}
+
+interface Launch {
+  file: string
+  args: string[]
+  env?: Record<string, string>
+}
+
+// Acha o executável no PATH. Um .cmd/.bat precisa passar pelo cmd.exe.
+function resolveExecutable(name: string, args: string[]): Launch {
+  const found = spawnSync('where', [name], { windowsHide: true, encoding: 'utf8' })
+  const path = found.status === 0 ? found.stdout.split(/\r?\n/)[0].trim() : `${name}.exe`
+  return /\.(cmd|bat)$/i.test(path) ? { file: 'cmd.exe', args: ['/d', '/c', path, ...args] } : { file: path, args }
+}
+
+// Como iniciar o terminal em cada lugar. Remotos rodam o agente e, quando ele sai,
+// continuam num shell de login do outro lado.
+function launchFor(id: string, kind: AgentKind, cwd: string | undefined, host: TerminalHost, role: Role | undefined, ctx: SpawnContext): Launch {
+  const agent = AGENT_BINARIES[kind]
+  switch (host.type) {
+    case 'local': {
+      const command = localAgentCommand(id, kind, role, ctx)
+      return {
+        file: resolveShell(),
+        args: ['-NoLogo', '-NoExit', '-Command', command ? `${UTF8_INIT}; ${command}` : UTF8_INIT]
+      }
+    }
+    case 'wsl': {
+      // As variáveis do SpacePart atravessam para o Linux pelo WSLENV (/p converte caminhos).
+      // A CLI chama o SpacePart.exe do Windows pela interoperabilidade do WSL.
+      const script = `export PATH="$SPACEPART_BIN:$PATH"; ${agent ? `${agent}; ` : ''}exec bash -l`
+      const args = [...(host.distro ? ['-d', host.distro] : []), '--cd', cwd || '~', '--', 'bash', '-lc', script]
+      const shared = 'SPACEPART_BIN/p:SPACEPART_EXE/p:SPACEPART_CLI:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID:SPACEPART_AGENT_KIND'
+      const wslenv = process.env.WSLENV ? `${process.env.WSLENV}:${shared}` : shared
+      return { ...resolveExecutable('wsl', args), env: { WSLENV: wslenv, SPACEPART_BIN: ctx.binDir } }
+    }
+    case 'ssh': {
+      const remote = `${cwd ? `cd ${shQuote(cwd)} && ` : ''}${agent ? `${agent}; ` : ''}exec $SHELL -l`
+      return resolveExecutable('ssh', ['-t', host.target, remote])
+    }
+    case 'docker': {
+      const script = `${agent ? `${agent}; ` : ''}command -v bash >/dev/null && exec bash -l || exec sh -l`
+      return resolveExecutable('docker', ['exec', '-it', ...(cwd ? ['-w', cwd] : []), host.container, 'sh', '-lc', script])
+    }
   }
 }
 
@@ -97,7 +153,7 @@ export class PtyManager {
     private on: Listeners
   ) {}
 
-  spawn({ id, workspaceId, kind, cwd, roleId, cols, rows }: PtySpawnOptions): PtySpawnResult {
+  spawn({ id, workspaceId, kind, cwd, roleId, host, cols, rows }: PtySpawnOptions): PtySpawnResult {
     // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes):
     // devolve o histórico para o terminal ser redesenhado.
     const existing = this.sessions.get(id)
@@ -106,19 +162,20 @@ export class PtyManager {
       return { replay: existing.buffer, offset: existing.offset }
     }
 
+    const where: TerminalHost = host ?? { type: 'local' }
     const role = this.ctx.findRole(roleId)
-    const args = ['-NoLogo']
-    const command = agentCommand(id, kind, role, this.ctx)
-    if (command) args.push('-NoExit', '-Command', command)
+    const launch = launchFor(id, kind, cwd, where, role, this.ctx)
 
-    const proc = pty.spawn(resolveShell(), args, {
+    const proc = pty.spawn(launch.file, launch.args, {
       name: 'xterm-256color',
       cols,
       rows,
-      cwd: cwd || os.homedir(),
+      // Remotos usam a pasta do outro lado (passada no comando); localmente, a pasta do nó
+      cwd: where.type === 'local' && cwd ? cwd : os.homedir(),
       env: {
         ...(process.env as Record<string, string>),
         ...this.ctx.env,
+        ...launch.env,
         SPACEPART_TERMINAL_ID: id,
         SPACEPART_AGENT_KIND: kind
       }
@@ -148,9 +205,12 @@ export class PtyManager {
     )
     this.sessions.set(id, s)
 
-    // Codex e OpenCode não têm flag de instruções: o briefing vai como primeira mensagem
-    if (kind === 'codex' || kind === 'opencode') {
-      this.briefWhenReady(id, s, agentBriefing(this.ctx, role))
+    // Sem flag de instruções (Codex, OpenCode e qualquer agente remoto), o briefing vai
+    // como primeira mensagem quando o agente fica pronto.
+    const typedBriefing = kind !== 'shell' && (kind !== 'claude' || where.type !== 'local')
+    if (typedBriefing) {
+      const base = where.type === 'ssh' || where.type === 'docker' ? this.ctx.remoteInstructions : this.ctx.agentInstructions
+      this.briefWhenReady(id, s, agentBriefing(base, role))
     }
     return { replay: '', offset: 0 }
   }

@@ -21,7 +21,8 @@ npm run dev
 
 ## Usando
 
-- **Novo agente:** botão `+ Agente`, `Ctrl+Shift+T` ou botão direito no canvas. Escolha nome, tipo, papel e pasta.
+- **Novo agente:** botão `+ Agente`, `Ctrl+Shift+T` ou botão direito no canvas. Escolha nome, tipo, papel,
+  onde roda (Windows, WSL, SSH ou Docker) e pasta.
 - **Nota:** `+ Nota`, `Ctrl+Shift+N` ou botão direito no canvas.
 - **Grupo:** `+ Grupo`, ou selecione nós e aperte `Ctrl+Shift+G`. Arrastar o título do grupo leva junto tudo que está dentro.
 - **Ligar:** passe o mouse num nó e arraste um dos pontos das bordas até outro nó.
@@ -47,6 +48,43 @@ que o agente consegue abrir, e cada terminal guarda o próprio rascunho. `Ctrl+E
 Clique no nome do workspace na barra de título para trocar, criar, renomear ou apagar.
 `Ctrl+Shift+PageUp` / `PageDown` alternam entre eles. Os terminais de um workspace continuam rodando enquanto
 você está em outro, e ao voltar o terminal mostra tudo o que aconteceu.
+
+### Portals
+
+`+ Portal` abre uma página web dentro do canvas (um site, ou o app que você está desenvolvendo em `localhost`).
+Ligue um terminal ao portal e o agente consegue usar a página como uma pessoa: `spacepart portal <nome> ler`
+mostra o texto e os elementos interativos numerados (`[3] botão "Entrar"`), e depois `clicar`, `digitar`,
+`tecla`, `abrir` e `print` agem nela com cliques e teclas de verdade. Pelo MCP, a ferramenta é `spacepart_portal`.
+Cada portal roda isolado, sem acesso ao app nem ao computador.
+
+### Grupos como equipe
+
+Um grupo com terminais dentro ganha dois botões no título:
+✎ escreve para todos os agentes do grupo de uma vez (pelo Composer), e **+ Regente** cria um agente com o papel
+Regente, ligado a todos do grupo, que divide o trabalho e acompanha a equipe.
+Qualquer agente pode falar com todos os ligados a ele com `spacepart send todos "..."`.
+
+### Andares (git worktree)
+
+*Comandos → Novo andar* ou o menu de workspaces. Cria uma cópia do workspace em que cada repositório git dos
+terminais ganha uma git worktree numa branch nova (`spacepart/<nome>`), em `<repo>.andares\<nome>`, ao lado do
+repositório. Os agentes do andar trabalham nela sem mexer no código original. A worktree parte do último commit.
+Ao apagar o andar, o app pergunta se remove as worktrees; as branches ficam, para você juntar o trabalho.
+
+### Terminais remotos
+
+Ao criar um agente, escolha onde ele roda:
+
+- **WSL:** dentro da distribuição escolhida. O comando `spacepart` funciona lá dentro.
+- **SSH:** em outro computador (`usuario@servidor`), usando o `ssh` do Windows.
+- **Docker:** dentro de um container que já está rodando.
+
+Por SSH e Docker o agente recebe mensagens, mas não tem o comando `spacepart` (ele roda em outra máquina).
+
+### Desenhos
+
+A barra à esquerda tem retângulo, elipse, seta, caneta e texto, com as cores neon. Duplo clique num retângulo
+ou elipse escreve dentro dele. `Esc` volta para a seleção.
 
 ### Avisos
 
@@ -74,26 +112,33 @@ Os workspaces ficam em `%APPDATA%\SpacePart\workspaces\` e os papéis em `%APPDA
 
 ### CLI `spacepart`
 
-Disponível dentro de qualquer terminal do app (PowerShell e Git Bash):
+Disponível dentro de qualquer terminal do app (PowerShell, Git Bash e WSL):
 
 ```
 spacepart whoami                       seu nome e papel no canvas
-spacepart list                         terminais e notas ligados a você
+spacepart list                         terminais, notas e portals ligados a você
 spacepart send <nome> "<mensagem>"     envia para um terminal ligado
+spacepart send todos "<mensagem>"      envia para todos os terminais ligados
 spacepart notes                        lê as notas ligadas
 spacepart note "<texto>" [--para <nota>]   escreve na nota ligada
+spacepart portal <portal> ler          texto e elementos numerados da página
+spacepart portal <portal> clicar <nº ou texto>
+spacepart portal <portal> digitar <nº ou texto> "<texto>"
+spacepart portal <portal> tecla <Enter | Tab | Esc | ...>
+spacepart portal <portal> abrir <endereço>
+spacepart portal <portal> print        salva um print e mostra o caminho
 ```
 
 ### Ferramentas MCP
 
 O Claude Code abre com o servidor MCP `spacepart` configurado, com as mesmas ações como ferramentas nativas:
-`spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes` e `spacepart_write_note`.
-Na primeira vez, o Claude Code pede sua permissão para usar cada ferramenta.
+`spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note` e
+`spacepart_portal`. Na primeira vez, o Claude Code pede sua permissão para usar cada ferramenta.
 
 ### Como cada agente recebe as instruções
 
-- **Claude Code:** instruções do SpacePart e do papel via `--append-system-prompt`, MCP via `--mcp-config`.
-- **Codex e OpenCode:** as instruções são enviadas como primeira mensagem quando o agente fica pronto.
+- **Claude Code no Windows:** instruções do SpacePart e do papel via `--append-system-prompt`, MCP via `--mcp-config`.
+- **Codex, OpenCode e agentes remotos:** as instruções são enviadas como primeira mensagem quando o agente fica pronto.
 - Para um **agente**, uma mensagem chega como prompt:
   `[SpacePart] Mensagem de Lead (Líder) (responda com: spacepart send Lead "<resposta>"): ...`
 - Para um **shell**, a mensagem é digitada e executada como comando (uma linha por comando).
@@ -104,16 +149,19 @@ Na primeira vez, o Claude Code pede sua permissão para usar cada ferramenta.
 
 ```
 src/main/          processo principal
-  pty-manager      um processo de terminal (node-pty) por nó, histórico e detecção de trabalho
+  pty-manager      um processo de terminal (node-pty) por nó, local ou remoto, histórico e detecção de trabalho
   bus              AgentBus: servidor local (named pipe) que roteia as mensagens
+  portals          ações dos agentes dentro das páginas (ler, clicar, digitar, print)
+  floors           andares: cópias do workspace em git worktrees
   cli-setup        instala o comando spacepart e a configuração MCP
   roles            papéis padrão e roles.json
   workspace-store  leitura e gravação dos workspaces
 src/preload/       API segura exposta ao React (window.spacepart)
 src/renderer/      interface React
-  canvas/          canvas (React Flow), nós, grupos, ligações neon, barra, paleta, atalhos
+  canvas/          canvas (React Flow), nós (terminal, nota, grupo, portal, desenho), ligações neon,
+                   ferramentas de desenho, barra, paleta, atalhos
   composer/        Prompt Composer e menções
-  dialogs/         gerenciador de papéis
+  dialogs/         gerenciador de papéis e criação de andares
   components/      logo e seletor de workspace
   store/           estado (Zustand), salvamento automático, troca de workspace
   terminal/        xterm.js e tema do terminal
@@ -129,4 +177,5 @@ O visual sai dos tokens em `src/renderer/src/styles/theme.css`.
 - [x] **Fase 0:** projeto, terminal real, tema escuro neon, ícone, instalador
 - [x] **Fase 1:** canvas infinito, vários terminais, ligações, AgentBus + CLI, notas, workspace salvo
 - [x] **Fase 2:** papéis, Prompt Composer, vários workspaces, grupos, paleta de comandos, avisos, MCP
-- [ ] **Fase 3:** portals, worktrees, orquestrador, chat view, WSL/SSH/Docker
+- [x] **Fase 3:** portals, andares (git worktree), regente e mensagens para o grupo, desenhos, WSL/SSH/Docker
+- [ ] **Depois:** chat view (resposta do agente formatada), portals de emulador Android, CLI nos terminais SSH/Docker

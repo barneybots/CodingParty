@@ -6,7 +6,9 @@ import type { SpawnContext } from './pty-manager'
 
 // Instala o comando `spacepart` para os terminais do app:
 // - spacepart.cmd para PowerShell/cmd
-// - spacepart (script sh) para Git Bash, que é o shell que o Claude Code usa no Windows
+// - spacepart (script sh) para Git Bash, que é o shell que o Claude Code usa no Windows, e para
+//   o WSL, onde chama o SpacePart.exe do Windows pela interoperabilidade (as variáveis passam
+//   pelo WSLENV)
 // Os dois rodam a CLI com o próprio executável do app em modo Node (ELECTRON_RUN_AS_NODE),
 // então o usuário não precisa ter Node instalado.
 
@@ -18,7 +20,13 @@ const CMD_SHIM = [
   ''
 ].join('\r\n')
 
-const SH_SHIM = ['#!/bin/sh', 'ELECTRON_RUN_AS_NODE=1 exec "$SPACEPART_EXE" "$SPACEPART_CLI" "$@"', ''].join('\n')
+const SH_SHIM = [
+  '#!/bin/sh',
+  'export ELECTRON_RUN_AS_NODE=1',
+  'export WSLENV="${WSLENV:+$WSLENV:}ELECTRON_RUN_AS_NODE:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID"',
+  'exec "$SPACEPART_EXE" "$SPACEPART_CLI" "$@"',
+  ''
+].join('\n')
 
 // Uma linha só e sem aspas duplas: o texto vira argumento de linha de comando, e o
 // PowerShell 5.1 e os atalhos .cmd (claude instalado via npm) quebram argumentos com
@@ -28,12 +36,20 @@ const AGENT_INSTRUCTIONS = [
   'Agentes ligados a você no canvas podem trocar mensagens com você.',
   'Se você tiver as ferramentas MCP spacepart_*, prefira usá-las; senão, use o comando spacepart no terminal:',
   'spacepart whoami (seu nome no canvas);',
-  'spacepart list (terminais e notas ligados a você);',
-  "spacepart send NOME 'mensagem' (envia uma mensagem para outro agente ligado a você);",
+  'spacepart list (terminais, notas e portals ligados a você);',
+  "spacepart send NOME 'mensagem' (envia uma mensagem para outro agente ligado a você; use todos para todos);",
   'spacepart notes (lê as notas ligadas a você);',
-  "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você).",
+  "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
+  'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help).',
   'Mensagens de outros agentes chegam como prompts que começam com [SpacePart] Mensagem de NOME.',
   'Quando terminar uma tarefa pedida por outro agente, responda a ele com spacepart send, de forma curta e objetiva.'
+].join(' ')
+
+// Por SSH ou Docker o agente roda em outra máquina, sem a CLI spacepart.
+const REMOTE_INSTRUCTIONS = [
+  'Você está rodando num terminal remoto do SpacePart, um canvas onde vários agentes de IA trabalham juntos.',
+  'Outros agentes podem te mandar mensagens; elas chegam como prompts que começam com [SpacePart] Mensagem de NOME.',
+  'Daqui você não consegue responder a eles diretamente: deixe o resultado do seu trabalho claro no próprio terminal.'
 ].join(' ')
 
 function cliScript(name: string): string {
@@ -80,7 +96,9 @@ export function setupCli(bus: AgentBus, findRole: SpawnContext['findRole']): Spa
   }
 
   return {
+    binDir,
     agentInstructions: AGENT_INSTRUCTIONS,
+    remoteInstructions: REMOTE_INSTRUCTIONS,
     mcpConfigFor,
     findRole,
     env: {

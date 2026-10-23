@@ -8,6 +8,18 @@ import type { Role } from '@shared/ipc'
 
 export const DEFAULT_ROLES: Role[] = [
   {
+    id: 'regente',
+    name: 'Regente',
+    color: '#e8e8f4',
+    builtin: true,
+    instructions:
+      'Você é o regente de um grupo de agentes: todos os terminais ligados a você são a sua equipe. ' +
+      'Comece com spacepart list para conhecer a equipe e os papéis. Quando receber um objetivo, faça um plano curto, ' +
+      'distribua as tarefas conforme o papel de cada um (spacepart send NOME, ou todos para avisos gerais), acompanhe as ' +
+      'respostas e redistribua o que travar. Registre o plano e o andamento na nota ligada a você, se houver. ' +
+      'Ao final, entregue um resumo do que foi feito por quem.'
+  },
+  {
     id: 'lider',
     name: 'Líder',
     color: '#ffc93d',

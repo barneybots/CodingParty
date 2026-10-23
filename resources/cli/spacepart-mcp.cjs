@@ -29,7 +29,10 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        to: { type: 'string', description: 'Nome do agente de destino, como aparece em spacepart_list.' },
+        to: {
+          type: 'string',
+          description: 'Nome do agente de destino, como aparece em spacepart_list. Use "todos" para todos os ligados a você.'
+        },
         message: { type: 'string', description: 'Texto da mensagem.' }
       },
       required: ['to', 'message']
@@ -54,6 +57,29 @@ const TOOLS = [
       required: ['text']
     },
     run: ({ text, note }) => request('note', note ? [String(text), '--para', String(note)] : [String(text)])
+  },
+  {
+    name: 'spacepart_portal',
+    description:
+      'Usa um portal (página web dentro do canvas) ligado a você, como uma pessoa usaria. ' +
+      '"read" devolve o texto da página e os elementos interativos numerados; "click" e "type" usam esses ' +
+      'números (ou um trecho do texto do elemento); "key" aperta uma tecla; "open" navega; "screenshot" salva um print.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        portal: { type: 'string', description: 'Nome do portal, como aparece em spacepart_list.' },
+        action: { type: 'string', enum: ['read', 'click', 'type', 'key', 'open', 'screenshot'] },
+        target: { type: 'string', description: 'Para click e type: número do elemento ou trecho do texto dele.' },
+        text: { type: 'string', description: 'Para type: texto a digitar.' },
+        key: { type: 'string', description: 'Para key: Enter, Tab, Esc, Backspace, setas…' },
+        url: { type: 'string', description: 'Para open: endereço.' }
+      },
+      required: ['portal', 'action']
+    },
+    run: ({ portal, action, target, text, key, url }) => {
+      const extra = { click: [target], type: [target, text], key: [key], open: [url] }[action] || []
+      return request('portal', [String(portal), String(action), ...extra.filter((x) => x !== undefined).map(String)])
+    }
   }
 ]
 

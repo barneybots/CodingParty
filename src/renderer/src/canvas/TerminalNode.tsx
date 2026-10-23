@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import { NodeResizer, useReactFlow, type NodeProps } from '@xyflow/react'
-import { AGENT_LABELS } from '@shared/ipc'
+import { AGENT_LABELS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
 import { TerminalView } from '../terminal/TerminalView'
 import { useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
@@ -9,6 +9,19 @@ import { RoleChip } from './RoleChip'
 import { confirmRemove, focusNode } from './actions'
 
 const folderName = (cwd: string): string => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
+
+function hostDescription(host: TerminalHost): string {
+  switch (host.type) {
+    case 'wsl':
+      return `WSL${host.distro ? ` (${host.distro})` : ''}`
+    case 'ssh':
+      return `SSH: ${host.target}`
+    case 'docker':
+      return `Docker: ${host.container}`
+    default:
+      return 'Windows'
+  }
+}
 
 export const TerminalNode = memo(function TerminalNode({
   id,
@@ -70,6 +83,11 @@ export const TerminalNode = memo(function TerminalNode({
         />
         <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
         <span className="kind-chip">{AGENT_LABELS[data.kind]}</span>
+        {data.host && data.host.type !== 'local' && (
+          <span className="host-chip" title={hostDescription(data.host)}>
+            {HOST_LABELS[data.host.type]}
+          </span>
+        )}
         {/* Papel só faz efeito em agentes; num shell, só aparece se já tiver um */}
         {(data.kind !== 'shell' || data.roleId) && (
           <RoleChip
@@ -105,6 +123,7 @@ export const TerminalNode = memo(function TerminalNode({
         kind={data.kind}
         cwd={data.cwd}
         roleId={data.roleId}
+        host={data.host}
         autoFocus={generation > 0}
         onExit={() => setExited(true)}
         onFocus={() => clearAttention(id)}
