@@ -1,0 +1,32 @@
+appId: com.spacepart.app
+productName: SpacePart
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+# a CLI `spacepart` fica fora do .asar para rodar com ELECTRON_RUN_AS_NODE
+extraResources:
+  - from: resources/cli
+    to: cli
+# node-pty é nativo e precisa ficar fora do .asar para o Windows carregar os binários
+asarUnpack:
+  - node_modules/node-pty/**
+# os binários do node-pty já vêm prontos (N-API), não precisa recompilar
+npmRebuild: false
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: SpacePart
+  artifactName: SpacePart-Setup-${version}.${ext}
+portable:
+  artifactName: SpacePart-Portable-${version}.${ext}

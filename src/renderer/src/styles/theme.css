@@ -1,0 +1,36 @@
+/* Tokens do visual SpacePart: escuro + neon.
+   Toda cor da interface sai daqui; mudar o tema = mudar estes valores. */
+:root {
+  --bg: #07070d;
+  --bg-elevated: #0d0d18;
+  --panel: #11111f;
+  --panel-header: #151527;
+  --border: #23233d;
+  --border-strong: #34345a;
+
+  --text: #e8e8f4;
+  --text-muted: #8b8ba7;
+  --text-dim: #5a5a78;
+
+  --neon-cyan: #22e5ff;
+  --neon-violet: #a855f7;
+  --neon-pink: #ff2bd6;
+  --neon-green: #3dffa2;
+  --neon-amber: #ffc93d;
+
+  --accent: var(--neon-cyan);
+  --accent-2: var(--neon-violet);
+  --glow-cyan: 0 0 0 1px rgb(34 229 255 / 0.55), 0 0 24px rgb(34 229 255 / 0.25);
+  --glow-violet: 0 0 0 1px rgb(168 85 247 / 0.5), 0 0 24px rgb(168 85 247 / 0.22);
+
+  --grid-dot: rgb(139 139 167 / 0.16);
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+
+  --titlebar-h: 40px;
+
+  --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
+}

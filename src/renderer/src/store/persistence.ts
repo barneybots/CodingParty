@@ -1,0 +1,129 @@
+import type { WorkspaceMeta } from '@shared/ipc'
+import { useWorkspace } from './workspace'
+
+// Liga o estado do canvas ao disco e ao AgentBus:
+// - carrega o último workspace aberto e os papéis
+// - salva sozinho a cada mudança (com um pequeno atraso para não gravar a cada pixel arrastado)
+// - mantém o main sabendo quem está ligado a quem, por workspace
+// - troca, cria, renomeia e apaga workspaces
+
+const SAVE_DELAY_MS = 600
+const TOPOLOGY_DELAY_MS = 100
+
+const api = (): typeof window.spacepart => window.spacepart
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+let topologyTimer: ReturnType<typeof setTimeout> | undefined
+let lastTopology = ''
+
+function saveNow(): void {
+  clearTimeout(saveTimer)
+  saveTimer = undefined
+  const s = useWorkspace.getState()
+  if (s.workspaceId) api().workspace.save(s.workspaceId, s.toFile())
+}
+
+function pushTopology(): void {
+  const s = useWorkspace.getState()
+  const topology = s.topology()
+  const json = s.workspaceId + JSON.stringify(topology)
+  if (json === lastTopology) return
+  lastTopology = json
+  api().bus.setTopology(s.workspaceId, topology)
+}
+
+async function refreshList(): Promise<WorkspaceMeta[]> {
+  const list = await api().workspace.list()
+  useWorkspace.getState().setWorkspaces(list)
+  return list
+}
+
+export async function initWorkspace(): Promise<void> {
+  const [roles, current] = await Promise.all([api().roles.load(), api().workspace.current()])
+  useWorkspace.getState().setRoles(roles)
+  await refreshList()
+  await openWorkspace(current)
+
+  useWorkspace.subscribe((s, prev) => {
+    if (s.workspaceId !== prev.workspaceId) return // troca de workspace: tratada em switchWorkspace
+    const persisted =
+      s.nodes !== prev.nodes ||
+      s.edges !== prev.edges ||
+      s.viewport !== prev.viewport ||
+      s.name !== prev.name ||
+      s.drafts !== prev.drafts ||
+      s.lastCwd !== prev.lastCwd ||
+      s.lastKind !== prev.lastKind ||
+      s.lastRoleId !== prev.lastRoleId
+    if (persisted) {
+      clearTimeout(saveTimer)
+      saveTimer = setTimeout(saveNow, SAVE_DELAY_MS)
+    }
+    if (s.nodes !== prev.nodes || s.edges !== prev.edges || s.roles !== prev.roles) {
+      clearTimeout(topologyTimer)
+      topologyTimer = setTimeout(pushTopology, TOPOLOGY_DELAY_MS)
+    }
+  })
+
+  window.addEventListener('beforeunload', () => {
+    clearTimeout(saveTimer)
+    const s = useWorkspace.getState()
+    if (s.workspaceId) api().workspace.saveSync(s.workspaceId, s.toFile())
+  })
+
+  api().bus.onActivity(({ from, to }) => useWorkspace.getState().pulse(from, to))
+  api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
+  api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
+}
+
+async function openWorkspace(meta: WorkspaceMeta): Promise<void> {
+  const ws = await api().workspace.load(meta.id)
+  useWorkspace.getState().hydrate(meta.id, ws, meta.name)
+  pushTopology()
+}
+
+// Os terminais do workspace anterior continuam rodando em segundo plano.
+export async function switchWorkspace(id: string): Promise<void> {
+  const s = useWorkspace.getState()
+  if (id === s.workspaceId) return
+  saveNow()
+  const meta = s.workspaces.find((w) => w.id === id)
+  if (meta) await openWorkspace(meta)
+}
+
+export async function cycleWorkspace(step: 1 | -1): Promise<void> {
+  const { workspaces, workspaceId } = useWorkspace.getState()
+  if (workspaces.length < 2) return
+  const index = workspaces.findIndex((w) => w.id === workspaceId)
+  await switchWorkspace(workspaces[(index + step + workspaces.length) % workspaces.length].id)
+}
+
+export async function createWorkspace(name: string): Promise<void> {
+  const meta = await api().workspace.create(name.trim() || 'Novo workspace')
+  await refreshList()
+  await switchWorkspace(meta.id)
+}
+
+export async function renameWorkspace(id: string, name: string): Promise<void> {
+  const clean = name.trim()
+  if (!clean) return
+  const s = useWorkspace.getState()
+  if (id === s.workspaceId) {
+    s.setName(clean) // o salvamento automático grava o nome
+  } else {
+    await api().workspace.rename(id, clean)
+    await refreshList()
+  }
+}
+
+// Encerra os terminais do workspace e manda o arquivo para a Lixeira.
+export async function deleteWorkspace(id: string): Promise<void> {
+  const s = useWorkspace.getState()
+  if (s.workspaces.length < 2) return
+  if (id === s.workspaceId) {
+    const other = s.workspaces.find((w) => w.id !== id)!
+    await switchWorkspace(other.id)
+  }
+  await api().workspace.remove(id)
+  await refreshList()
+}

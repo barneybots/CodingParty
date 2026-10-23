@@ -1,0 +1,36 @@
+import { Canvas } from './canvas/Canvas'
+import { Logo } from './components/Logo'
+import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
+import { RolesDialog } from './dialogs/RolesDialog'
+import { useWorkspace } from './store/workspace'
+
+export function App(): React.JSX.Element {
+  const loaded = useWorkspace((s) => s.loaded)
+  const workspaceId = useWorkspace((s) => s.workspaceId)
+  const agentCount = useWorkspace((s) => s.nodes.filter((n) => n.type === 'terminal').length)
+  const waiting = useWorkspace((s) => s.nodes.filter((n) => s.attention[n.id]).length)
+  const working = useWorkspace((s) => s.nodes.filter((n) => s.status[n.id] === 'working').length)
+
+  return (
+    <div className="app">
+      <header className="titlebar">
+        <Logo className="titlebar__logo" />
+        <span className="titlebar__name">SpacePart</span>
+        <WorkspaceSwitcher />
+        <span className="titlebar__count">
+          {agentCount} {agentCount === 1 ? 'agente' : 'agentes'}
+          {working > 0 && <span className="titlebar__working"> · {working} trabalhando</span>}
+        </span>
+        {waiting > 0 && (
+          <span className="titlebar__attention" title="Ctrl+Shift+A vai até o próximo">
+            {waiting} esperando você
+          </span>
+        )}
+      </header>
+      {/* O canvas só monta depois de carregar o workspace, e remonta ao trocar de workspace,
+          para abrir na posição salva */}
+      {loaded ? <Canvas key={workspaceId} /> : <main className="space" />}
+      <RolesDialog />
+    </div>
+  )
+}

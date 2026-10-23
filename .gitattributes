@@ -1,0 +1,4 @@
+# Quebras de linha LF no repositório e na pasta de trabalho
+* text=auto eol=lf
+*.png binary
+*.ico binary

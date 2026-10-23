@@ -1,0 +1,202 @@
+import { useMemo, useRef, useState } from 'react'
+import { useReactFlow } from '@xyflow/react'
+import { AGENT_LABELS } from '@shared/ipc'
+import { useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { focusTerminal } from '../canvas/actions'
+import { expandMentions, fold, mentionables } from './mentions'
+
+const IMAGE_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp'
+}
+
+interface MentionState {
+  start: number
+  query: string
+  index: number
+}
+
+// Editor flutuante para escrever prompts maiores: @ cita terminais e notas, imagens coladas
+// viram arquivos, e cada terminal guarda seu próprio rascunho.
+export function Composer(): React.JSX.Element | null {
+  const target = useWorkspace((s) => s.composerTarget)
+  // Remonta ao trocar de terminal, para carregar o rascunho certo
+  return target ? <ComposerPanel key={target} targetId={target} /> : null
+}
+
+function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | null {
+  const rf = useReactFlow<AppNode>()
+  const nodes = useWorkspace((s) => s.nodes)
+  const draft = useWorkspace((s) => s.drafts[targetId] ?? '')
+  const { setDraft, closeComposer, openComposer } = useWorkspace.getState()
+  const textRef = useRef<HTMLTextAreaElement>(null)
+  const [mention, setMention] = useState<MentionState | null>(null)
+  const [sending, setSending] = useState(false)
+  const [uploading, setUploading] = useState(false)
+
+  const terminals = nodes.filter((n): n is TerminalFlowNode => n.type === 'terminal')
+  const target = terminals.find((t) => t.id === targetId)
+
+  const candidates = useMemo(() => {
+    if (!mention) return []
+    const q = fold(mention.query)
+    return mentionables(nodes)
+      .filter((n) => fold(n.data.title).includes(q))
+      .slice(0, 8)
+  }, [mention, nodes])
+
+  if (!target) return null
+
+  // Detecta "@algo" logo antes do cursor
+  const updateMention = (el: HTMLTextAreaElement): void => {
+    const before = el.value.slice(0, el.selectionStart)
+    const match = /@([^\s@]*)$/.exec(before)
+    setMention(match ? { start: before.length - match[0].length, query: match[1], index: 0 } : null)
+  }
+
+  const insertAt = (start: number, end: number, insert: string): void => {
+    const el = textRef.current!
+    const next = el.value.slice(0, start) + insert + el.value.slice(end)
+    setDraft(targetId, next)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.selectionStart = el.selectionEnd = start + insert.length
+    })
+  }
+
+  const pickMention = (n: AppNode): void => {
+    if (!mention) return
+    insertAt(mention.start, textRef.current!.selectionStart, `@${n.data.title} `)
+    setMention(null)
+  }
+
+  const send = async (): Promise<void> => {
+    const text = draft.trim()
+    if (!text || sending) return
+    setSending(true)
+    try {
+      await window.spacepart.pty.submit(targetId, expandMentions(text, nodes, target.data.kind))
+      setDraft(targetId, '')
+      closeComposer()
+      focusTerminal(rf, targetId)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const onPaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>): Promise<void> => {
+    const image = [...e.clipboardData.items].find((i) => i.kind === 'file' && IMAGE_EXT[i.type])
+    if (!image) return
+    e.preventDefault()
+    const file = image.getAsFile()
+    if (!file) return
+    const el = e.currentTarget
+    const [start, end] = [el.selectionStart, el.selectionEnd]
+    setUploading(true)
+    try {
+      const path = await window.spacepart.app.saveAttachment(new Uint8Array(await file.arrayBuffer()), IMAGE_EXT[image.type])
+      insertAt(start, end, `[imagem: ${path}] `)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (mention && candidates.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        setMention({ ...mention, index: (mention.index + step + candidates.length) % candidates.length })
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        pickMention(candidates[mention.index])
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMention(null)
+        return
+      }
+    }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      send()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      closeComposer()
+    }
+  }
+
+  return (
+    <div className="composer" onMouseDown={(e) => e.stopPropagation()}>
+      <header className="composer__header">
+        <span className="composer__label">Para</span>
+        <select
+          className="composer__target"
+          value={targetId}
+          onChange={(e) => openComposer(e.target.value)}
+        >
+          {terminals.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.data.title} · {AGENT_LABELS[t.data.kind]}
+            </option>
+          ))}
+        </select>
+        <span className="node-spacer" />
+        <span className="composer__saved">{draft ? 'rascunho salvo' : ''}</span>
+        <button className="icon-button" title="Fechar (Esc). O rascunho fica salvo." onClick={closeComposer}>
+          ×
+        </button>
+      </header>
+
+      <div className="composer__body">
+        <textarea
+          ref={textRef}
+          className="composer__text"
+          value={draft}
+          autoFocus
+          spellCheck={false}
+          placeholder={`Escreva para ${target.data.title}… Use @ para citar agentes e notas. Cole imagens com Ctrl+V.`}
+          onChange={(e) => {
+            setDraft(targetId, e.target.value)
+            updateMention(e.target)
+          }}
+          onSelect={(e) => updateMention(e.currentTarget)}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+        />
+        {mention && candidates.length > 0 && (
+          <div className="menu composer__mentions">
+            {candidates.map((n, i) => (
+              <button
+                key={n.id}
+                className={`menu__item${i === mention.index ? ' is-active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pickMention(n)
+                }}
+              >
+                <span className="menu__kind">{n.type === 'note' ? '✎' : '▸'}</span>
+                {n.data.title}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <footer className="composer__footer">
+        <span className="composer__hints">
+          <kbd>Ctrl+Enter</kbd> envia · <kbd>@</kbd> cita · <kbd>Esc</kbd> fecha
+          {uploading && ' · salvando imagem…'}
+        </span>
+        <button className="button button--primary" disabled={!draft.trim() || sending} onClick={send}>
+          Enviar
+        </button>
+      </footer>
+    </div>
+  )
+}

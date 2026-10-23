@@ -1,0 +1,89 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import {
+  IPC,
+  type BusActivity,
+  type NoteAppend,
+  type PtyExitEvent,
+  type PtySpawnOptions,
+  type PtySpawnResult,
+  type PtyStatusEvent,
+  type Role,
+  type Topology,
+  type WorkspaceFile,
+  type WorkspaceMeta
+} from '@shared/ipc'
+
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_e: IpcRendererEvent, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
+const api = {
+  pty: {
+    spawn: (opts: PtySpawnOptions): Promise<PtySpawnResult> => ipcRenderer.invoke(IPC.ptySpawn, opts),
+    write: (id: string, data: string): void => ipcRenderer.send(IPC.ptyWrite, id, data),
+    // Digita o texto e aperta Enter (com colagem segura para textos de várias linhas)
+    submit: (id: string, text: string): Promise<void> => ipcRenderer.invoke(IPC.ptySubmit, id, text),
+    resize: (id: string, cols: number, rows: number): void =>
+      ipcRenderer.send(IPC.ptyResize, id, cols, rows),
+    kill: (id: string): void => ipcRenderer.send(IPC.ptyKill, id),
+
+    onData(id: string, cb: (data: string, offset: number) => void): () => void {
+      const listener = (_e: IpcRendererEvent, from: string, data: string, offset: number): void => {
+        if (from === id) cb(data, offset)
+      }
+      ipcRenderer.on(IPC.ptyData, listener)
+      return () => ipcRenderer.removeListener(IPC.ptyData, listener)
+    },
+
+    onExit(id: string, cb: (exitCode: number) => void): () => void {
+      return subscribe<PtyExitEvent>(IPC.ptyExit, (ev) => {
+        if (ev.id === id) cb(ev.exitCode)
+      })
+    },
+
+    onStatus: (cb: (ev: PtyStatusEvent) => void): (() => void) => subscribe(IPC.ptyStatus, cb)
+  },
+
+  workspace: {
+    list: (): Promise<WorkspaceMeta[]> => ipcRenderer.invoke(IPC.workspaceList),
+    current: (): Promise<WorkspaceMeta> => ipcRenderer.invoke(IPC.workspaceCurrent),
+    create: (name: string): Promise<WorkspaceMeta> => ipcRenderer.invoke(IPC.workspaceCreate, name),
+    rename: (id: string, name: string): Promise<void> => ipcRenderer.invoke(IPC.workspaceRename, id, name),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.workspaceDelete, id),
+    load: (id: string): Promise<WorkspaceFile | null> => ipcRenderer.invoke(IPC.workspaceLoad, id),
+    save: (id: string, ws: WorkspaceFile): void => ipcRenderer.send(IPC.workspaceSave, id, ws),
+    // Usado ao fechar a janela, quando não dá tempo de esperar uma gravação assíncrona
+    saveSync: (id: string, ws: WorkspaceFile): void => {
+      ipcRenderer.sendSync(IPC.workspaceSaveSync, id, ws)
+    }
+  },
+
+  roles: {
+    load: (): Promise<Role[]> => ipcRenderer.invoke(IPC.rolesLoad),
+    save: (roles: Role[]): Promise<void> => ipcRenderer.invoke(IPC.rolesSave, roles),
+    defaults: (): Promise<Role[]> => ipcRenderer.invoke(IPC.rolesDefaults)
+  },
+
+  bus: {
+    setTopology: (workspaceId: string, t: Topology): void => ipcRenderer.send(IPC.topology, workspaceId, t),
+    onActivity: (cb: (a: BusActivity) => void): (() => void) => subscribe(IPC.busActivity, cb),
+    onNoteAppend: (cb: (n: NoteAppend) => void): (() => void) => subscribe(IPC.noteAppend, cb)
+  },
+
+  app: {
+    onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
+    saveAttachment: (bytes: Uint8Array, ext: string): Promise<string> =>
+      ipcRenderer.invoke(IPC.saveAttachment, bytes, ext)
+  },
+
+  dialog: {
+    pickFolder: (defaultPath?: string): Promise<string | null> =>
+      ipcRenderer.invoke(IPC.pickFolder, defaultPath)
+  }
+}
+
+export type SpacePartApi = typeof api
+
+contextBridge.exposeInMainWorld('spacepart', api)

@@ -1,0 +1,78 @@
+import { useEffect } from 'react'
+import { useReactFlow } from '@xyflow/react'
+import { useWorkspace, type AppNode } from '../store/workspace'
+import { cycleWorkspace } from '../store/persistence'
+import { currentTerminalId, fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
+
+const inTerminal = (): boolean => Boolean(document.activeElement?.closest('.xterm'))
+
+// Atalhos globais. Quase todos usam Ctrl+Shift para não roubar teclas dos programas
+// que rodam nos terminais (Ctrl+C, Ctrl+K etc. continuam indo para o shell).
+export function useShortcuts(): void {
+  const rf = useReactFlow<AppNode>()
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const ws = useWorkspace.getState()
+
+      // Ctrl+K abre a paleta só fora dos terminais (lá ele apaga até o fim da linha)
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyK' && !inTerminal()) {
+        e.preventDefault()
+        ws.setPaletteOpen(true)
+        return
+      }
+      if (!e.ctrlKey || !e.shiftKey || e.altKey) return
+
+      let handled = true
+      switch (e.code) {
+        case 'KeyP':
+          ws.setPaletteOpen(!ws.paletteOpen)
+          break
+        case 'KeyT':
+          ws.openNewAgentDialog()
+          break
+        case 'KeyN':
+          ws.addNote(viewportCenter(rf))
+          break
+        case 'KeyG':
+          ws.groupSelection()
+          break
+        case 'Space': {
+          const id = currentTerminalId() ?? ws.nodes.find((n) => n.type === 'terminal')?.id
+          if (id) ws.openComposer(id)
+          break
+        }
+        case 'KeyA': {
+          // Vai para o próximo agente que está pedindo atenção
+          const id = Object.keys(ws.attention).find((a) => ws.nodes.some((n) => n.id === a))
+          if (id) focusTerminal(rf, id)
+          break
+        }
+        case 'PageDown':
+          cycleWorkspace(1)
+          break
+        case 'PageUp':
+          cycleWorkspace(-1)
+          break
+        case 'Digit0':
+          fitAll(rf)
+          break
+        case 'Digit1': {
+          const id = currentTerminalId() ?? ws.nodes.find((n) => n.selected)?.id
+          if (id) focusNode(rf, id)
+          break
+        }
+        default:
+          handled = false
+      }
+
+      if (handled) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+    // Fase de captura: o atalho é tratado antes de o xterm receber a tecla
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [rf])
+}

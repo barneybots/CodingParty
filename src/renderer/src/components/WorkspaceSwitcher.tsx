@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react'
+import { useWorkspace } from '../store/workspace'
+import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace } from '../store/persistence'
+
+// Nome do workspace na barra de título; clicar abre a lista para trocar, criar, renomear ou apagar.
+export function WorkspaceSwitcher(): React.JSX.Element {
+  const name = useWorkspace((s) => s.name)
+  const workspaces = useWorkspace((s) => s.workspaces)
+  const currentId = useWorkspace((s) => s.workspaceId)
+  const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<{ id: string | null; value: string } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) {
+        setOpen(false)
+        setEditing(null)
+      }
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [open])
+
+  const commit = async (): Promise<void> => {
+    if (!editing) return
+    if (editing.id) await renameWorkspace(editing.id, editing.value)
+    else await createWorkspace(editing.value)
+    setEditing(null)
+    setOpen(false)
+  }
+
+  const remove = async (id: string, wsName: string): Promise<void> => {
+    if (!window.confirm(`Apagar o workspace "${wsName}"? Os terminais dele serão encerrados e o arquivo vai para a Lixeira.`)) return
+    await deleteWorkspace(id)
+  }
+
+  return (
+    <div className="ws-switcher" ref={ref}>
+      <button className="ws-switcher__button" title="Trocar de workspace · Ctrl+Shift+PageUp/PageDown" onClick={() => setOpen((o) => !o)}>
+        {name}
+        <span className="ws-switcher__caret">▾</span>
+      </button>
+      {open && (
+        <div className="menu ws-switcher__menu">
+          {workspaces.map((w, i) =>
+            editing?.id === w.id ? (
+              <WorkspaceNameInput key={w.id} editing={editing} setEditing={setEditing} commit={commit} />
+            ) : (
+              <div key={w.id} className={`menu__row${w.id === currentId ? ' is-active' : ''}`}>
+                <button
+                  className="menu__item"
+                  onClick={() => {
+                    switchWorkspace(w.id)
+                    setOpen(false)
+                  }}
+                >
+                  <span className="menu__index">{i + 1}</span>
+                  {w.name}
+                </button>
+                <button className="icon-button" title="Renomear" onClick={() => setEditing({ id: w.id, value: w.name })}>
+                  ✎
+                </button>
+                {workspaces.length > 1 && (
+                  <button className="icon-button icon-button--danger" title="Apagar" onClick={() => remove(w.id, w.name)}>
+                    ×
+                  </button>
+                )}
+              </div>
+            )
+          )}
+          <div className="menu__divider" />
+          {editing?.id === null ? (
+            <WorkspaceNameInput editing={editing} setEditing={setEditing} commit={commit} />
+          ) : (
+            <button className="menu__item" onClick={() => setEditing({ id: null, value: '' })}>
+              + Novo workspace
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function WorkspaceNameInput({
+  editing,
+  setEditing,
+  commit
+}: {
+  editing: { id: string | null; value: string }
+  setEditing(e: { id: string | null; value: string } | null): void
+  commit(): void
+}): React.JSX.Element {
+  return (
+    <input
+      className="input menu__input"
+      autoFocus
+      placeholder="Nome do workspace"
+      value={editing.value}
+      onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit()
+        if (e.key === 'Escape') setEditing(null)
+      }}
+    />
+  )
+}

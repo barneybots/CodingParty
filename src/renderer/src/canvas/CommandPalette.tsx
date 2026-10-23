@@ -1,0 +1,137 @@
+import { useMemo, useState } from 'react'
+import { useReactFlow } from '@xyflow/react'
+import { AGENT_LABELS } from '@shared/ipc'
+import { useWorkspace, type AppNode } from '../store/workspace'
+import { cycleWorkspace, switchWorkspace } from '../store/persistence'
+import { fold } from '../composer/mentions'
+import { fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
+
+interface Command {
+  id: string
+  label: string
+  hint?: string
+  group: string
+  run(): void
+}
+
+export function CommandPalette(): React.JSX.Element | null {
+  const open = useWorkspace((s) => s.paletteOpen)
+  return open ? <Palette /> : null
+}
+
+function Palette(): React.JSX.Element {
+  const rf = useReactFlow<AppNode>()
+  const nodes = useWorkspace((s) => s.nodes)
+  const workspaces = useWorkspace((s) => s.workspaces)
+  const currentWs = useWorkspace((s) => s.workspaceId)
+  const ws = useWorkspace.getState()
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const close = (): void => ws.setPaletteOpen(false)
+
+  const commands = useMemo<Command[]>(() => {
+    const list: Command[] = [
+      { id: 'new-agent', group: 'Criar', label: 'Novo agente', hint: 'Ctrl+Shift+T', run: () => ws.openNewAgentDialog() },
+      { id: 'new-note', group: 'Criar', label: 'Nova nota', hint: 'Ctrl+Shift+N', run: () => ws.addNote(viewportCenter(rf)) },
+      { id: 'new-group', group: 'Criar', label: 'Novo grupo', run: () => ws.addGroup(viewportCenter(rf)) },
+      { id: 'group-sel', group: 'Criar', label: 'Agrupar seleção', hint: 'Ctrl+Shift+G', run: () => ws.groupSelection() },
+      { id: 'overview', group: 'Ver', label: 'Visão geral', hint: 'Ctrl+Shift+0', run: () => fitAll(rf) },
+      { id: 'roles', group: 'Papéis', label: 'Gerenciar papéis', run: () => ws.setRolesDialogOpen(true) },
+      { id: 'ws-next', group: 'Workspace', label: 'Próximo workspace', hint: 'Ctrl+Shift+PageDown', run: () => cycleWorkspace(1) },
+      { id: 'ws-prev', group: 'Workspace', label: 'Workspace anterior', hint: 'Ctrl+Shift+PageUp', run: () => cycleWorkspace(-1) }
+    ]
+    for (const w of workspaces) {
+      if (w.id !== currentWs) {
+        list.push({ id: `ws-${w.id}`, group: 'Workspace', label: `Ir para o workspace ${w.name}`, run: () => switchWorkspace(w.id) })
+      }
+    }
+    for (const n of nodes) {
+      if (n.type === 'terminal') {
+        list.push(
+          {
+            id: `go-${n.id}`,
+            group: 'Terminais',
+            label: `Ir para ${n.data.title}`,
+            hint: AGENT_LABELS[n.data.kind],
+            run: () => focusTerminal(rf, n.id)
+          },
+          {
+            id: `compose-${n.id}`,
+            group: 'Terminais',
+            label: `Escrever para ${n.data.title}`,
+            hint: 'Composer',
+            run: () => ws.openComposer(n.id)
+          }
+        )
+      } else {
+        list.push({
+          id: `go-${n.id}`,
+          group: n.type === 'note' ? 'Notas' : 'Grupos',
+          label: `Ir para ${n.data.title}`,
+          run: () => focusNode(rf, n.id)
+        })
+      }
+    }
+    return list
+  }, [nodes, workspaces, currentWs, rf, ws])
+
+  // Todas as palavras digitadas precisam aparecer (sem acento, sem maiúsculas)
+  const filtered = useMemo(() => {
+    const words = fold(query).split(/\s+/).filter(Boolean)
+    return commands.filter((c) => {
+      const text = fold(`${c.group} ${c.label}`)
+      return words.every((w) => text.includes(w))
+    })
+  }, [commands, query])
+
+  const run = (c: Command | undefined): void => {
+    if (!c) return
+    close()
+    c.run()
+  }
+
+  return (
+    <div className="dialog-backdrop dialog-backdrop--top" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="palette">
+        <input
+          className="palette__input"
+          autoFocus
+          placeholder="Digite um comando, um terminal ou um workspace…"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setIndex(0)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              const step = e.key === 'ArrowDown' ? 1 : -1
+              setIndex((i) => (i + step + filtered.length) % Math.max(filtered.length, 1))
+            } else if (e.key === 'Enter') {
+              e.preventDefault()
+              run(filtered[index])
+            } else if (e.key === 'Escape') {
+              close()
+            }
+          }}
+        />
+        <div className="palette__list">
+          {filtered.length === 0 && <div className="palette__empty">Nada encontrado.</div>}
+          {filtered.map((c, i) => (
+            <button
+              key={c.id}
+              className={`palette__item${i === index ? ' is-active' : ''}`}
+              onMouseEnter={() => setIndex(i)}
+              onClick={() => run(c)}
+              ref={i === index ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+            >
+              <span className="palette__group">{c.group}</span>
+              <span className="palette__label">{c.label}</span>
+              {c.hint && <span className="palette__hint">{c.hint}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}

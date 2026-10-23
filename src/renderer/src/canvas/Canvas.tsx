@@ -1,0 +1,205 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionMode,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Connection,
+  type Edge,
+  type IsValidConnection,
+  type OnNodeDrag,
+  type XYPosition
+} from '@xyflow/react'
+import { Composer } from '../composer/Composer'
+import { useWorkspace, type AppNode } from '../store/workspace'
+import { CommandPalette } from './CommandPalette'
+import { confirmRemove, focusTerminal, nodesInsideGroup } from './actions'
+import { GroupNode } from './GroupNode'
+import { NeonEdge } from './NeonEdge'
+import { NewAgentDialog } from './NewAgentDialog'
+import { NoteNode } from './NoteNode'
+import { TerminalNode } from './TerminalNode'
+import { Toolbar } from './Toolbar'
+import { useShortcuts } from './useShortcuts'
+
+// "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
+const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode }
+const edgeTypes = { neon: NeonEdge }
+
+const MINIMAP_COLORS: Record<string, [string, string]> = {
+  terminal: ['rgba(34, 229, 255, 0.35)', '#22e5ff'],
+  note: ['rgba(255, 201, 61, 0.45)', '#ffc93d'],
+  frame: ['rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0.5)']
+}
+
+interface PaneMenu {
+  screen: XYPosition
+  flow: XYPosition
+}
+
+// Ao arrastar um grupo: posição inicial do grupo e dos nós que estavam dentro dele
+interface GroupDrag {
+  groupId: string
+  origin: XYPosition
+  children: Map<string, XYPosition>
+}
+
+export function Canvas(): React.JSX.Element {
+  return (
+    <ReactFlowProvider>
+      <CanvasInner />
+    </ReactFlowProvider>
+  )
+}
+
+function CanvasInner(): React.JSX.Element {
+  const rf = useReactFlow<AppNode>()
+  const { nodes, edges, viewport, onNodesChange, onEdgesChange, onConnect, setViewport, setPositions } = useWorkspace()
+  const [menu, setMenu] = useState<PaneMenu | null>(null)
+  const groupDrag = useRef<GroupDrag | null>(null)
+  useShortcuts()
+
+  // Clique na notificação do Windows: vai até o terminal que parou
+  useEffect(
+    () =>
+      window.spacepart.app.onFocusNode((id) => {
+        if (useWorkspace.getState().nodes.some((n) => n.id === id)) focusTerminal(rf, id)
+      }),
+    [rf]
+  )
+
+  // Liga terminal↔terminal e terminal↔nota. Nota com nota e grupos não fazem sentido.
+  const isValidConnection: IsValidConnection<Edge> = useCallback((c: Connection | Edge) => {
+    if (c.source === c.target) return false
+    const byId = new Map(useWorkspace.getState().nodes.map((n) => [n.id, n.type]))
+    const [a, b] = [byId.get(c.source), byId.get(c.target)]
+    if (a === 'frame' || b === 'frame') return false
+    return !(a === 'note' && b === 'note')
+  }, [])
+
+  const onNodeDragStart: OnNodeDrag<AppNode> = useCallback((_e, node) => {
+    if (node.type !== 'frame') return
+    const all = useWorkspace.getState().nodes
+    // Nós selecionados já são arrastados pelo React Flow
+    const inside = nodesInsideGroup(node, all).filter((n) => !n.selected)
+    groupDrag.current = {
+      groupId: node.id,
+      origin: node.position,
+      children: new Map(inside.map((n) => [n.id, n.position]))
+    }
+  }, [])
+
+  const onNodeDrag: OnNodeDrag<AppNode> = useCallback(
+    (_e, node) => {
+      const drag = groupDrag.current
+      if (!drag || drag.groupId !== node.id) return
+      const dx = node.position.x - drag.origin.x
+      const dy = node.position.y - drag.origin.y
+      const moved = new Map<string, XYPosition>()
+      for (const [id, p] of drag.children) moved.set(id, { x: p.x + dx, y: p.y + dy })
+      setPositions(moved)
+    },
+    [setPositions]
+  )
+
+  const openMenu = (e: React.MouseEvent | MouseEvent): void => {
+    e.preventDefault()
+    const screen = { x: e.clientX, y: e.clientY }
+    setMenu({ screen, flow: rf.screenToFlowPosition(screen) })
+  }
+
+  const menuAction = (action: (flow: XYPosition) => void) => () => {
+    if (menu) action(menu.flow)
+    setMenu(null)
+  }
+
+  return (
+    <div className="space">
+      <ReactFlow<AppNode>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onConnect={onConnect}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
+        onNodeDragStop={() => (groupDrag.current = null)}
+        onBeforeDelete={async ({ nodes: doomed }) => confirmRemove(doomed.map((n) => n.id))}
+        isValidConnection={isValidConnection}
+        connectionMode={ConnectionMode.Loose}
+        connectionLineStyle={{ stroke: '#22e5ff', strokeWidth: 2 }}
+        defaultViewport={viewport}
+        onMoveEnd={(_, vp) => setViewport(vp)}
+        onPaneContextMenu={openMenu}
+        onPaneClick={() => setMenu(null)}
+        onMoveStart={() => setMenu(null)}
+        minZoom={0.15}
+        maxZoom={1.5}
+        deleteKeyCode={['Delete']}
+        colorMode="dark"
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="rgba(139, 139, 167, 0.22)" />
+        <MiniMap
+          pannable
+          zoomable
+          className="minimap"
+          nodeColor={(n) => MINIMAP_COLORS[n.type ?? 'terminal'][0]}
+          nodeStrokeColor={(n) => MINIMAP_COLORS[n.type ?? 'terminal'][1]}
+          nodeStrokeWidth={2}
+          nodeBorderRadius={8}
+          maskColor="rgba(7, 7, 13, 0.7)"
+        />
+      </ReactFlow>
+
+      {nodes.length === 0 && <EmptyState />}
+      <Toolbar />
+      <Composer />
+      <NewAgentDialog />
+      <CommandPalette />
+
+      {menu && (
+        <div className="menu context-menu" style={{ left: menu.screen.x, top: menu.screen.y }}>
+          <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().openNewAgentDialog(p))}>
+            Novo agente aqui
+          </button>
+          <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addNote(p))}>
+            Nova nota aqui
+          </button>
+          <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGroup(p))}>
+            Novo grupo aqui
+          </button>
+          <div className="menu__divider" />
+          <button className="menu__item" onClick={menuAction(() => useWorkspace.getState().setPaletteOpen(true))}>
+            Paleta de comandos <span className="menu__hint">Ctrl+Shift+P</span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EmptyState(): React.JSX.Element {
+  const openNewAgentDialog = useWorkspace((s) => s.openNewAgentDialog)
+  return (
+    <div className="empty-state">
+      <h1 className="empty-state__title">Seu espaço está vazio</h1>
+      <p className="empty-state__text">
+        Crie agentes, ligue um ao outro arrastando os pontos das bordas e eles poderão trocar mensagens com{' '}
+        <code>spacepart send</code>.
+      </p>
+      <button className="button button--primary" onClick={() => openNewAgentDialog()}>
+        Criar o primeiro agente
+      </button>
+      <p className="empty-state__keys">
+        <kbd>Ctrl+Shift+T</kbd> novo agente · <kbd>Ctrl+Shift+N</kbd> nova nota · <kbd>Ctrl+Shift+P</kbd> todos os
+        comandos
+      </p>
+    </div>
+  )
+}
