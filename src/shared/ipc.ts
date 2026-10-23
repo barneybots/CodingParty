@@ -224,6 +224,7 @@ export const IPC = {
   prefsGet: 'prefs:get',
   prefsSet: 'prefs:set',
   logError: 'log:error',
+  appReady: 'app:ready',
   openLogs: 'log:open-folder'
 } as const
 

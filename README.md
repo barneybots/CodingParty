@@ -18,8 +18,24 @@ npm run dev
 | `npm run typecheck` | Checa os tipos (main, preload e renderer) |
 | `npm run icon` | Gera `build/icon.png` e `build/icon.ico` |
 | `npm run dist` | Gera o instalador e a versão portátil em `dist/` |
+| `npm run verificar` | Verificação de ponta a ponta (30 itens) no app de desenvolvimento |
+
+### Verificação automática
+
+`npm run verificar` abre o app num perfil separado (sem tocar nos seus workspaces), usa os recursos como uma pessoa
+faria e confere o resultado: AgentBus e CLI, portals, MCP, Composer, paleta, atividade, copiar/colar, fonte, grupos,
+avisos, andares em git worktree, os agentes abrindo, modo cartão, equipes, regente, desenhos, terminais remotos
+(com ssh/docker/wsl de mentira), mouse com zoom, tela de carregamento e log sem erros. Nenhuma mensagem vai para
+agentes de IA, então não gasta limite de nenhuma conta. Para testar o app empacotado:
+
+```bash
+node tests/e2e/verificar.mjs --exe dist/win-unpacked/SpacePart.exe
+```
 
 ## Usando
+
+Ao abrir, uma tela de carregamento aparece na hora e dá lugar à janela principal quando o workspace termina
+de carregar.
 
 - **Novo agente:** botão `+ Agente`, `Ctrl+Shift+T` ou botão direito no canvas. Escolha nome, tipo, papel,
   onde roda (Windows, WSL, SSH ou Docker) e pasta.

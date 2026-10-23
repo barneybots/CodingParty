@@ -19,6 +19,7 @@ import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager } from './pty-manager'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
+import { Splash } from './splash'
 import {
   createWorkspace,
   deleteWorkspace,
@@ -39,6 +40,9 @@ if (process.env.SPACEPART_PROFILE_DIR) app.setPath('userData', process.env.SPACE
 installLogging()
 
 let mainWindow: BrowserWindow | null = null
+let splash: Splash | null = null
+// Mostra a janela principal (definida em createWindow)
+let revealMain: (() => void) | null = null
 
 const send = (channel: string, ...args: unknown[]): void => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
@@ -129,9 +133,24 @@ function createWindow(): void {
     })
   })
 
+  // A janela principal aparece quando a interface avisa que o workspace carregou (app:ready),
+  // trocando de lugar com a tela de carregamento. Se o aviso não vier, aparece mesmo assim.
+  let shown = false
+  revealMain = (): void => {
+    if (shown || !mainWindow || mainWindow.isDestroyed()) return
+    shown = true
+    const reveal = (): void => {
+      if (bounds.maximized) mainWindow?.maximize()
+      mainWindow?.show()
+    }
+    const current = splash
+    splash = null
+    if (current) current.close(reveal)
+    else reveal()
+  }
   mainWindow.once('ready-to-show', () => {
-    if (bounds.maximized) mainWindow?.maximize()
-    mainWindow?.show()
+    splash?.status('Carregando seu workspace…')
+    setTimeout(() => revealMain?.(), 10_000)
   })
   mainWindow.on('focus', () => mainWindow?.flashFrame(false))
   // Lembra tamanho e posição (sem maximizar) para a próxima vez. Salva ao mexer na janela,
@@ -182,6 +201,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.prefsSet, (_e, patch: Partial<Prefs>) => setPrefs(patch))
   ipcMain.on(IPC.logError, (_e, message: string) => writeLog('ERRO', 'Interface:', message))
   ipcMain.on(IPC.openLogs, () => shell.openPath(logDir()))
+  ipcMain.on(IPC.appReady, () => revealMain?.())
 
   // Terminais
   ipcMain.handle(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))
@@ -256,7 +276,9 @@ function registerIpc(): void {
 app.setAppUserModelId('com.spacepart.app')
 
 app.whenReady().then(async () => {
+  splash = new Splash()
   await bus.start()
+  splash.status('Preparando os terminais…')
   ptys = new PtyManager(setupCli(bus, findRole, getPrefs), {
     data: (id, data, offset) => send(IPC.ptyData, id, data, offset),
     exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
@@ -267,6 +289,7 @@ app.whenReady().then(async () => {
   })
   bus.attach(ptys, portals)
   registerIpc()
+  splash.status('Abrindo a janela…')
   createWindow()
 
   app.on('activate', () => {

@@ -1,0 +1,178 @@
+// Conduz o SpacePart pelo protocolo de depuração do Chromium, num perfil separado
+// (SPACEPART_PROFILE_DIR), para a verificação automática não tocar nos dados de quem usa o app.
+import { spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+export async function waitFor(fn, timeoutMs = 10_000, everyMs = 300) {
+  const end = Date.now() + timeoutMs
+  let last
+  while (Date.now() < end) {
+    last = await fn()
+    if (last) return last
+    await sleep(everyMs)
+  }
+  return last
+}
+
+const CTRL_SHIFT = 2 | 8
+
+export async function launch({ appDir, exe, profileDir, env = {}, port = 9333 }) {
+  const file = exe ?? join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe')
+  const args = exe ? [] : [appDir]
+  // No Windows "Path" e "PATH" são a mesma variável: remove as versões antigas antes de
+  // aplicar as novas, senão o processo pode herdar a antiga.
+  const finalEnv = { ...process.env }
+  for (const [name, value] of Object.entries({ ...env, SPACEPART_PROFILE_DIR: profileDir })) {
+    for (const k of Object.keys(finalEnv)) if (k.toLowerCase() === name.toLowerCase()) delete finalEnv[k]
+    finalEnv[name] = value
+  }
+  const child = spawn(file, [...args, `--remote-debugging-port=${port}`], { stdio: 'ignore', env: finalEnv })
+  const startedAt = Date.now()
+  const targets = async () => {
+    try {
+      return await (await fetch(`http://127.0.0.1:${port}/json`)).json()
+    } catch {
+      return []
+    }
+  }
+  // A janela principal é a página que não é a tela de carregamento (data:) nem um portal.
+  // Enquanto procura, anota se a tela de carregamento apareceu.
+  let splashSeen = false
+  const target = await waitFor(
+    async () => {
+      const list = await targets()
+      if (list.some((t) => t.url.startsWith('data:'))) splashSeen = true
+      return list.find((t) => t.type === 'page' && !t.url.startsWith('data:'))
+    },
+    30_000,
+    100
+  )
+  if (!target) throw new Error('a janela do SpacePart não apareceu')
+
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((r) => ws.addEventListener('open', r))
+  let nextId = 1
+  const pending = new Map()
+  const dialogs = []
+  const send = (method, params = {}) =>
+    new Promise((r) => {
+      const id = nextId++
+      pending.set(id, r)
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(ev.data)
+    if (msg.id && pending.has(msg.id)) pending.get(msg.id)(msg)
+    // window.confirm/alert: aceita e registra
+    if (msg.method === 'Page.javascriptDialogOpening') {
+      dialogs.push(msg.params.message)
+      send('Page.handleJavaScriptDialog', { accept: true })
+    }
+  })
+  await send('Page.enable')
+
+  const evaluate = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? JSON.stringify(r.result.exceptionDetails))
+    return r.result?.result?.value
+  }
+  const key = async (key, code, vk, modifiers = 0, text) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, modifiers, text })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
+  }
+  const enter = () => key('Enter', 'Enter', 13, 0, '\r')
+  const type = (text) => send('Input.insertText', { text })
+  const nodeSel = (title) =>
+    `[...document.querySelectorAll('.react-flow__node')].find(n => n.querySelector('.node-title')?.textContent === ${JSON.stringify(title)})`
+  const nodeId = (title) =>
+    evaluate(`window.__spacepart.store.getState().nodes.find(n => n.data.title === ${JSON.stringify(title)})?.id`)
+  const text = async (title) => evaluate(`window.__spacepart.terminalText(${JSON.stringify(await nodeId(title))})`)
+  const focusTerm = async (title) => {
+    const ok = await evaluate(`(() => { const ta = ${nodeSel(title)}?.querySelector('.xterm-helper-textarea'); ta?.focus(); return !!ta })()`)
+    if (!ok) throw new Error(`terminal não encontrado: ${title}`)
+  }
+  const typeIn = async (title, line) => {
+    await focusTerm(title)
+    await type(line)
+    await enter()
+  }
+  // Espera um texto aparecer no terminal
+  const waitText = (title, needle, timeoutMs = 10_000) =>
+    waitFor(async () => ((await text(title)) ?? '').includes(needle), timeoutMs)
+  const click = async (x, y, clickCount = 1) => {
+    for (let n = 1; n <= clickCount; n++) {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: n })
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: n })
+    }
+  }
+  const drag = async (from, to, steps = 12, path) => {
+    const m = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y })
+    await m('mousePressed', from.x, from.y)
+    for (let i = 1; i <= steps; i++) {
+      const p = path ? path(i / steps) : { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }
+      await m('mouseMoved', p.x, p.y)
+      await sleep(20)
+    }
+    await m('mouseReleased', to.x, to.y)
+  }
+  const rect = (selector) =>
+    evaluate(`(() => { const r = (${selector}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`)
+  const shortcut = (k, code, vk) => key(k, code, vk, CTRL_SHIFT)
+  const palette = async (query) => {
+    await shortcut('P', 'KeyP', 80)
+    await sleep(300)
+    await type(query)
+    await sleep(250)
+    await enter()
+    await sleep(500)
+  }
+  const switchWorkspace = async (name) => {
+    // Abre o menu (se já estiver aberto, um clique fecharia)
+    if (!(await evaluate(`!!document.querySelector('.ws-switcher__menu')`))) {
+      await evaluate(`document.querySelector('.ws-switcher__button').click()`)
+      await sleep(250)
+    }
+    await evaluate(`[...document.querySelectorAll('.ws-switcher__menu .menu__item')].find(b => b.textContent.includes(${JSON.stringify(name)})).click()`)
+    await waitFor(() => evaluate(`document.querySelector('.ws-switcher__button')?.textContent.includes(${JSON.stringify(name)})`), 5000)
+    await sleep(1500)
+  }
+  const screenshot = async (file) => {
+    const shot = await send('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(file, Buffer.from(shot.result.data, 'base64'))
+  }
+  const close = async () => {
+    await evaluate('window.close()').catch(() => {})
+    await sleep(1500)
+    ws.close()
+    child.kill()
+  }
+  return {
+    startedAt,
+    splashSeen: () => splashSeen,
+    targets,
+    send,
+    evaluate,
+    key,
+    enter,
+    type,
+    nodeSel,
+    nodeId,
+    text,
+    focusTerm,
+    typeIn,
+    waitText,
+    click,
+    drag,
+    rect,
+    shortcut,
+    palette,
+    switchWorkspace,
+    screenshot,
+    close,
+    dialogs
+  }
+}

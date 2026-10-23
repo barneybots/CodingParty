@@ -77,6 +77,8 @@ const api = {
   },
 
   app: {
+    // Avisa que o workspace carregou: a tela de carregamento dá lugar à janela principal
+    ready: (): void => ipcRenderer.send(IPC.appReady),
     onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
     saveAttachment: (bytes: Uint8Array, ext: string): Promise<string> =>
       ipcRenderer.invoke(IPC.saveAttachment, bytes, ext)

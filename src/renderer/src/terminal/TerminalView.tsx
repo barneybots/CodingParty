@@ -6,6 +6,25 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import type { AgentKind, TerminalHost } from '@shared/ipc'
 import { neonTerminalTheme } from './xterm-theme'
 
+// Terminais abertos, para depuração e para a verificação automática (tests/e2e) lerem o texto:
+// com o renderizador WebGL, o texto do terminal não existe no HTML.
+const openTerminals = new Map<string, Terminal>()
+
+export function terminalText(id: string, lastLines = 200): string {
+  const term = openTerminals.get(id)
+  if (!term) return ''
+  const buffer = term.buffer.active
+  const lines: string[] = []
+  for (let i = Math.max(0, buffer.length - lastLines); i < buffer.length; i++) {
+    const line = buffer.getLine(i)
+    const content = line?.translateToString(true) ?? ''
+    // Linha longa que o terminal quebrou: junta de volta com a anterior
+    if (line?.isWrapped && lines.length) lines[lines.length - 1] += content
+    else lines.push(content)
+  }
+  return lines.join('\n').replace(/\n+$/, '')
+}
+
 const MOUSE_EVENTS = ['mousedown', 'mouseup', 'mousemove', 'click', 'dblclick', 'wheel'] as const
 // Eventos que nós mesmos recriamos com a posição corrigida (não corrigir de novo)
 const corrected = new WeakSet<Event>()
@@ -144,6 +163,7 @@ export function TerminalView({
     term.open(el)
     termRef.current = term
     fitRef.current = fit
+    openTerminals.set(id, term)
 
     try {
       const webgl = new WebglAddon()
@@ -249,6 +269,7 @@ export function TerminalView({
       input.dispose()
       offData()
       offExit()
+      if (openTerminals.get(id) === term) openTerminals.delete(id)
       term.dispose()
       termRef.current = null
       fitRef.current = null

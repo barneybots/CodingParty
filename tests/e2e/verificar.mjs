@@ -1,0 +1,450 @@
+// Verificação de ponta a ponta do SpacePart: abre o app num perfil separado, usa os recursos
+// como uma pessoa faria e confere o resultado. Não manda nada para agentes de IA (não gasta
+// limite de ninguém): as conversas são entre shells, e os agentes só são abertos.
+//
+//   npm run verificar                                   app de desenvolvimento (faz o build antes)
+//   node tests/e2e/verificar.mjs --exe <SpacePart.exe>  app empacotado
+//   ... --manter                                        não apaga os arquivos de teste no fim
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { launch, sleep, waitFor } from './app.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const argv = process.argv.slice(2)
+const exe = argv.includes('--exe') ? resolve(argv[argv.indexOf('--exe') + 1]) : undefined
+const keep = argv.includes('--manter')
+
+const ROOT = join(tmpdir(), 'spacepart-verificacao')
+const P = (...p) => join(ROOT, ...p)
+rmSync(ROOT, { recursive: true, force: true })
+for (const d of ['perfil/workspaces', 'proj', 'repo', 'site', 'fakebin', 'prints']) mkdirSync(P(d), { recursive: true })
+
+// ---------- Arquivos de apoio ----------
+const read = (file) => {
+  if (!existsSync(file)) return ''
+  const buf = readFileSync(file)
+  return (buf[0] === 0xff && buf[1] === 0xfe ? buf.toString('utf16le') : buf.toString('utf8')).replace(/^﻿/, '')
+}
+const ps = (cmd, sta = false) =>
+  execFileSync('powershell.exe', ['-NoProfile', ...(sta ? ['-STA'] : []), '-Command', cmd], { encoding: 'utf8' }).trim()
+
+// Repositório git para os andares
+execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: P('repo') })
+writeFileSync(P('repo', 'LEIA.md'), 'repo de teste\n')
+execFileSync('git', ['add', '-A'], { cwd: P('repo') })
+execFileSync('git', ['-c', 'user.name=teste', '-c', 'user.email=teste@teste', 'commit', '-q', '-m', 'inicial'], { cwd: P('repo') })
+
+// Página de login para o portal
+writeFileSync(
+  P('site', 'index.html'),
+  `<!doctype html><html><head><meta charset="utf-8"><title>Login de teste</title></head><body>
+<h1>Entrar no sistema</h1><form id="f"><input id="email" type="email" placeholder="E-mail">
+<button type="submit">Entrar</button></form><p id="msg"></p>
+<script>document.getElementById('f').addEventListener('submit', e => { e.preventDefault();
+document.getElementById('msg').textContent = 'Bem-vindo, ' + document.getElementById('email').value })</script></body></html>`
+)
+
+// ssh/docker/wsl falsos: gravam argumentos e o que recebem
+writeFileSync(
+  P('fakebin', 'fake-remote.js'),
+  `const fs = require('fs'), path = require('path'); const [name, ...args] = process.argv.slice(2)
+fs.writeFileSync(path.join(__dirname, name + '-args.json'), JSON.stringify({ args, WSLENV: process.env.WSLENV || '' }))
+process.stdout.write(name + ' falso conectado\\r\\n$ '); process.stdin.setEncoding('utf8')
+process.stdin.on('data', d => { fs.appendFileSync(path.join(__dirname, name + '-input.txt'), d); process.stdout.write('[recebido]\\r\\n$ ') })`
+)
+for (const n of ['ssh', 'docker', 'wsl']) writeFileSync(P('fakebin', `${n}.cmd`), `@node "%~dp0fake-remote.js" ${n} %*\r\n`)
+
+// Cliente MCP mínimo (como o Claude Code faz), rodado dentro de um terminal do app
+writeFileSync(
+  P('mcp-client.js'),
+  `const { spawn } = require('child_process'), fs = require('fs'), path = require('path')
+const child = spawn(process.env.SPACEPART_EXE, [path.join(path.dirname(process.env.SPACEPART_CLI), 'spacepart-mcp.cjs')],
+  { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] })
+let out = ''; child.stdout.on('data', d => (out += d))
+const send = m => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n')
+send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } })
+send({ id: 2, method: 'tools/list' })
+send({ id: 3, method: 'tools/call', params: { name: 'spacepart_list', arguments: {} } })
+send({ id: 4, method: 'tools/call', params: { name: 'spacepart_portal', arguments: { portal: 'Site', action: 'read' } } })
+setTimeout(() => { child.kill(); fs.writeFileSync(path.join(__dirname, 'mcp.txt'), out) }, 4000)`
+)
+
+// ---------- Workspaces de teste ----------
+const term = (id, title, x, y, data = {}, size = { width: 620, height: 340 }) => ({
+  id, type: 'terminal', position: { x, y }, ...size, data: { title, kind: 'shell', cwd: P('proj'), ...data }
+})
+const workspace = (file, name, nodes, edges = [], viewport = { x: 30, y: 30, zoom: 0.55 }) =>
+  writeFileSync(P('perfil', 'workspaces', `${file}.json`), JSON.stringify({ version: 1, name, viewport, nodes, edges, settings: { lastKind: 'codex' } }))
+const edge = (id, a, b, ha = 'r', hb = 'l') => ({ id, source: a, target: b, sourceHandle: ha, targetHandle: hb })
+
+workspace('default', 'Principal', [
+  term('t-lead', 'Lead', 0, 0, { cwd: P('repo') }),
+  term('t-dev', 'Dev', 700, 0, { roleId: 'revisor' }),
+  { id: 'n-plano', type: 'note', position: { x: 0, y: 420 }, width: 300, height: 180, data: { title: 'Plano', text: '' } },
+  { id: 'p-site', type: 'portal', position: { x: 1400, y: 0 }, width: 640, height: 400, data: { title: 'Site', url: pathToFileURL(P('site', 'index.html')).href } },
+  { id: 'g-equipe', type: 'frame', position: { x: -40, y: 660 }, width: 1400, height: 480, data: { title: 'Equipe', color: '#a855f7' } },
+  term('t-ana', 'Ana', 0, 740),
+  term('t-bia', 'Bia', 700, 740)
+], [
+  edge('e1', 't-lead', 't-dev'),
+  edge('e2', 't-lead', 'n-plano', 'b', 't'),
+  edge('e3', 't-dev', 'p-site'),
+  edge('e3b', 't-lead', 'p-site', 't', 't'),
+  edge('e4', 't-ana', 't-bia'),
+  edge('e5', 't-ana', 't-lead', 't', 'b')
+])
+const agent = (id, title, kind, x) => term(id, title, x, 0, { kind }, { width: 640, height: 400 })
+workspace('ws-agentes', 'Agentes', [
+  agent('t-claude', 'Claude', 'claude', 0),
+  agent('t-opencode', 'OpenCode', 'opencode', 700),
+  agent('t-freebuff', 'Freebuff', 'freebuff', 1400),
+  agent('t-codex', 'Codex', 'codex', 2100)
+], [], { x: 40, y: 200, zoom: 0.35 })
+workspace('ws-canvas', 'Canvas', [], [], { x: 0, y: 0, zoom: 1 })
+workspace('ws-remotos', 'Remotos', [
+  term('t-base', 'Base', 0, 0),
+  term('t-ssh', 'Servidor', 700, 0, { kind: 'claude', cwd: '/srv/app', host: { type: 'ssh', target: 'leo@servidor' } }),
+  term('t-docker', 'Caixa', 700, 420, { cwd: '', host: { type: 'docker', container: 'web' } }),
+  term('t-wsl', 'Linux', 1400, 0, { kind: 'codex', cwd: '/home/leo', host: { type: 'wsl', distro: 'Ubuntu' } })
+], [edge('e1', 't-base', 't-ssh')])
+workspace('ws-mouse', 'Mouse', [term('t-alvo', 'Alvo', 0, 0, {}, { width: 900, height: 520 })], [], { x: 40, y: 40, zoom: 0.5 })
+writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default' }))
+
+// ---------- Verificação ----------
+const results = []
+async function check(name, fn) {
+  const started = Date.now()
+  try {
+    const r = await fn()
+    const ok = typeof r === 'object' && r !== null ? r.ok : Boolean(r)
+    results.push({ ok, name, detail: typeof r === 'object' && r !== null ? r.detail ?? '' : '', ms: Date.now() - started })
+  } catch (err) {
+    results.push({ ok: false, name, detail: String(err.message ?? err).slice(0, 160), ms: Date.now() - started })
+  }
+  const last = results[results.length - 1]
+  console.log(`${last.ok ? 'OK    ' : 'FALHOU'} ${name}${last.detail ? ` — ${last.detail}` : ''}`)
+}
+
+const savedClipboard = ps('Get-Clipboard -Raw')
+const app = await launch({
+  appDir,
+  exe,
+  profileDir: P('perfil'),
+  env: { Path: `${P('fakebin')};${process.env.Path ?? process.env.PATH}` }
+})
+const shot = (name) => app.screenshot(P('prints', `${name}.png`))
+const store = (expr) => app.evaluate(`(() => { const s = window.__spacepart.store.getState(); return ${expr} })()`)
+
+try {
+  // ---------- Abertura ----------
+  await check('tela de carregamento aparece ao abrir', async () => {
+    await sleep(2500)
+    return { ok: app.splashSeen(), detail: app.splashSeen() ? '' : 'não apareceu' }
+  })
+  await check('abre o workspace salvo', async () => {
+    const n = await waitFor(() => store('s.nodes.length'), 10_000)
+    return { ok: n === 7, detail: `${n} nós` }
+  })
+  await waitFor(async () => ((await app.text('Lead')) ?? '').includes('PS '), 15_000)
+  await sleep(1500)
+
+  // ---------- AgentBus e CLI ----------
+  await check('spacepart list mostra papel e portal', async () => {
+    await app.typeIn('Lead', 'spacepart list')
+    const ok = await app.waitText('Lead', 'Portals ligados')
+    const t = await app.text('Lead')
+    return { ok: ok && t.includes('papel: Revisor'), detail: ok ? '' : t.slice(-200) }
+  })
+  await check('spacepart send: mensagem chega e roda no shell', async () => {
+    await app.typeIn('Lead', `spacepart send Dev 'echo PONG-dev'`)
+    return app.waitText('Dev', 'PONG-dev')
+  })
+  await check('spacepart note escreve na nota', async () => {
+    await app.typeIn('Lead', `spacepart note 'nota-ok'`)
+    return waitFor(() => store(`s.nodes.find(n => n.id === 'n-plano').data.text.includes('nota-ok')`))
+  })
+  await check('spacepart send todos chega a todos os ligados', async () => {
+    await app.typeIn('Ana', `spacepart send todos 'echo TODOS-ok'`)
+    return { ok: (await app.waitText('Bia', 'TODOS-ok')) && (await app.waitText('Lead', 'TODOS-ok')) }
+  })
+
+  // ---------- Portal ----------
+  await check('portal: ler numera os elementos', async () => {
+    // A página pode ainda estar carregando logo depois de abrir o app: tenta de novo
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await app.typeIn('Lead', 'cls; spacepart portal Site ler')
+      if (await app.waitText('Lead', 'botão "Entrar"', 6000)) return { ok: true, detail: attempt > 1 ? `na ${attempt}ª tentativa` : '' }
+    }
+    return { ok: false, detail: ((await app.text('Lead')) ?? '').slice(-200) }
+  })
+  await check('portal: digitar e clicar funcionam', async () => {
+    await app.typeIn('Lead', 'spacepart portal Site digitar E-mail x@teste.com')
+    await app.waitText('Lead', 'Digitei em')
+    await app.typeIn('Lead', 'spacepart portal Site clicar Entrar')
+    await app.waitText('Lead', 'Cliquei em')
+    await app.typeIn('Lead', 'cls; spacepart portal Site ler')
+    return app.waitText('Lead', 'Bem-vindo, x@teste.com')
+  })
+  await check('portal: print salva um PNG', async () => {
+    await app.typeIn('Lead', 'cls; spacepart portal Site print')
+    await app.waitText('Lead', 'Print salvo em')
+    const path = (await app.text('Lead')).match(/Print salvo em: (.+\.png)/)?.[1]?.trim()
+    return { ok: Boolean(path && existsSync(path)), detail: path ? '' : 'sem caminho' }
+  })
+
+  // ---------- MCP ----------
+  await check('servidor MCP: ferramentas, list e portal', async () => {
+    await app.typeIn('Lead', `node "${P('mcp-client.js')}"`)
+    const out = await waitFor(() => read(P('mcp.txt')), 15_000)
+    return {
+      ok: out.includes('"serverInfo"') && out.includes('spacepart_portal') && out.includes('papel: Revisor') && out.includes('Login de teste'),
+      detail: out ? '' : 'sem resposta'
+    }
+  })
+
+  // ---------- Composer, paleta, atividade ----------
+  await check('Composer envia para o terminal', async () => {
+    await app.focusTerm('Lead')
+    await app.shortcut(' ', 'Space', 32)
+    await sleep(400)
+    await app.type('echo COMPOSER-ok')
+    await app.key('Enter', 'Enter', 13, 2, '\r')
+    return app.waitText('Lead', 'COMPOSER-ok\n')
+  })
+  await check('paleta leva ao terminal', async () => {
+    await app.palette('ir para dev')
+    const focused = await app.evaluate(`document.activeElement?.closest('.react-flow__node')?.querySelector('.node-title')?.textContent`)
+    return { ok: focused === 'Dev', detail: `foco em ${focused}` }
+  })
+  await check('painel de atividade registra mensagens, nota e portal', async () => {
+    const kinds = await store(`[...new Set(s.activity.map(a => a.kind))].sort().join(',')`)
+    await app.shortcut('l', 'KeyL', 76)
+    await sleep(500)
+    const items = await app.evaluate(`document.querySelectorAll('.activity__item').length`)
+    await shot('atividade')
+    await app.shortcut('l', 'KeyL', 76)
+    return { ok: ['composer', 'message', 'note', 'portal'].every((k) => kinds.includes(k)) && items >= 5, detail: `${items} itens: ${kinds}` }
+  })
+
+  // ---------- Copiar/colar e fonte ----------
+  await check('Ctrl+V cola no terminal', async () => {
+    ps(`Set-Clipboard -Value 'echo COLADO-ok'`)
+    await app.focusTerm('Bia')
+    await app.key('v', 'KeyV', 86, 2)
+    await sleep(300)
+    await app.enter()
+    return app.waitText('Bia', 'COLADO-ok\n')
+  })
+  await check('fonte maior diminui as colunas do terminal', async () => {
+    const width = async () => {
+      await app.typeIn('Bia', 'cls; "LARGURA=$($Host.UI.RawUI.WindowSize.Width)"')
+      await sleep(1200)
+      // O histórico guarda medições anteriores: vale a última
+      return Number([...(await app.text('Bia')).matchAll(/^LARGURA=(\d+)/gm)].pop()?.[1])
+    }
+    const before = await width()
+    await app.evaluate(`window.__spacepart.store.getState().setPrefs({ terminalFontSize: 17 })`)
+    await sleep(800)
+    const after = await width()
+    await app.evaluate(`window.__spacepart.store.getState().setPrefs({ terminalFontSize: 13 })`)
+    return { ok: after < before, detail: `${before} → ${after} colunas` }
+  })
+
+  // ---------- Grupo e atenção ----------
+  await check('arrastar o grupo leva junto os nós de dentro', async () => {
+    const pos = (id) => store(`JSON.stringify(s.nodes.find(n => n.id === '${id}').position)`)
+    // Visão geral: a paleta pode ter aproximado a câmera e deixado o grupo fora da tela
+    await app.shortcut(')', 'Digit0', 48)
+    await sleep(700)
+    const [anaBefore, leadBefore, groupBefore] = [await pos('t-ana'), await pos('t-lead'), await pos('g-equipe')]
+    const header = await app.rect(`document.querySelector('.group-node__header .node-title')`)
+    const start = { x: header.x + header.w / 2, y: header.y + header.h / 2 }
+    const hit = await app.evaluate(`document.elementFromPoint(${start.x}, ${start.y})?.className`)
+    await app.drag(start, { x: start.x + 80, y: start.y + 30 })
+    await sleep(400)
+    const [anaAfter, leadAfter, groupAfter] = [await pos('t-ana'), await pos('t-lead'), await pos('g-equipe')]
+    return {
+      ok: anaBefore !== anaAfter && leadBefore === leadAfter,
+      detail: `grupo ${groupBefore} → ${groupAfter}; Ana ${anaBefore} → ${anaAfter}; clique em "${hit}"`
+    }
+  })
+  await check('agente que trabalha e para pede atenção', async () => {
+    await app.typeIn('Dev', '1..7 | % { "linha $_"; Start-Sleep -Milliseconds 700 }')
+    await sleep(400)
+    await app.focusTerm('Lead')
+    const ok = await waitFor(() => store(`s.attention['t-dev'] === true`), 15_000)
+    return { ok: Boolean(ok), detail: ok ? '' : 'sem aviso' }
+  })
+  await shot('principal')
+
+  // ---------- Andar (git worktree) ----------
+  await check('andar: cria worktree e o terminal roda nela', async () => {
+    await app.palette('novo andar')
+    await app.type('teste andar')
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    const badge = await waitFor(() => app.evaluate(`document.querySelector('.floor-badge')?.textContent`), 15_000)
+    await waitFor(async () => ((await app.text('Lead')) ?? '').includes('PS '), 15_000)
+    await app.typeIn('Lead', 'cls; (Get-Location).Path')
+    const inWorktree = await app.waitText('Lead', 'repo.andares')
+    const list = execFileSync('git', ['-C', P('repo'), 'worktree', 'list'], { encoding: 'utf8' })
+    // Pastas fora do git geram um aviso no diálogo, que espera "Fechar"
+    const notice = await app.evaluate(`document.querySelector('.dialog__notice')?.textContent ?? ''`)
+    if (notice) await app.evaluate(`[...document.querySelectorAll('.dialog .button')].find(b => b.textContent === 'Fechar')?.click()`)
+    return {
+      ok: Boolean(badge) && inWorktree && list.includes('spacepart/teste-andar'),
+      detail: `${badge ?? 'sem selo'}${notice ? ' · avisou das pastas fora do git' : ''}`
+    }
+  })
+  await check('andar apagado remove a worktree e mantém a branch', async () => {
+    await app.evaluate(`document.querySelector('.ws-switcher__button').click()`)
+    await sleep(300)
+    await app.evaluate(`[...document.querySelectorAll('.ws-switcher__menu .menu__row')].find(r => r.textContent.includes('teste andar')).querySelector('.icon-button--danger').click()`)
+    const gone = await waitFor(() => !execFileSync('git', ['-C', P('repo'), 'worktree', 'list'], { encoding: 'utf8' }).includes('repo.andares'), 15_000)
+    const branch = execFileSync('git', ['-C', P('repo'), 'branch'], { encoding: 'utf8' }).includes('spacepart/teste-andar')
+    return { ok: Boolean(gone) && branch, detail: `${app.dialogs.length} confirmações` }
+  })
+
+  // ---------- Troca de workspace e agentes reais ----------
+  await check('agentes abrem (Claude, OpenCode, Freebuff) e o ausente explica como instalar', async () => {
+    await app.switchWorkspace('Agentes')
+    await sleep(12_000)
+    const texts = Object.fromEntries(await Promise.all(['Claude', 'OpenCode', 'Freebuff', 'Codex'].map(async (t) => [t, (await app.text(t)) ?? ''])))
+    const missing = (t) => texts[t].includes('não foi encontrado')
+    const opened = ['Claude', 'OpenCode', 'Freebuff'].filter((t) => texts[t].trim() && !missing(t))
+    return {
+      ok: opened.length === 3 && missing('Codex'),
+      detail: `abriram: ${opened.join(', ') || 'nenhum'}; Codex ${missing('Codex') ? 'mostra instalação' : 'sem aviso'}`
+    }
+  })
+  await check('modo cartão com o canvas afastado', async () => {
+    const cards = await app.evaluate(`document.querySelectorAll('.agent-card').length`)
+    await shot('agentes-cartoes')
+    return { ok: cards === 4, detail: `${cards} cartões` }
+  })
+  await check('voltar ao workspace mostra o histórico do terminal', async () => {
+    await app.switchWorkspace('Principal')
+    return app.waitText('Lead', 'repo', 8000)
+  })
+
+  // ---------- Canvas: equipe pronta, regente, desenhos ----------
+  await app.switchWorkspace('Canvas')
+  await check('equipe pronta cria grupo, agentes e ligações', async () => {
+    await app.evaluate(`document.querySelector('.choice--primary').click()`)
+    await sleep(400)
+    await app.evaluate(`[...document.querySelectorAll('.team-card')].find(c => c.textContent.startsWith('Dupla')).click()`)
+    await app.evaluate(`[...document.querySelectorAll('.dialog .segmented__option')].find(b => b.textContent.includes('Codex')).click()`)
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    await sleep(1500)
+    const counts = await store(`[s.nodes.filter(n => n.type === 'frame').length, s.nodes.filter(n => n.type === 'terminal').length, s.edges.length].join(',')`)
+    return { ok: counts === '1,2,1', detail: `grupos, terminais, ligações = ${counts}` }
+  })
+  await check('regente entra ligado a todos do grupo', async () => {
+    await app.evaluate(`document.querySelector('.group-node__action').click()`)
+    await sleep(800)
+    const r = await store(`[s.nodes.some(n => n.data.roleId === 'regente'), s.edges.length].join(',')`)
+    return { ok: r === 'true,3', detail: r }
+  })
+  await check('desenhos: retângulo, seta, caneta e texto', async () => {
+    const pane = await app.rect(`document.querySelector('.react-flow')`)
+    const x0 = pane.x + 110
+    const y0 = pane.y + 30
+    const tool = async (i) => {
+      if (await app.evaluate(`!!document.querySelector('.draw-tools--collapsed')`)) {
+        await app.evaluate(`document.querySelector('.draw-tools--collapsed button').click()`)
+      }
+      await sleep(200)
+      await app.evaluate(`[...document.querySelectorAll('.draw-tools__button')][${i}].click()`)
+      await sleep(250)
+    }
+    await tool(1)
+    // O que estiver sob o mouse no começo do arrasto (para diagnosticar se algo cobrir o canvas)
+    const under = await app.evaluate(`document.elementFromPoint(${x0}, ${y0})?.className`)
+    await app.drag({ x: x0, y: y0 }, { x: x0 + 120, y: y0 + 50 })
+    await sleep(200)
+    await tool(3)
+    await app.drag({ x: x0 + 150, y: y0 + 25 }, { x: x0 + 250, y: y0 + 25 })
+    await tool(4)
+    await app.drag({ x: x0 + 280, y: y0 + 40 }, { x: x0 + 380, y: y0 + 40 }, 14, (t) => ({ x: x0 + 280 + 100 * t, y: y0 + 40 - Math.sin(t * 6.28) * 18 }))
+    await app.key('Escape', 'Escape', 27)
+    await tool(5)
+    await app.click(x0 + 420, y0 + 10)
+    await sleep(300)
+    await app.type('Texto ok')
+    await app.evaluate(`document.activeElement.blur()`)
+    await sleep(300)
+    const shapes = await store(`s.nodes.filter(n => n.type === 'shape').map(n => n.data.shape).join(',')`)
+    await shot('canvas')
+    const ok = shapes === 'rect,arrow,pen,text'
+    return { ok, detail: ok ? shapes : `${shapes} (sob o mouse no retângulo: ${under})` }
+  })
+
+  // ---------- Remotos ----------
+  await check('SSH, Docker e WSL iniciam com os argumentos certos', async () => {
+    await app.switchWorkspace('Remotos')
+    await waitFor(() => ['ssh', 'docker', 'wsl'].every((n) => existsSync(P('fakebin', `${n}-args.json`))), 15_000)
+    const args = (n) => JSON.parse(read(P('fakebin', `${n}-args.json`)) || '{"args":[]}')
+    const ssh = args('ssh').args
+    const docker = args('docker').args
+    const wsl = args('wsl')
+    const ok =
+      JSON.stringify(ssh) === JSON.stringify(['-t', 'leo@servidor', "cd '/srv/app' && claude; exec $SHELL -l"]) &&
+      docker.slice(0, 4).join(' ') === 'exec -it web sh' &&
+      wsl.args.slice(0, 7).join(' ') === '-d Ubuntu --cd /home/leo -- bash -lc' &&
+      wsl.WSLENV.includes('SPACEPART_BIN/p')
+    return { ok, detail: ok ? '' : JSON.stringify({ ssh, docker: docker.slice(0, 4), wsl: wsl.args.slice(0, 7) }) }
+  })
+  await check('nada é digitado sozinho nos agentes remotos', async () => {
+    await sleep(3000)
+    return { ok: !existsSync(P('fakebin', 'ssh-input.txt')) && !existsSync(P('fakebin', 'wsl-input.txt')) }
+  })
+  await check('primeira mensagem leva as instruções; remoto sem dica de resposta', async () => {
+    await waitFor(async () => ((await app.text('Base')) ?? '').includes('PS '), 10_000)
+    await app.typeIn('Base', `spacepart send Servidor 'oi servidor'`)
+    // A mensagem pode chegar em pedaços: espera o fim dela
+    const got = (await waitFor(() => {
+      const t = read(P('fakebin', 'ssh-input.txt'))
+      return t.includes('oi servidor') ? t : ''
+    }, 10_000)) || read(P('fakebin', 'ssh-input.txt'))
+    return {
+      ok: got.includes('terminal remoto do SpacePart') && got.includes('[SpacePart] Mensagem de Base: oi servidor'),
+      detail: got ? '' : `Base: ${((await app.text('Base')) ?? '').slice(-160)} | Servidor: ${((await app.text('Servidor')) ?? '').slice(-100)}`
+    }
+  })
+
+  // ---------- Mouse com zoom ----------
+  await check('com zoom de 50%, duplo clique seleciona a palavra certa', async () => {
+    await app.switchWorkspace('Mouse')
+    await waitFor(async () => ((await app.text('Alvo')) ?? '').includes('PS '), 10_000)
+    await app.typeIn('Alvo', 'cls; "$($Host.UI.RawUI.WindowSize.Width) $($Host.UI.RawUI.WindowSize.Height)"')
+    await sleep(1200)
+    const [cols, rows] = (await app.text('Alvo')).trim().split(/\s+/).map(Number)
+    await app.typeIn('Alvo', `cls; (' ' * 52) + 'ALVO'`)
+    await app.waitText('Alvo', 'ALVO')
+    await sleep(500)
+    const screen = await app.rect(`${app.nodeSel('Alvo')}.querySelector('.xterm-screen')`)
+    await app.click(screen.x + (screen.w / cols) * 53.5, screen.y + (screen.h / rows) * 0.5, 2)
+    await sleep(300)
+    await app.key('c', 'KeyC', 67, 2)
+    await sleep(500)
+    const copied = ps('Get-Clipboard -Raw')
+    return { ok: copied === 'ALVO', detail: `copiado ${JSON.stringify(copied)}` }
+  })
+} finally {
+  await app.close()
+  if (savedClipboard) ps(`Set-Clipboard -Value '${savedClipboard.replace(/'/g, "''")}'`)
+  else ps('Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::Clear()', true)
+}
+
+await check('log sem erros', async () => {
+  const errors = read(P('perfil', 'logs', 'spacepart.log')).split('\n').filter((l) => l.includes('[ERRO]'))
+  return { ok: errors.length === 0, detail: errors.slice(0, 2).join(' | ').slice(0, 200) }
+})
+
+const failed = results.filter((r) => !r.ok)
+console.log(`\n${results.length - failed.length} de ${results.length} verificações passaram.${keep ? ` Arquivos em ${ROOT}` : ''}`)
+if (!keep && failed.length === 0) rmSync(ROOT, { recursive: true, force: true })
+else if (failed.length) console.log(`Prints e arquivos de teste ficaram em ${ROOT}`)
+process.exitCode = failed.length ? 1 : 0

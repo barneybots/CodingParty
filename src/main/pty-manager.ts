@@ -199,10 +199,37 @@ interface Launch {
   resumed: boolean
 }
 
+const MISSING_REMOTE_TOOL: Record<string, string[]> = {
+  ssh: [
+    'O comando ssh não foi encontrado neste computador.',
+    'Instale o Cliente OpenSSH em Configurações > Aplicativos > Recursos opcionais e reinicie este terminal (↻).'
+  ],
+  docker: [
+    'O Docker não foi encontrado neste computador.',
+    'Instale o Docker Desktop, deixe o container rodando e reinicie este terminal (↻).'
+  ],
+  wsl: [
+    'O WSL não foi encontrado neste computador.',
+    'Para instalar, rode num PowerShell como administrador:  wsl --install'
+  ]
+}
+
 // Prepara um comando do Windows (ssh, docker, wsl) para o node-pty. Um .cmd/.bat precisa
-// passar pelo cmd.exe.
+// passar pelo cmd.exe. Sem o programa instalado, abre um PowerShell explicando o que falta
+// (em vez de o terminal ficar em branco).
 function resolveExecutable(name: string, args: string[], ctx: SpawnContext): Launch {
-  const path = ctx.findExecutable(name) ?? `${name}.exe`
+  const path = ctx.findExecutable(name)
+  if (!path) {
+    const message = (MISSING_REMOTE_TOOL[name] ?? [`${name} não foi encontrado neste computador.`])
+      .map((l) => `Write-Host ${psQuote(l)} -ForegroundColor Yellow`)
+      .join('; ')
+    return {
+      file: resolveShell(),
+      args: ['-NoLogo', '-NoExit', '-Command', `${UTF8_INIT}; ${message}`],
+      agentRunning: false,
+      resumed: false
+    }
+  }
   const base = { agentRunning: true, resumed: false }
   return /\.(cmd|bat)$/i.test(path)
     ? { ...base, file: 'cmd.exe', args: ['/d', '/c', path, ...args] }

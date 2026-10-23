@@ -23,6 +23,9 @@ export function focusNode(rf: ReactFlowInstance<AppNode>, id: string): void {
 export function focusTerminal(rf: ReactFlowInstance<AppNode>, id: string): void {
   focusNode(rf, id)
   setTimeout(() => {
+    // Se nesse meio-tempo a pessoa abriu a paleta, um diálogo ou outro campo, não rouba o foco
+    const active = document.activeElement
+    if (active && active !== document.body && !active.closest('.react-flow__node')) return
     document
       .querySelector<HTMLTextAreaElement>(`.react-flow__node[data-id="${id}"] .xterm-helper-textarea`)
       ?.focus()
