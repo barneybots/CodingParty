@@ -35,6 +35,9 @@ export interface Prefs {
   autoAllowSpacepartTools: boolean
   // Pasta do segundo cérebro (notas do Obsidian), usada pelos papéis que pedem
   secondBrainPath: string
+  // Trava de segurança: pede aprovação antes de comandos de administrador, registro e de
+  // apagar fora da pasta do projeto
+  securityGuard: boolean
   // Aparência
   theme: ThemeId
   terminalFont: string
@@ -59,9 +62,18 @@ export const DEFAULT_PREFS: Prefs = {
   resumeConversations: true,
   autoAllowSpacepartTools: true,
   secondBrainPath: '',
+  securityGuard: true,
   theme: 'neon',
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal'
+}
+
+// Nota do segundo cérebro listada no painel (caminho relativo à pasta)
+export interface BrainNote {
+  path: string
+  name: string
+  modified: number
+  size: number
 }
 
 // Situação da pasta do segundo cérebro (Configurações)
@@ -341,6 +353,31 @@ export interface SavedTeam {
 }
 
 // Mudança num quadro feita pelo bus (agente) ou pedida pela interface
+// Consumo de um agente (painel de economia)
+export interface AgentUsage {
+  id: string
+  kind: AgentKind
+  // Contexto em uso agora (tokens) e quanto isso é da janela do modelo
+  tokens: number
+  percent: number
+  model?: string
+  // Claude Code: tokens escritos na conversa (no trecho lido) e quantas vezes editou arquivos
+  // ou rodou comandos nos últimos 15 minutos
+  output?: number
+  handsOn?: number
+}
+
+// Trava de segurança: um agente quer rodar algo arriscado e espera a resposta da pessoa
+export interface GuardRequest {
+  id: string
+  workspaceId: string
+  terminalId: string
+  title: string
+  category: 'admin' | 'registro' | 'apagar'
+  reason: string
+  command: string
+}
+
 // Um agente pediu uma banda (spacepart banda): a interface cria
 export interface BandRequest {
   workspaceId: string
@@ -382,6 +419,7 @@ export const IPC = {
   ptyResize: 'pty:resize',
   ptyKill: 'pty:kill',
   ptyData: 'pty:data',
+  ptyUsage: 'pty:usage',
   ptyExit: 'pty:exit',
   ptyStatus: 'pty:status',
 
@@ -408,6 +446,8 @@ export const IPC = {
   boardUpdate: 'bus:board-update',
   boardAction: 'bus:board-action',
   bandRequest: 'bus:band-request',
+  guardRequest: 'bus:guard-request',
+  guardAnswer: 'bus:guard-answer',
   teamsList: 'teams:list',
   teamsSave: 'teams:save',
   teamsRemove: 'teams:remove',
@@ -423,6 +463,9 @@ export const IPC = {
   logError: 'log:error',
   appReady: 'app:ready',
   secondBrainCheck: 'brain:check',
+  brainRecent: 'brain:recent',
+  brainRead: 'brain:read',
+  brainOpen: 'brain:open',
   openLogs: 'log:open-folder',
   openFolder: 'shell:open-folder'
 } as const

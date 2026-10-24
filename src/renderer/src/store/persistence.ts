@@ -85,6 +85,12 @@ export async function initWorkspace(): Promise<void> {
     s.logActivity(a)
   })
   api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
+  // Pedidos da trava de segurança de qualquer workspace aparecem (o agente está esperando);
+  // sem resposta em 3 minutos o bus bloqueia e o pedido some da tela
+  api().bus.onGuardRequest((r) => {
+    useWorkspace.getState().addGuard(r)
+    setTimeout(() => useWorkspace.getState().resolveGuard(r.id), 3 * 60 * 1000)
+  })
   api().bus.onBandRequest((r) => {
     if (r.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().createBand(r.members, r.title)
   })
@@ -92,6 +98,7 @@ export async function initWorkspace(): Promise<void> {
     if (u.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyBoardUpdate(u)
     else saveBoardInBackground(u)
   })
+  api().pty.onUsage((report) => useWorkspace.getState().setUsage(report))
   api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
 }
 

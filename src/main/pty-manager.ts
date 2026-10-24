@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import * as pty from 'node-pty'
 import type {
   AgentKind,
+  AgentUsage,
   ClaudeModel,
   Prefs,
   PtySpawnOptions,
@@ -16,6 +17,7 @@ import type {
   TerminalHost
 } from '@shared/ipc'
 import { secondBrainBriefing } from './second-brain'
+import { claudeUsage, openCodeUsage } from './usage'
 
 interface Listeners {
   data(id: string, data: string, offset: number): void
@@ -40,6 +42,8 @@ export interface SpawnContext {
   briefingFileFor(terminalId: string, text: string): string
   // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
   openCodeConfigFor(terminalId: string, briefingFile: string, permission?: Record<string, unknown>): string
+  // Configuração do Claude Code com o gancho da trava de segurança; devolve o caminho
+  guardSettingsFor(terminalId: string): string
   // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
   claudeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
   // Caminho do executável (.exe/.cmd) no PATH dos terminais, ou null se não estiver instalado
@@ -67,6 +71,9 @@ interface Session {
   idleTimer?: ReturnType<typeof setTimeout>
   // Instruções do SpacePart que ainda não chegaram ao agente (vão com a primeira mensagem)
   pendingBriefing?: string
+  // Pasta e se roda no Windows (para achar a conversa do Claude Code e medir o consumo)
+  cwd: string
+  local: boolean
 }
 
 const BUFFER_LIMIT = 256 * 1024
@@ -189,11 +196,36 @@ function blockedTools(role: Role | undefined, ctx: SpawnContext): string[] {
 }
 
 // As mesmas regras no formato de permissões do OpenCode
+// Trava de segurança no OpenCode: ele mesmo pergunta no terminal antes de rodar comandos de
+// administrador, de registro ou que apagam fora da pasta (pelo jeito do comando; o OpenCode
+// não sabe qual é a pasta do projeto, então pergunta para caminhos absolutos)
+const GUARD_PATTERNS = [
+  ...ADMIN_PATTERNS,
+  'reg add*',
+  'reg delete*',
+  'reg import*',
+  '*-ItemProperty*',
+  '*HKLM:*',
+  '*HKCU:*',
+  '*HKEY_*',
+  '*regedit*',
+  'Remove-Item *:\\*',
+  'rm -rf /*',
+  'rm -rf ~*',
+  '*Remove-Item*$env:*',
+  'del *:\\*',
+  'rd /s *',
+  'rmdir /s *'
+]
+
 function openCodePermission(role: Role | undefined, ctx: SpawnContext): Record<string, unknown> | undefined {
   const perms = effectivePermissions(role, ctx)
   const permission: Record<string, unknown> = {}
+  // Primeiro o que pergunta; o que o papel bloqueia vem depois e vale mais
+  const bash: Record<string, string> = ctx.getPrefs().securityGuard ? Object.fromEntries(GUARD_PATTERNS.map((p) => [p, 'ask'])) : {}
+  if (!perms.admin) for (const p of ADMIN_PATTERNS) bash[p] = 'deny'
   if (!perms.commands) permission.bash = 'deny'
-  else if (!perms.admin) permission.bash = Object.fromEntries(ADMIN_PATTERNS.map((p) => [p, 'deny']))
+  else if (Object.keys(bash).length) permission.bash = bash
   if (!perms.edit) permission.edit = 'deny'
   if (!perms.web) permission.webfetch = 'deny'
   return Object.keys(permission).length ? permission : undefined
@@ -201,9 +233,13 @@ function openCodePermission(role: Role | undefined, ctx: SpawnContext): Record<s
 
 // O Claude Code guarda cada conversa em ~/.claude/projects/<pasta com tudo que não é letra
 // ou número trocado por "-">/<id>.jsonl. Sem o arquivo, "--resume" falharia e o agente não abriria.
-function claudeConversationExists(cwd: string, sessionId: string): boolean {
+function claudeTranscript(cwd: string, sessionId: string): string {
   const dir = join(os.homedir(), '.claude', 'projects', (cwd || os.homedir()).replace(/[^a-zA-Z0-9]/g, '-'))
-  return existsSync(join(dir, `${sessionId}.jsonl`))
+  return join(dir, `${sessionId}.jsonl`)
+}
+
+function claudeConversationExists(cwd: string, sessionId: string): boolean {
+  return existsSync(claudeTranscript(cwd, sessionId))
 }
 
 interface LocalAgent {
@@ -273,6 +309,8 @@ function localAgentCommand(
     if (ctx.getPrefs().autoAllowSpacepartTools) {
       parts.push('--allowedTools', psQuote('mcp__spacepart'), psQuote('Bash(spacepart:*)'))
     }
+    // Trava de segurança: um gancho confere cada comando e, se for arriscado, pede aprovação no app
+    if (ctx.getPrefs().securityGuard) parts.push('--settings', psQuote(ctx.guardSettingsFor(id)))
     parts.push('--mcp-config', psQuote(ctx.mcpConfigFor(id)))
     return { command: parts.join(' '), running: true, resumed, briefed: true }
   }
@@ -430,7 +468,9 @@ export class PtyManager {
       lastInputAt: 0,
       lastOutputAt: now,
       state: 'idle',
-      workStartedAt: now
+      workStartedAt: now,
+      cwd: cwd ?? '',
+      local: where.type === 'local'
     }
     s.disposables.push(
       proc.onData((data) => this.handleOutput(id, s, data)),
@@ -476,6 +516,22 @@ export class PtyManager {
       const pastStartup = Date.now() - s.startedAt > STARTUP_GRACE_MS
       this.on.status({ id, state: 'idle', notify: worked && pastStartup })
     }, IDLE_AFTER_MS)
+  }
+
+  // Consumo de contexto de cada agente rodando (Claude Code e OpenCode; os outros não mostram)
+  usageReport(): AgentUsage[] {
+    const report: AgentUsage[] = []
+    for (const [id, s] of this.sessions) {
+      let measure: Omit<AgentUsage, 'id' | 'kind'> | undefined
+      if (s.kind === 'claude' && s.local) {
+        const sessionId = this.ctx.claudeSessions.get(id)
+        if (sessionId) measure = claudeUsage(claudeTranscript(s.cwd, sessionId))
+      } else if (s.kind === 'opencode') {
+        measure = openCodeUsage(s.buffer)
+      }
+      if (measure) report.push({ id, kind: s.kind, ...measure })
+    }
+    return report
   }
 
   has(id: string): boolean {

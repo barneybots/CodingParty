@@ -149,6 +149,37 @@ troca o terminal mostrado; duplo clique abre grande.
 O ícone de equipe na barra de título (ou `Ctrl+Shift+E`) abre a lista de todos os agentes do workspace, por banda e
 por grupo, com quantos estão trabalhando, esperando você ou parados. Clicar leva até o agente; duplo clique abre grande.
 
+O painel lateral tem quatro abas: **Atividade**, **Equipe**, **Economia** e **Notas**.
+
+### Economia
+
+Quanto do contexto cada agente já usou, com uma barra (verde, âmbar, vermelha):
+
+- **Claude Code:** lido da conversa dele (o arquivo que o próprio Claude Code grava), inclusive quantas vezes editou
+  arquivos ou rodou comandos nos últimos 15 minutos.
+- **OpenCode:** o contador que ele mostra no rodapé. Freebuff e Codex não mostram quanto usam.
+
+Avisos para economizar: um coordenador (Cérebro, Líder, Regente) fazendo trabalho braçal, um agente perto do limite do
+contexto (ele resume a conversa e esquece detalhes) e um coordenador no Opus (para coordenar, o Sonnet costuma bastar).
+
+### Trava de segurança
+
+Ligada por padrão (Configurações → Agentes). Antes de um agente rodar algo **como administrador**, **mexer no registro
+do Windows** ou **apagar fora da pasta do projeto**, o SpacePart pede sua aprovação:
+
+- **Claude Code:** um gancho (`PreToolUse`) confere cada comando de Bash e PowerShell. Se for arriscado, aparece um
+  cartão no alto da tela (e uma notificação, se o app estiver em segundo plano) com o agente, o motivo e o comando:
+  *Permitir desta vez* ou *Bloquear*. Sem resposta em 3 minutos, fica bloqueado e o agente recebe o motivo.
+- **OpenCode:** as mesmas situações viram regras "perguntar" na configuração dele, e a pergunta aparece no terminal.
+- Comandos comuns (rodar testes, build, git, apagar dentro do projeto) passam direto, sem perguntar.
+
+O que o papel bloqueia (Editor de papéis) vale mais que a trava: se o papel não pode usar administrador, nem pergunta.
+
+### Notas do segundo cérebro
+
+A aba **Notas** mostra as notas da pasta do segundo cérebro: as de hoje (o que os agentes acabaram de registrar) e as
+mais recentes. Clique para ler; dá para **abrir no Obsidian** ou **pôr uma cópia no canvas** como nota.
+
 ### Prompt Composer
 
 `Ctrl+Shift+Espaço` ou o botão ✎ do terminal. Um editor maior para escrever prompts:

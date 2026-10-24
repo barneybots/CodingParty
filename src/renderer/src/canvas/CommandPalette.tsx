@@ -47,6 +47,8 @@ function Palette(): React.JSX.Element {
         run: () => ws.createBand(useWorkspace.getState().nodes.filter((n) => n.selected && n.type === 'terminal').map((n) => n.id))
       },
       { id: 'team-panel', group: 'Ver', label: 'Equipe: todos os agentes do workspace', hint: 'Ctrl+Shift+E', run: () => ws.setTeamPanelOpen(true) },
+      { id: 'economy-panel', group: 'Ver', label: 'Economia: consumo de cada agente', run: () => ws.setSidePanel('economy') },
+      { id: 'brain-panel', group: 'Ver', label: 'Notas do segundo cérebro', run: () => ws.setSidePanel('brain') },
       { id: 'draw-rect', group: 'Desenhar', label: 'Retângulo', run: () => ws.setDrawTool('rect') },
       { id: 'draw-ellipse', group: 'Desenhar', label: 'Elipse', run: () => ws.setDrawTool('ellipse') },
       { id: 'draw-arrow', group: 'Desenhar', label: 'Seta', run: () => ws.setDrawTool('arrow') },

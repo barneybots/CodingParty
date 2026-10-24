@@ -1,5 +1,6 @@
 import { useReactFlow } from '@xyflow/react'
 import { Icon } from '../components/Icon'
+import { PanelTabs } from './PanelTabs'
 import { useWorkspace, type ActivityEntry, type AppNode } from '../store/workspace'
 import { focusNode, focusTerminal } from './actions'
 
@@ -32,14 +33,12 @@ export function ActivityPanel(): React.JSX.Element | null {
 
   return (
     <aside className="activity">
+      <PanelTabs />
       <header className="activity__header">
         <Icon name="activity" />
         <span className="activity__title">Atividade</span>
         <span className="activity__count">{activity.length}</span>
         <span className="node-spacer" />
-        <button className="icon-button" title="Fechar · Ctrl+Shift+L" onClick={() => useWorkspace.getState().setActivityOpen(false)}>
-          <Icon name="close" size={14} />
-        </button>
       </header>
       <div className="activity__list">
         {activity.length === 0 && (

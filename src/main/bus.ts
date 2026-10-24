@@ -9,6 +9,7 @@ import {
   type BoardUpdate,
   type BusActivity,
   type FlowStage,
+  type GuardRequest,
   type NoteAppend,
   type Topology
 } from '@shared/ipc'
@@ -46,6 +47,7 @@ interface BusEvents {
   noteAppend(n: NoteAppend): void
   boardUpdate(u: BoardUpdate): void
   bandRequest(r: BandRequest): void
+  guardRequest(r: GuardRequest): void
 }
 
 type TerminalInfo = Topology['terminals'][number]
@@ -76,6 +78,7 @@ const PORTAL_HELP =
 
 const MAX_REQUEST_BYTES = 1024 * 1024
 const BETWEEN_MESSAGES_MS = 400
+const GUARD_TIMEOUT_MS = 3 * 60 * 1000
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const ok = (output: string): BusReply => ({ ok: true, output })
@@ -104,6 +107,8 @@ export class AgentBus {
   // Quem já recebeu mensagem de quem: numa ligação "comanda", o comandado só responde
   // a quem já falou com ele
   private heardFrom = new Map<string, Set<string>>()
+  // Pedidos da trava de segurança esperando a resposta da pessoa
+  private guards = new Map<string, (allow: boolean) => void>()
 
   constructor(private events: BusEvents) {}
 
@@ -207,6 +212,8 @@ export class AgentBus {
       case 'banda':
       case 'band':
         return this.band(me, topology, args)
+      case 'guard':
+        return this.guard(me, topology, args)
       default:
         return fail(`Comando desconhecido: ${req.cmd}. Use "spacepart help".`)
     }
@@ -374,6 +381,40 @@ export class AgentBus {
     const { notes } = this.neighbors(me.id, topology)
     if (notes.length === 0) return ok('(nenhuma nota ligada a você)')
     return ok(notes.map((n) => `## ${n.title}\n${n.text || '(vazia)'}`).join('\n\n'))
+  }
+
+  // ---------- Trava de segurança ----------
+
+  private async guard(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
+    let ask: { category?: string; reason?: string; command?: string } = {}
+    try {
+      ask = JSON.parse(args[0] ?? '{}')
+    } catch {
+      return fail('pedido inválido')
+    }
+    const workspaceId = [...this.topologies].find(([, t]) => t === topology)?.[0] ?? ''
+    const id = crypto.randomBytes(6).toString('hex')
+    const answer = new Promise<boolean>((resolve) => {
+      this.guards.set(id, resolve)
+      // Sem resposta em 3 minutos: fica bloqueado
+      setTimeout(() => resolve(false), GUARD_TIMEOUT_MS)
+    })
+    this.events.guardRequest({
+      id,
+      workspaceId,
+      terminalId: me.id,
+      title: me.title,
+      category: (['admin', 'registro', 'apagar'].includes(ask.category ?? '') ? ask.category : 'admin') as GuardRequest['category'],
+      reason: ask.reason ?? 'quer rodar um comando arriscado',
+      command: String(ask.command ?? '').slice(0, 2000)
+    })
+    const allowed = await answer
+    this.guards.delete(id)
+    return allowed ? ok('permitido') : fail('a pessoa não permitiu (ou não respondeu em 3 minutos).')
+  }
+
+  answerGuard(id: string, allow: boolean): void {
+    this.guards.get(id)?.(allow)
   }
 
   // ---------- Banda ----------

@@ -1,11 +1,14 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC,
+  type AgentUsage,
   type BandRequest,
   type BoardAction,
+  type BrainNote,
   type BoardUpdate,
   type BusActivity,
   type FloorResult,
+  type GuardRequest,
   type NoteAppend,
   type Prefs,
   type SecondBrainInfo,
@@ -50,6 +53,8 @@ const api = {
       })
     },
 
+    // Consumo de contexto dos agentes (painel de economia)
+    onUsage: (cb: (report: AgentUsage[]) => void): (() => void) => subscribe(IPC.ptyUsage, cb),
     onStatus: (cb: (ev: PtyStatusEvent) => void): (() => void) => subscribe(IPC.ptyStatus, cb)
   },
 
@@ -81,6 +86,9 @@ const api = {
     onNoteAppend: (cb: (n: NoteAppend) => void): (() => void) => subscribe(IPC.noteAppend, cb),
     // Quadros de tarefas: as mudanças passam pelo bus, que entrega a tarefa a quem for a vez
     onBoardUpdate: (cb: (u: BoardUpdate) => void): (() => void) => subscribe(IPC.boardUpdate, cb),
+    // Trava de segurança: pedidos de aprovação e a resposta da pessoa
+    onGuardRequest: (cb: (r: GuardRequest) => void): (() => void) => subscribe(IPC.guardRequest, cb),
+    answerGuard: (id: string, allow: boolean): void => ipcRenderer.send(IPC.guardAnswer, id, allow),
     // Um agente pediu uma banda (spacepart banda)
     onBandRequest: (cb: (r: BandRequest) => void): (() => void) => subscribe(IPC.bandRequest, cb),
     boardAction: (workspaceId: string, boardId: string, action: BoardAction): void =>
@@ -130,6 +138,13 @@ const api = {
     set: (patch: Partial<Prefs>): Promise<Prefs> => ipcRenderer.invoke(IPC.prefsSet, patch),
     // Confere a pasta do segundo cérebro (existe, nota de entrada, quantas notas)
     checkSecondBrain: (dir: string): Promise<SecondBrainInfo> => ipcRenderer.invoke(IPC.secondBrainCheck, dir)
+  },
+
+  // Notas do segundo cérebro (a pasta das Configurações)
+  brain: {
+    recent: (): Promise<BrainNote[]> => ipcRenderer.invoke(IPC.brainRecent),
+    read: (path: string): Promise<string> => ipcRenderer.invoke(IPC.brainRead, path),
+    openInObsidian: (path: string): void => ipcRenderer.send(IPC.brainOpen, path)
   },
 
   log: {

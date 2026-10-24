@@ -8,7 +8,7 @@ const TIMEOUT_MS = 10000
 class BusError extends Error {}
 
 // Envia um comando ao AgentBus e devolve o texto da resposta (ou lança BusError).
-function request(cmd, args) {
+function request(cmd, args, timeoutMs = TIMEOUT_MS) {
   const { SPACEPART_BUS: bus, SPACEPART_TOKEN: token, SPACEPART_TERMINAL_ID: from } = process.env
   if (!bus || !token || !from) {
     return Promise.reject(new BusError('este comando só funciona dentro de um terminal do SpacePart.'))
@@ -20,7 +20,7 @@ function request(cmd, args) {
     const timer = setTimeout(() => {
       socket.destroy()
       reject(new BusError('o SpacePart não respondeu.'))
-    }, TIMEOUT_MS)
+    }, timeoutMs)
 
     socket.setEncoding('utf8')
     socket.on('connect', () => socket.write(JSON.stringify({ token, from, cmd, args }) + '\n'))

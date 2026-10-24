@@ -38,8 +38,34 @@ Uso:
 
 Só terminais, notas, portals e quadros ligados no canvas podem ser usados.`
 
+// Gancho da trava de segurança (PreToolUse do Claude Code): lê o pedido da ferramenta no stdin.
+// Comando arriscado espera a pessoa aprovar no SpacePart; bloqueado sai com código 2.
+const GUARD_WAIT_MS = 200000
+
+async function guard() {
+  const { check } = require('./guard.cjs')
+  let input = ''
+  for await (const chunk of process.stdin) input += chunk
+  let data = {}
+  try {
+    data = JSON.parse(input)
+  } catch {
+    return
+  }
+  const command = (data.tool_input && data.tool_input.command) || ''
+  const verdict = check(command, data.cwd)
+  if (!verdict) return
+  try {
+    await request('guard', [JSON.stringify({ ...verdict, command })], GUARD_WAIT_MS)
+  } catch (err) {
+    process.stderr.write('Bloqueado pela trava de segurança do SpacePart: ' + err.message + '\n')
+    process.exitCode = 2
+  }
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2)
+  if (cmd === 'guard') return guard()
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     process.stdout.write(HELP + '\n')
     return

@@ -208,8 +208,28 @@ export function setupCli(
     return file
   }
 
+  // Gancho PreToolUse do Claude Code: antes de cada comando (Bash ou PowerShell), roda
+  // "spacepart guard", que pede aprovação no app se o comando for arriscado. Forma sem shell
+  // (programa + argumentos): funciona com ou sem Git Bash.
+  const guardSettingsFor = (terminalId: string): string => {
+    const file = join(mcpDir, `${terminalId}.guard.json`)
+    const settings = {
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Bash|PowerShell',
+            hooks: [{ type: 'command', command: 'cmd.exe', args: ['/d', '/c', join(binDir, 'spacepart.cmd'), 'guard'], timeout: 220 }]
+          }
+        ]
+      }
+    }
+    writeFileSync(file, JSON.stringify(settings, null, 2))
+    return file
+  }
+
   return {
     binDir,
+    guardSettingsFor,
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
     mcpConfigFor,

@@ -22,7 +22,7 @@ import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager } from './pty-manager'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
-import { inspectSecondBrain } from './second-brain'
+import { insideBrain, inspectSecondBrain, readNote, recentNotes } from './second-brain'
 import { Splash } from './splash'
 import { loadTeams, removeTeam, saveTeam } from './teams-store'
 import {
@@ -57,7 +57,20 @@ const bus = new AgentBus({
   activity: (a) => send(IPC.busActivity, a),
   noteAppend: (n) => send(IPC.noteAppend, n),
   boardUpdate: (u) => send(IPC.boardUpdate, u),
-  bandRequest: (r) => send(IPC.bandRequest, r)
+  bandRequest: (r) => send(IPC.bandRequest, r),
+  guardRequest: (r) => {
+    send(IPC.guardRequest, r)
+    // A pessoa pode estar em outra janela: avisa
+    if (!mainWindow || mainWindow.isFocused()) return
+    mainWindow.flashFrame(true)
+    if (!Notification.isSupported()) return
+    const n = new Notification({ title: `${r.title} pede permissão`, body: `${r.reason}. Clique para responder.`, silent: false })
+    n.on('click', () => {
+      mainWindow?.show()
+      mainWindow?.focus()
+    })
+    n.show()
+  }
 })
 
 let ptys: PtyManager
@@ -214,6 +227,13 @@ function registerIpc(): void {
   })
   ipcMain.on(IPC.appReady, () => revealMain?.())
   ipcMain.handle(IPC.secondBrainCheck, (_e, dir: string) => inspectSecondBrain(dir))
+  // Painel do segundo cérebro: só a pasta configurada nas Configurações
+  ipcMain.handle(IPC.brainRecent, () => recentNotes(getPrefs().secondBrainPath))
+  ipcMain.handle(IPC.brainRead, (_e, rel: string) => readNote(getPrefs().secondBrainPath, rel))
+  ipcMain.on(IPC.brainOpen, (_e, rel: string) => {
+    const full = insideBrain(getPrefs().secondBrainPath, rel)
+    if (full) shell.openExternal(`obsidian://open?path=${encodeURIComponent(full)}`)
+  })
 
   // Terminais
   ipcMain.handle(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))
@@ -256,6 +276,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.rolesDefaults, () => DEFAULT_ROLES)
 
   ipcMain.on(IPC.topology, (_e, workspaceId: string, t: Topology) => bus.setTopology(workspaceId, t))
+  // Consumo de contexto dos agentes, para o painel de economia
+  let lastUsage = ''
+  setInterval(() => {
+    if (!ptys) return
+    const report = ptys.usageReport()
+    const json = JSON.stringify(report)
+    if (json === lastUsage) return
+    lastUsage = json
+    send(IPC.ptyUsage, report)
+  }, 4000)
+  ipcMain.on(IPC.guardAnswer, (_e, id: string, allow: boolean) => bus.answerGuard(id, allow === true))
   ipcMain.on(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) =>
     bus.applyBoardAction(workspaceId, boardId, action)
   )

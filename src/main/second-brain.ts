@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
-import type { SecondBrainInfo } from '@shared/ipc'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
+import type { BrainNote, SecondBrainInfo } from '@shared/ipc'
 
 // Segundo cérebro: uma pasta de notas (normalmente um cofre do Obsidian) que agentes com o
 // papel certo leem antes de planejar e onde registram o que foi feito.
@@ -48,4 +48,50 @@ export function secondBrainBriefing(dir: string, entry: string | undefined, only
     'Não apague nem reorganize notas existentes; só acrescente ou atualize o necessário.',
     ...(onlyWritesThere ? ['Essa é a única pasta em que você mesmo escreve arquivos: o trabalho nos projetos é feito pelos outros agentes.'] : [])
   ].join(' ')
+}
+
+// ---------- Painel do segundo cérebro ----------
+
+// Notas mais recentes da pasta (as que os agentes acabaram de registrar aparecem primeiro)
+export function recentNotes(dir: string, limit = 40): BrainNote[] {
+  if (!dir || !existsSync(dir)) return []
+  const found: BrainNote[] = []
+  const walk = (folder: string, budget = { left: MAX_SCAN }): void => {
+    let entries: string[] = []
+    try {
+      entries = readdirSync(folder)
+    } catch {
+      return
+    }
+    for (const name of entries) {
+      if (budget.left-- <= 0 || name.startsWith('.')) continue
+      const full = join(folder, name)
+      try {
+        const st = statSync(full)
+        if (st.isDirectory()) walk(full, budget)
+        else if (name.toLowerCase().endsWith('.md')) {
+          found.push({ path: relative(dir, full), name: name.replace(/\.md$/i, ''), modified: st.mtimeMs, size: st.size })
+        }
+      } catch {
+        // inacessível: ignora
+      }
+    }
+  }
+  walk(dir)
+  return found.sort((a, b) => b.modified - a.modified).slice(0, limit)
+}
+
+// Caminho dentro da pasta (nada de ..\ saindo dela)
+export function insideBrain(dir: string, rel: string): string | undefined {
+  const full = resolve(dir, rel)
+  const base = resolve(dir)
+  return full.toLowerCase().startsWith(base.toLowerCase() + sep.toLowerCase()) && full.toLowerCase().endsWith('.md') ? full : undefined
+}
+
+const MAX_NOTE_BYTES = 200 * 1024
+
+export function readNote(dir: string, rel: string): string {
+  const full = insideBrain(dir, rel)
+  if (!full || !existsSync(full)) return ''
+  return readFileSync(full, 'utf8').slice(0, MAX_NOTE_BYTES)
 }

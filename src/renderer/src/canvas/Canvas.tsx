@@ -25,11 +25,14 @@ import { BoardNode } from './BoardNode'
 import { FlowEditor } from './FlowEditor'
 import { SaveTeamDialog } from './SaveTeamDialog'
 import { CommandPalette } from './CommandPalette'
+import { BrainPanel } from './BrainPanel'
+import { EconomyPanel } from './EconomyPanel'
 import { TeamPanel } from './TeamPanel'
 import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
 import { FocusView } from './FocusView'
+import { GuardPrompt } from './GuardPrompt'
 import { PortalNode } from './PortalNode'
 import { ShapeNode } from './ShapeNode'
 import { confirmRemove, focusTerminal, nodesInsideGroup } from './actions'
@@ -202,10 +205,13 @@ function CanvasInner(): React.JSX.Element {
       <Toolbar />
       <FocusView />
       <FlowEditor />
+      <GuardPrompt />
       <SaveTeamDialog />
       <Composer />
       <ActivityPanel />
       <TeamPanel />
+      <EconomyPanel />
+      <BrainPanel />
       <TeamsDialog />
       <NewAgentDialog />
       <CommandPalette />

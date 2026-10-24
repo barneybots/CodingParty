@@ -6,6 +6,7 @@ import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { bandOrder, terminalsInside, useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { focusTerminal, openFocus } from './actions'
+import { PanelTabs } from './PanelTabs'
 
 // Gaveta à direita com todos os agentes do workspace, por banda e por grupo: estado, papel e
 // modelo de cada um. Clicar leva até o agente; duplo clique abre grande.
@@ -44,14 +45,12 @@ export function TeamPanel(): React.JSX.Element | null {
 
   return (
     <aside className="activity team-panel">
+      <PanelTabs />
       <header className="activity__header">
         <Icon name="team" />
         <span className="activity__title">Equipe</span>
         <span className="activity__count">{terminals.length}</span>
         <span className="node-spacer" />
-        <button className="icon-button" title="Fechar · Ctrl+Shift+E" onClick={() => useWorkspace.getState().setTeamPanelOpen(false)}>
-          <Icon name="close" size={14} />
-        </button>
       </header>
       <div className="team-panel__totals">
         <span className="team-panel__total team-panel__total--working">{working} trabalhando</span>

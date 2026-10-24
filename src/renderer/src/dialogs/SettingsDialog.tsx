@@ -189,6 +189,13 @@ function Settings(): React.JSX.Element {
           onChange={(autoAllowSpacepartTools) => setPrefs({ autoAllowSpacepartTools })}
         />
 
+        <Toggle
+          label="Trava de segurança"
+          hint="Antes de um agente rodar algo como administrador, mexer no registro do Windows ou apagar fora da pasta do projeto, o SpacePart pede sua aprovação (no OpenCode, a pergunta aparece no terminal dele). Vale para agentes iniciados depois da mudança."
+          value={prefs.securityGuard}
+          onChange={(securityGuard) => setPrefs({ securityGuard })}
+        />
+
         <h3 className="settings__section">Notas</h3>
         <SecondBrainField path={prefs.secondBrainPath} onChange={(secondBrainPath) => setPrefs({ secondBrainPath })} />
 

@@ -15,12 +15,14 @@ import {
   DEFAULT_PREFS,
   NEON_COLORS,
   type AgentKind,
+  type AgentUsage,
   type BandNodeData,
   type BoardNodeData,
   type BoardUpdate,
   type ClaudeModel,
   type EdgeData,
   type FlowStage,
+  type GuardRequest,
   type Prefs,
   type GroupNodeData,
   type NoteNodeData,
@@ -125,6 +127,8 @@ interface DialogState {
 export type AgentStatus = 'working' | 'idle'
 // Modo foco: painel ao lado do canvas ou a tela toda
 export type FocusLayout = 'panel' | 'full'
+// Painel lateral à direita: uma aba por vez
+export type SidePanel = 'activity' | 'team' | 'economy' | 'brain'
 
 interface WorkspaceState {
   workspaceId: string
@@ -159,6 +163,12 @@ interface WorkspaceState {
   saveTeamFrom: string | null
   // Painel lateral com todos os agentes do workspace
   teamPanelOpen: boolean
+  // Aba aberta no painel lateral (activityOpen e teamPanelOpen acompanham)
+  sidePanel: SidePanel | null
+  // Consumo de contexto de cada agente (painel de economia)
+  usage: Record<string, AgentUsage>
+  // Pedidos da trava de segurança esperando resposta
+  guardQueue: GuardRequest[]
   newAgentDialog: DialogState
   composerTarget: string | null
   paletteOpen: boolean
@@ -229,6 +239,10 @@ interface WorkspaceState {
   setFlowEditor(boardId: string | null): void
   setSaveTeamFrom(groupId: string | null): void
   setTeamPanelOpen(open: boolean): void
+  setSidePanel(panel: SidePanel | null): void
+  setUsage(report: AgentUsage[]): void
+  addGuard(r: GuardRequest): void
+  resolveGuard(id: string): void
   createBand(memberIds: string[], title?: string): string | null
   setBandActive(bandId: string, memberId: string): void
   addToBand(bandId: string, terminalId: string): void
@@ -380,6 +394,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   flowEditor: null,
   saveTeamFrom: null,
   teamPanelOpen: false,
+  sidePanel: null,
+  usage: {},
+  guardQueue: [],
   newAgentDialog: { open: false },
   composerTarget: null,
   paletteOpen: false,
@@ -913,8 +930,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
   },
 
-  setActivityOpen(activityOpen) {
-    set({ activityOpen, ...(activityOpen ? { activityUnread: 0, teamPanelOpen: false } : {}) })
+  setActivityOpen(open) {
+    const { sidePanel } = get()
+    get().setSidePanel(open ? 'activity' : sidePanel === 'activity' ? null : sidePanel)
   },
 
   setTeamsDialogOpen(teamsDialogOpen) {
@@ -968,9 +986,31 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ saveTeamFrom })
   },
 
-  // Painel da equipe e painel de atividade ocupam o mesmo lado: um fecha o outro
-  setTeamPanelOpen(teamPanelOpen) {
-    set({ teamPanelOpen, ...(teamPanelOpen ? { activityOpen: false } : {}) })
+  setTeamPanelOpen(open) {
+    const { sidePanel } = get()
+    get().setSidePanel(open ? 'team' : sidePanel === 'team' ? null : sidePanel)
+  },
+
+  // Os painéis ocupam o mesmo lado: abrir um fecha o outro
+  setSidePanel(sidePanel) {
+    set({
+      sidePanel,
+      activityOpen: sidePanel === 'activity',
+      teamPanelOpen: sidePanel === 'team',
+      ...(sidePanel === 'activity' ? { activityUnread: 0 } : {})
+    })
+  },
+
+  addGuard(r) {
+    set({ guardQueue: [...get().guardQueue.filter((g) => g.id !== r.id), r] })
+  },
+
+  resolveGuard(id) {
+    set({ guardQueue: get().guardQueue.filter((g) => g.id !== id) })
+  },
+
+  setUsage(report) {
+    set({ usage: Object.fromEntries(report.map((u) => [u.id, u])) })
   },
 
   createBand(memberIds, title) {

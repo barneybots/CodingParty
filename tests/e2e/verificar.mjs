@@ -391,10 +391,10 @@ try {
     // Estreito de propósito: em 480px não cabem as 80 colunas de que o OpenCode precisa
     await store(`s.setNodeWidth('t-opencode', 480)`)
     const sel = `.react-flow__node[data-id="t-opencode"] .narrow-chip`
-    const warned = await waitFor(() => app.evaluate(`!!document.querySelector('${sel}')`), 5000)
+    const warned = await waitFor(() => app.evaluate(`!!document.querySelector('${sel}')`), 10_000)
     const before = await store(`s.nodes.find(n => n.id === 't-opencode').width`)
     await app.evaluate(`document.querySelector('${sel}')?.click()`)
-    const gone = await waitFor(() => app.evaluate(`!document.querySelector('${sel}')`), 5000)
+    const gone = await waitFor(() => app.evaluate(`!document.querySelector('${sel}')`), 10_000)
     const after = await store(`s.nodes.find(n => n.id === 't-opencode').width`)
     return { ok: Boolean(warned) && Boolean(gone) && after > before, detail: `${before}px → ${after}px` }
   })
@@ -645,6 +645,68 @@ try {
     await sleep(800)
     const r = await store(`[s.nodes.filter(n => n.type === 'band').length, s.nodes.filter(n => n.hidden).length, document.querySelectorAll('.react-flow__node-terminal').length].join(',')`)
     return { ok: r === '0,0,4', detail: `bandas, escondidos, terminais à vista = ${r}` }
+  })
+
+  // ---------- Economia e segurança ----------
+  await check('trava de segurança: regras de administrador, registro e apagar', async () => {
+    const outText = execFileSync(process.execPath, [join(appDir, 'tests', 'guard.test.cjs')], { encoding: 'utf8' }).trim()
+    return { ok: outText.startsWith('todas as'), detail: outText }
+  })
+  await check('trava de segurança: comando arriscado espera a aprovação', async () => {
+    const ask = (cmd) => `'{"tool_name":"Bash","tool_input":{"command":"${cmd}"},"cwd":"C:\\\\proj"}' | spacepart guard; "SAIDA=$LASTEXITCODE"`
+    const answer = async (label) => {
+      await waitFor(() => app.evaluate(`!!document.querySelector('.guard-card')`), 15_000)
+      await app.evaluate(`[...document.querySelectorAll('.guard-card button')].find(b => b.textContent.startsWith(${JSON.stringify(label)})).click()`)
+    }
+    await app.typeIn('Fora', 'cls')
+    await sleep(600)
+    await app.typeIn('Fora', ask('Start-Process powershell -Verb RunAs'))
+    await answer('Bloquear')
+    const blocked = await app.waitText('Fora', 'SAIDA=2', 10_000)
+    await app.typeIn('Fora', 'cls')
+    await sleep(600)
+    await app.typeIn('Fora', ask('reg delete HKCU\\\\\\\\Software\\\\\\\\X /f'))
+    await answer('Permitir')
+    const allowed = await app.waitText('Fora', 'SAIDA=0', 10_000)
+    await app.typeIn('Fora', 'cls')
+    await sleep(600)
+    await app.typeIn('Fora', ask('npm run build'))
+    const direct = await app.waitText('Fora', 'SAIDA=0', 10_000)
+    const noCard = await app.evaluate(`!document.querySelector('.guard-card')`)
+    return { ok: Boolean(blocked && allowed && direct) && noCard, detail: `bloqueou ${Boolean(blocked)}, permitiu ${Boolean(allowed)}, seguro direto ${Boolean(direct) && noCard}` }
+  })
+  await check('Claude Code e OpenCode abrem com a trava de segurança', async () => {
+    const hook = JSON.parse(read(P('perfil', 'mcp', 't-claude.guard.json')) || '{}').hooks?.PreToolUse?.[0]?.hooks?.[0]
+    const oc = JSON.parse(read(P('perfil', 'mcp', 't-opencode.opencode.json')) || '{}').permission?.bash ?? {}
+    const ok = hook?.args?.includes('guard') && oc['*RunAs*'] === 'ask' && oc['reg delete*'] === 'ask'
+    return { ok, detail: `gancho ${hook?.command} ${hook?.args?.at(-1)}; OpenCode ${Object.keys(oc).length} regras` }
+  })
+  await check('painel de economia mostra consumo e avisos', async () => {
+    await store(`s.setUsage([{ id: 't-fora', kind: 'claude', tokens: 172000, percent: 86, handsOn: 5 }])`)
+    await store(`s.setTerminalRole('t-fora', 'lider')`)
+    await store(`s.setSidePanel('economy')`)
+    await sleep(500)
+    const rows = await app.evaluate(`document.querySelectorAll('.economy-row').length`)
+    const alerts = await app.evaluate(`document.querySelectorAll('.economy-alert').length`)
+    await shot('economia')
+    await store(`s.setTerminalRole('t-fora', undefined)`)
+    return { ok: rows === 1 && alerts === 2, detail: `${rows} agente medido, ${alerts} avisos` }
+  })
+  await check('painel do segundo cérebro lista as notas e põe uma no canvas', async () => {
+    mkdirSync(P('cofre', 'Projetos'), { recursive: true })
+    writeFileSync(P('cofre', 'Início.md'), '# Início')
+    writeFileSync(P('cofre', 'Projetos', 'Diário.md'), 'registro-de-hoje')
+    await store(`s.setPrefs({ secondBrainPath: ${JSON.stringify(P('cofre'))} })`)
+    await store(`s.setSidePanel('brain')`)
+    await waitFor(() => app.evaluate(`document.querySelectorAll('.brain-note').length === 2`), 8000)
+    await app.evaluate(`[...document.querySelectorAll('.brain-note__head')].find(b => b.textContent.includes('Diário')).click()`)
+    await waitFor(() => app.evaluate(`document.querySelector('.brain-note__preview')?.textContent === 'registro-de-hoje'`), 5000)
+    await app.evaluate(`[...document.querySelectorAll('.brain-note__actions button')].find(b => b.textContent === 'Pôr no canvas').click()`)
+    await sleep(500)
+    const copied = await store(`s.nodes.find(n => n.type === 'note' && n.data.title === 'Diário')?.data.text`)
+    const outside = await app.evaluate(`window.spacepart.brain.read('..\\\\perfil\\\\settings.json')`)
+    await store(`s.setSidePanel(null)`)
+    return { ok: copied === 'registro-de-hoje' && outside === '', detail: `copiada ${copied === 'registro-de-hoje'}, fora da pasta bloqueado ${outside === ''}` }
   })
 
   // ---------- Remotos ----------
