@@ -1,0 +1,437 @@
+/* Fase 4: leitura em qualquer zoom (modo foco e cartões), cabeçalho com menu ⋯,
+   aviso de terminal estreito e ligações animadas. */
+
+/* ---------- Ícones nos chips e botões ---------- */
+.kind-chip svg,
+.icon-button svg {
+  flex: none;
+}
+
+.icon-button.is-open {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* ---------- Menu ⋯ dos nós ---------- */
+.node-menu {
+  position: relative;
+  flex: none;
+}
+
+.node-menu__list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 210px;
+}
+
+.node-menu__list .menu__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.node-menu__list .menu__item svg {
+  color: var(--text-muted);
+}
+
+.node-menu__label {
+  flex: 1;
+  text-align: left;
+}
+
+.menu__item--danger,
+.menu__item--danger svg {
+  color: var(--neon-pink) !important;
+}
+
+/* ---------- Aviso de terminal estreito ---------- */
+.narrow-chip {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--neon-amber);
+  background: color-mix(in srgb, var(--neon-amber) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--neon-amber) 45%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  animation: fade-in 200ms ease-out;
+}
+
+.narrow-chip:hover {
+  background: color-mix(in srgb, var(--neon-amber) 20%, transparent);
+}
+
+/* ---------- Agente trabalhando: borda com brilho que respira ---------- */
+.term-node.is-working:not(.is-selected):not(:focus-within) {
+  border-color: color-mix(in srgb, var(--agent-color) 55%, transparent);
+  animation: working-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes working-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 22px color-mix(in srgb, var(--agent-color) 28%, transparent);
+  }
+}
+
+/* ---------- Modo foco ---------- */
+.term-node__away {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-muted);
+  background:
+    radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--agent-color) 12%, transparent), transparent 70%),
+    var(--term-bg);
+}
+
+.term-node__away svg {
+  color: var(--agent-color);
+}
+
+.focus-view {
+  position: absolute;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  background: var(--term-bg);
+  border: 1px solid color-mix(in srgb, var(--agent-color) 50%, var(--border-strong));
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 24px 70px rgb(0 0 0 / 0.55),
+    0 0 40px color-mix(in srgb, var(--agent-color) 16%, transparent);
+  overflow: hidden;
+  animation: focus-in 180ms ease-out;
+}
+
+.focus-view--panel {
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: min(62%, 1200px);
+}
+
+.focus-view--full {
+  inset: 12px;
+}
+
+@keyframes focus-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+.focus-view__header {
+  height: 42px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 14px;
+  background: var(--panel-header);
+  border-bottom: 1px solid var(--border);
+  box-shadow: inset 3px 0 0 var(--agent-color);
+}
+
+.focus-view__title {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.focus-view__role {
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.focus-view .node-cwd {
+  max-width: 40%;
+}
+
+.focus-view .term-node__body {
+  padding: 12px 6px 6px 14px;
+}
+
+/* ---------- Cartões (zoom baixo) ---------- */
+.agent-card {
+  /* "safe": com pouco espaço, corta embaixo em vez de esconder o título */
+  justify-content: safe center;
+  gap: calc(4px / var(--canvas-zoom));
+  padding: calc(10px / var(--canvas-zoom));
+  cursor: grab;
+  border: 1px solid color-mix(in srgb, var(--agent-color) 30%, transparent);
+}
+
+.agent-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(10px / var(--canvas-zoom));
+  max-width: 100%;
+}
+
+.agent-card .agent-card__glyph {
+  flex: none;
+  width: min(calc(24px / var(--canvas-zoom)), 130px);
+  height: min(calc(24px / var(--canvas-zoom)), 130px);
+  color: var(--agent-color);
+  filter: drop-shadow(0 0 calc(10px / var(--canvas-zoom)) color-mix(in srgb, var(--agent-color) 55%, transparent));
+}
+
+.agent-card__since {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.agent-card__since::before {
+  content: '· ';
+}
+
+.agent-card {
+  overflow: hidden;
+}
+
+.agent-card__tail {
+  flex: none;
+  width: 100%;
+  margin: calc(4px / var(--canvas-zoom)) 0 0;
+  padding: calc(8px / var(--canvas-zoom)) calc(10px / var(--canvas-zoom));
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: min(calc(11px / var(--canvas-zoom)), 56px);
+  line-height: 1.35;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--term-bg) 85%, transparent);
+  border: 1px solid var(--border);
+  border-radius: calc(8px / var(--canvas-zoom));
+}
+
+/* Cada linha do terminal numa linha só, com reticências no fim */
+.agent-card__tail-line {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-card__open {
+  margin-top: calc(4px / var(--canvas-zoom));
+  padding: calc(4px / var(--canvas-zoom)) calc(16px / var(--canvas-zoom));
+  font: inherit;
+  font-size: min(calc(12px / var(--canvas-zoom)), 64px);
+  font-weight: 600;
+  color: var(--agent-color);
+  background: color-mix(in srgb, var(--agent-color) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--agent-color) 45%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.agent-card__open:hover {
+  background: color-mix(in srgb, var(--agent-color) 22%, transparent);
+}
+
+/* ---------- Ligações: mensagem viajando e trabalho em andamento ---------- */
+.neon-edge__trail {
+  fill: var(--edge-pulse);
+  opacity: 0.55;
+}
+
+.neon-edge__trail--2 {
+  opacity: 0.3;
+}
+
+/* Quem recebeu a última mensagem ainda está trabalhando nela: traços correndo na direção dele */
+.neon-edge__flow {
+  fill: none;
+  stroke: var(--edge-flow);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 2 14;
+  opacity: 0.9;
+  animation: edge-flow 0.9s linear infinite;
+  pointer-events: none;
+}
+
+.neon-edge__flow--reverse {
+  animation-direction: reverse;
+}
+
+@keyframes edge-flow {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neon-edge__flow,
+  .term-node.is-working:not(.is-selected):not(:focus-within) {
+    animation: none;
+  }
+}
+
+/* ---------- Símbolo do tipo de agente nos diálogos ---------- */
+.kind-option__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.kind-option__glyph {
+  color: var(--agent-color);
+}
+
+.segmented__option svg {
+  vertical-align: -2px;
+}
+
+/* ---------- Configurações: seções e escolha de tema ---------- */
+.settings__section {
+  margin: 6px 0 -6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.theme-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.theme-option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 8px 10px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.theme-option:hover {
+  border-color: var(--text-dim);
+}
+
+.theme-option.is-active {
+  border-color: var(--accent);
+  box-shadow: var(--glow-cyan);
+}
+
+/* Miniatura de cada tema, com as cores dele (fixas, não as do tema atual) */
+.theme-option__preview {
+  height: 46px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+}
+
+.theme-option__preview span {
+  border-radius: 3px;
+}
+
+.theme-option__preview span:first-child {
+  grid-row: span 2;
+}
+
+.theme-option--neon .theme-option__preview {
+  background: #07070d;
+}
+
+.theme-option--neon .theme-option__preview span:nth-child(1) {
+  background: #11111f;
+  box-shadow: 0 0 0 1px #22e5ff, 0 0 10px rgb(34 229 255 / 0.5);
+}
+
+.theme-option--neon .theme-option__preview span:nth-child(2) {
+  background: #a855f7;
+}
+
+.theme-option--neon .theme-option__preview span:nth-child(3) {
+  background: #ff2bd6;
+}
+
+.theme-option--sobrio .theme-option__preview {
+  background: #0e0f13;
+}
+
+.theme-option--sobrio .theme-option__preview span:nth-child(1) {
+  background: #181a21;
+  box-shadow: 0 0 0 1px #6fb6d0;
+}
+
+.theme-option--sobrio .theme-option__preview span:nth-child(2) {
+  background: #9a8fd4;
+}
+
+.theme-option--sobrio .theme-option__preview span:nth-child(3) {
+  background: #74c49b;
+}
+
+.theme-option--claro .theme-option__preview {
+  background: #eef0f5;
+}
+
+.theme-option--claro .theme-option__preview span:nth-child(1) {
+  background: #11111f;
+  box-shadow: 0 0 0 1px #c5cad6;
+}
+
+.theme-option--claro .theme-option__preview span:nth-child(2) {
+  background: #ffffff;
+  box-shadow: 0 0 0 1px #dcdfe7;
+}
+
+.theme-option--claro .theme-option__preview span:nth-child(3) {
+  background: #0a8fb0;
+}
+
+/* Com o painel de foco aberto, a barra de ferramentas vai para o meio da parte livre do canvas */
+.space:has(.focus-view--panel) .toolbar {
+  left: calc((100% - min(62%, 1200px) - 24px) / 2);
+}
+
+.space:has(.focus-view--panel) .minimap,
+.space:has(.focus-view--full) .toolbar,
+.space:has(.focus-view--full) .minimap {
+  display: none;
+}
+
+/* ---------- Diálogos que rolam ---------- */
+.dialog:focus {
+  outline: none;
+}
+
+.dialog--scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.dialog--scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}

@@ -21,6 +21,11 @@ export function focusNode(rf: ReactFlowInstance<AppNode>, id: string): void {
 
 // Aproxima e põe o cursor no terminal, pronto para digitar.
 export function focusTerminal(rf: ReactFlowInstance<AppNode>, id: string): void {
+  // Com o modo foco aberto, troca o terminal mostrado nele
+  if (useWorkspace.getState().focused) {
+    openFocus(id)
+    return
+  }
   focusNode(rf, id)
   setTimeout(() => {
     // Se nesse meio-tempo a pessoa abriu a paleta, um diálogo ou outro campo, não rouba o foco
@@ -32,13 +37,20 @@ export function focusTerminal(rf: ReactFlowInstance<AppNode>, id: string): void 
   }, ZOOM_DURATION_MS + 20)
 }
 
-// Terminal "atual": o que tem o cursor ou, senão, o selecionado.
+// Terminal "atual": o que tem o cursor (no canvas ou no modo foco), o aberto no modo foco ou o selecionado.
 export function currentTerminalId(): string | undefined {
-  const { nodes } = useWorkspace.getState()
-  const focused = document.activeElement?.closest<HTMLElement>('.react-flow__node')?.dataset.id
-  const isTerminal = (id?: string): boolean => nodes.some((n) => n.id === id && n.type === 'terminal')
-  if (isTerminal(focused)) return focused
+  const { nodes, focused } = useWorkspace.getState()
+  const withCursor = document.activeElement?.closest<HTMLElement>('[data-terminal-id]')?.dataset.terminalId
+  const isTerminal = (id?: string | null): boolean => nodes.some((n) => n.id === id && n.type === 'terminal')
+  if (isTerminal(withCursor)) return withCursor
+  if (isTerminal(focused)) return focused!
   return nodes.find((n) => n.selected && n.type === 'terminal')?.id
+}
+
+// Abre o terminal grande, fora do canvas, já pronto para digitar.
+export function openFocus(id: string): void {
+  useWorkspace.getState().setFocused(id)
+  setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.focus-view .xterm-helper-textarea`)?.focus(), 80)
 }
 
 // Nós que estão inteiramente dentro do grupo.

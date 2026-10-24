@@ -10,6 +10,8 @@ import {
   type TerminalHost
 } from '@shared/ipc'
 import { defaultAgentTitle, useWorkspace, type AppNode } from '../store/workspace'
+import { AGENT_STYLE } from '../agents'
+import { AgentGlyph } from '../components/AgentGlyph'
 import { viewportCenter } from './actions'
 
 const HOST_FIELDS: Record<HostType, { label: string; placeholder: string } | null> = {
@@ -108,9 +110,13 @@ function NewAgentForm(): React.JSX.Element {
                 type="button"
                 key={k.kind}
                 className={`kind-option${kind === k.kind ? ' is-active' : ''}`}
+                style={{ '--agent-color': AGENT_STYLE[k.kind].color } as React.CSSProperties}
                 onClick={() => setKind(k.kind)}
               >
-                <span className="kind-option__name">{AGENT_LABELS[k.kind]}</span>
+                <span className="kind-option__name">
+                  <AgentGlyph kind={k.kind} size={14} className="kind-option__glyph" />
+                  {AGENT_LABELS[k.kind]}
+                </span>
                 <span className="kind-option__hint">{k.hint}</span>
               </button>
             ))}

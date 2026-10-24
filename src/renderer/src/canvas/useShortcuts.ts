@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { cycleWorkspace } from '../store/persistence'
-import { currentTerminalId, fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
+import { currentTerminalId, fitAll, focusNode, focusTerminal, openFocus, viewportCenter } from './actions'
 
 const inTerminal = (): boolean => Boolean(document.activeElement?.closest('.xterm'))
 
@@ -57,6 +57,15 @@ export function useShortcuts(): void {
         case 'PageUp':
           cycleWorkspace(-1)
           break
+        case 'KeyF': {
+          // Abre o terminal atual grande ou volta ao canvas
+          if (ws.focused) ws.setFocused(null)
+          else {
+            const id = currentTerminalId()
+            if (id) openFocus(id)
+          }
+          break
+        }
         case 'Digit0':
           fitAll(rf)
           break

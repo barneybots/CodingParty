@@ -43,12 +43,21 @@ de carregar.
 - **Grupo:** `+ Grupo`, ou selecione nós e aperte `Ctrl+Shift+G`. Arrastar o título do grupo leva junto tudo que está dentro.
 - **Ligar:** passe o mouse num nó e arraste um dos pontos das bordas até outro nó.
   Só terminais ligados conversam; um terminal ligado a uma nota pode ler e escrever nela.
-- **Renomear:** duplo clique no título. **Apagar:** `×` no cabeçalho, ou selecione e aperte `Delete`.
+- **Renomear:** duplo clique no título. **Apagar:** `Fechar terminal` no menu `⋯` do cabeçalho, ou selecione e aperte `Delete`.
+- **Menu ⋯ do terminal:** abrir grande, zoom 100%, reiniciar, abrir a pasta no Explorador, copiar o caminho e fechar.
 - **Copiar e colar no terminal:** como no Windows Terminal. `Ctrl+C` com texto selecionado copia (sem seleção,
   interrompe o programa), `Ctrl+V` cola, e o botão direito copia a seleção ou cola.
-- **Configurações** (⚙ na barra de título): tamanho da fonte, notificações, continuar conversas e liberar as
-  ferramentas do SpacePart no Claude Code. Erros ficam em `%APPDATA%\SpacePart\logs\`.
+- **Configurações** (ícone de engrenagem na barra de título): tema, fonte e tamanho dos terminais, notificações,
+  continuar conversas, ferramentas do SpacePart no Claude Code e segundo cérebro. Erros ficam em `%APPDATA%\SpacePart\logs\`.
 - **Zoom 100% no nó:** duplo clique no cabeçalho ou `Ctrl+Shift+1`. O terminal fica nítido e a seleção de texto, precisa.
+
+### Modo foco
+
+Para ler e digitar com conforto, abra o terminal grande, fora do zoom do canvas: botão de tela no cabeçalho,
+`Abrir` no cartão, duplo clique no cartão ou `Ctrl+Shift+F`. Ele abre como um painel ao lado do canvas (que continua
+usável, dá para acompanhar e abrir outros agentes) ou na tela toda. `Ctrl+Shift+F` ou o `×` do painel voltam ao canvas.
+O `Esc` continua indo para o agente (o Claude Code usa a tecla para interromper). É o mesmo processo: o histórico
+aparece e nada se perde ao abrir ou fechar.
 
 ### Papéis
 
@@ -110,9 +119,20 @@ Passar o mouse numa ligação mostra a última mensagem que passou por ela.
 
 ### Visual
 
-Cada tipo de agente tem cor e símbolo próprios (Claude Code laranja ✳, Freebuff verde ϟ, OpenCode cinza ▣,
-Codex azul ◇, shell ciano). Com o canvas afastado (abaixo de 45%), os terminais viram cartões legíveis com nome,
-papel, estado e a última mensagem; duplo clique num cartão volta ao terminal.
+Cada tipo de agente tem cor e símbolo próprios (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul,
+shell ciano). Com o canvas afastado (abaixo de 60%), os terminais viram cartões legíveis com nome, tipo, modelo,
+papel, estado há quanto tempo, a última mensagem e as duas últimas linhas do terminal; o cartão arrasta como o
+cabeçalho e o `Abrir` leva ao modo foco.
+
+- **Agente trabalhando:** a borda respira na cor do agente.
+- **Mensagens:** uma luz com rastro corre pela ligação a cada mensagem; enquanto quem recebeu está trabalhando
+  no pedido, traços continuam correndo na direção dele.
+- **Minimapa:** cada agente aparece na cor do estado (ciano trabalhando, âmbar esperando você, verde apagado parado).
+- **Terminal estreito:** OpenCode e Freebuff precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
+  abrem com a largura certa; num terminal estreito aparece `↔ estreito` no cabeçalho, e um clique alarga.
+- **Temas:** Neon (o original), Escuro sóbrio (sem brilho, cores discretas) e Claro (os terminais continuam escuros,
+  porque os agentes desenham pensando em fundo escuro). Também dá para escolher a fonte dos terminais e o tamanho
+  de um terminal novo (compacto, normal ou grande).
 
 ### Portals
 
@@ -171,6 +191,7 @@ Quando um agente trabalha e para enquanto você está olhando outra coisa, ele f
 | `Ctrl+Shift+PageUp` / `PageDown` | Workspace anterior / próximo |
 | `Ctrl+Shift+0` | Visão geral |
 | `Ctrl+Shift+1` | Zoom 100% no nó atual |
+| `Ctrl+Shift+F` | Abrir o terminal atual grande (modo foco) / voltar ao canvas |
 
 Os workspaces ficam em `%APPDATA%\SpacePart\workspaces\` e os papéis em `%APPDATA%\SpacePart\roles.json`.
 

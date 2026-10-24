@@ -118,7 +118,10 @@ const api = {
   log: {
     error: (message: string): void => ipcRenderer.send(IPC.logError, message),
     openFolder: (): void => ipcRenderer.send(IPC.openLogs)
-  }
+  },
+
+  // Abre uma pasta do computador no Explorador de Arquivos
+  openFolder: (path: string): void => ipcRenderer.send(IPC.openFolder, path)
 }
 
 export type SpacePartApi = typeof api

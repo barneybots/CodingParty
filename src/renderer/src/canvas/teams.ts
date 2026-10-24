@@ -88,7 +88,7 @@ export interface TeamBlueprint {
   links: [string, string][]
 }
 
-const TERMINAL = { width: 640, height: 400 }
+const DEFAULT_TERMINAL = { width: 680, height: 420 }
 const GAP = 60
 const COLUMNS = 2
 
@@ -99,15 +99,25 @@ export interface MemberChoice {
 }
 
 // Monta as posições relativas: membros em grade (o líder primeiro), nota e portal embaixo.
-export function buildTeam(template: TeamTemplate, choices: MemberChoice[], cwd: string): TeamBlueprint {
+// sizeOf dá o tamanho de um terminal de cada tipo (o padrão das Configurações, alargado se precisar).
+export function buildTeam(
+  template: TeamTemplate,
+  choices: MemberChoice[],
+  cwd: string,
+  sizeOf: (kind: AgentKind) => { width: number; height: number } = () => DEFAULT_TERMINAL
+): TeamBlueprint {
+  const picked = template.members.map((m, i) => choices[i] ?? { kind: m.kind ?? 'claude', model: m.model })
+  const sizes = picked.map((c) => sizeOf(c.kind))
+  // Uma grade só: cada célula do tamanho do maior terminal
+  const TERMINAL = { width: Math.max(...sizes.map((s) => s.width)), height: Math.max(...sizes.map((s) => s.height)) }
   const items: TeamItem[] = template.members.map((m, i) => {
-    const { kind, model } = choices[i] ?? { kind: m.kind ?? 'claude', model: m.model }
+    const { kind, model } = picked[i]
     return {
       key: `m${i}`,
       type: 'terminal',
       x: (i % COLUMNS) * (TERMINAL.width + GAP),
       y: Math.floor(i / COLUMNS) * (TERMINAL.height + GAP),
-      ...TERMINAL,
+      ...sizes[i],
       data: { title: m.title, kind, cwd, roleId: m.roleId, ...(kind === 'claude' && model ? { model } : {}) }
     }
   })

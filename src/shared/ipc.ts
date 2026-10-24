@@ -35,14 +35,33 @@ export interface Prefs {
   autoAllowSpacepartTools: boolean
   // Pasta do segundo cérebro (notas do Obsidian), usada pelos papéis que pedem
   secondBrainPath: string
+  // Aparência
+  theme: ThemeId
+  terminalFont: string
+  terminalSize: TerminalSizePref
 }
+
+export type ThemeId = 'neon' | 'sobrio' | 'claro'
+export type TerminalSizePref = 'compacto' | 'normal' | 'grande'
+
+export const THEMES: { id: ThemeId; label: string; hint: string }[] = [
+  { id: 'neon', label: 'Neon', hint: 'Escuro com brilho neon (o original)' },
+  { id: 'sobrio', label: 'Escuro sóbrio', hint: 'Escuro, sem brilho, cores discretas' },
+  { id: 'claro', label: 'Claro', hint: 'Fundo claro; os terminais continuam escuros' }
+]
+
+// Fontes mono comuns no Windows; as que não estiverem instaladas caem na próxima da lista
+export const TERMINAL_FONTS = ['Cascadia Code', 'Cascadia Mono', 'Consolas', 'JetBrains Mono', 'Fira Code']
 
 export const DEFAULT_PREFS: Prefs = {
   terminalFontSize: 13,
   notifications: true,
   resumeConversations: true,
   autoAllowSpacepartTools: true,
-  secondBrainPath: ''
+  secondBrainPath: '',
+  theme: 'neon',
+  terminalFont: 'Cascadia Code',
+  terminalSize: 'normal'
 }
 
 // Situação da pasta do segundo cérebro (Configurações)
@@ -254,7 +273,8 @@ export const IPC = {
   logError: 'log:error',
   appReady: 'app:ready',
   secondBrainCheck: 'brain:check',
-  openLogs: 'log:open-folder'
+  openLogs: 'log:open-folder',
+  openFolder: 'shell:open-folder'
 } as const
 
 export const AGENT_LABELS: Record<AgentKind, string> = {

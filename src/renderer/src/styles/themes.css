@@ -1,0 +1,120 @@
+/* Temas além do Neon (o padrão, em theme.css). Cada tema só troca os tokens;
+   o tema vem das Configurações e fica em <html data-theme="...">. */
+
+/* ---------- Escuro sóbrio: mesmo fundo escuro, cores discretas e sem brilho ---------- */
+:root[data-theme='sobrio'] {
+  --bg: #0e0f13;
+  --bg-elevated: #15171d;
+  --panel: #181a21;
+  --panel-header: #1d2028;
+  --border: #272a33;
+  --border-strong: #353945;
+
+  --text: #e3e5ea;
+  --text-muted: #969aa6;
+  --text-dim: #636774;
+
+  --neon-cyan: #6fb6d0;
+  --neon-violet: #9a8fd4;
+  --neon-pink: #d5799f;
+  --neon-green: #74c49b;
+  --neon-amber: #d8b35f;
+
+  --glow-cyan: 0 0 0 1px rgb(111 182 208 / 0.6);
+  --glow-violet: 0 0 0 1px rgb(154 143 212 / 0.55);
+
+  --space-glow-1: transparent;
+  --space-glow-2: transparent;
+  --grid-dot: rgb(150 154 166 / 0.16);
+  --minimap-mask: rgb(14 15 19 / 0.7);
+
+  --term-bg: #15171c;
+  --note-bg: #1b1a16;
+  --note-header: #211f1a;
+
+  --edge-from: #6fb6d0;
+  --edge-to: #9a8fd4;
+  --edge-pulse: #e3e5ea;
+  --edge-flow: #a9d6e6;
+
+  --agent-claude: #d99272;
+  --agent-codex: #8fa9d6;
+  --agent-opencode: #b4b7c2;
+  --agent-freebuff: #7cc49e;
+  --agent-shell: #6fb6d0;
+}
+
+:root[data-theme='sobrio'] .neon-edge__glow {
+  opacity: 0.08;
+}
+
+:root[data-theme='sobrio'] .status-dot {
+  box-shadow: none;
+}
+
+/* ---------- Claro: interface clara; os terminais continuam escuros ---------- */
+:root[data-theme='claro'] {
+  color-scheme: light;
+
+  --bg: #eef0f5;
+  --bg-elevated: #ffffff;
+  --panel: #ffffff;
+  --panel-header: #f6f7fa;
+  --border: #dcdfe7;
+  --border-strong: #c5cad6;
+
+  --text: #1c1f2a;
+  --text-muted: #596075;
+  --text-dim: #8a90a2;
+
+  --neon-cyan: #0a8fb0;
+  --neon-violet: #7a3fe0;
+  --neon-pink: #c8237f;
+  --neon-green: #0f9a63;
+  --neon-amber: #b77a06;
+
+  --glow-cyan: 0 0 0 1px rgb(10 143 176 / 0.55), 0 6px 18px rgb(10 143 176 / 0.14);
+  --glow-violet: 0 0 0 1px rgb(122 63 224 / 0.5), 0 6px 18px rgb(122 63 224 / 0.12);
+
+  --space-glow-1: rgb(122 63 224 / 0.06);
+  --space-glow-2: rgb(10 143 176 / 0.06);
+  --grid-dot: rgb(89 96 117 / 0.22);
+  --backdrop: rgb(28 31 42 / 0.35);
+  --minimap-mask: rgb(238 240 245 / 0.7);
+
+  --note-bg: #fff8e1;
+  --note-header: #fdf0c4;
+  --note-text: #3b3220;
+
+  --error-text: #b4235f;
+
+  --edge-from: #0a8fb0;
+  --edge-to: #7a3fe0;
+  --edge-pulse: #7a3fe0;
+  --edge-flow: #0a8fb0;
+
+  --agent-claude: #d9652c;
+  --agent-codex: #2f6fd6;
+  --agent-opencode: #5b6176;
+  --agent-freebuff: #0f9a63;
+  --agent-shell: #0a8fb0;
+}
+
+/* Os terminais são escuros também no tema claro: textos e bordas de dentro voltam ao escuro */
+:root[data-theme='claro'] .term-node__body,
+:root[data-theme='claro'] .term-node__away {
+  color: #c9c9de;
+}
+
+:root[data-theme='claro'] .neon-edge__glow {
+  opacity: 0.12;
+}
+
+:root[data-theme='claro'] .status-dot {
+  box-shadow: none;
+}
+
+:root[data-theme='claro'] .node-header,
+:root[data-theme='claro'] .focus-view__header {
+  border-bottom-color: var(--border);
+}

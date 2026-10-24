@@ -1,4 +1,5 @@
 import type { FloorResult, WorkspaceMeta } from '@shared/ipc'
+import { applyTheme } from '../components/theme'
 import { useWorkspace } from './workspace'
 
 // Liga o estado do canvas ao disco e ao AgentBus:
@@ -45,6 +46,7 @@ export async function initWorkspace(): Promise<void> {
 
   const [roles, current, prefs] = await Promise.all([api().roles.load(), api().workspace.current(), api().prefs.get()])
   useWorkspace.getState().setRoles(roles)
+  applyTheme(prefs.theme)
   useWorkspace.setState({ prefs })
   await offerNewRole('cerebro')
   await refreshList()

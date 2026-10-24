@@ -134,7 +134,7 @@
   outline: none;
   border: 1px dashed var(--shape-color);
   border-radius: var(--radius-sm);
-  background: rgb(7 7 13 / 0.6);
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
   user-select: text;
   cursor: text;
 }
@@ -199,7 +199,7 @@
   align-items: center;
   gap: 3px;
   padding: 5px;
-  background: rgb(13 13 24 / 0.88);
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -322,7 +322,7 @@
 }
 
 .dialog__error {
-  color: #ffd1e0;
+  color: var(--error-text);
   background: rgb(255 77 126 / 0.12);
   border: 1px solid rgb(255 77 126 / 0.4);
 }

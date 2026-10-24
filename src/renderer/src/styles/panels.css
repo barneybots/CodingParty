@@ -369,7 +369,7 @@
   width: min(760px, calc(100% - 32px));
   display: flex;
   flex-direction: column;
-  background: rgb(13 13 24 / 0.96);
+  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
   backdrop-filter: blur(12px);
   border: 1px solid transparent;
   border-radius: var(--radius-lg);

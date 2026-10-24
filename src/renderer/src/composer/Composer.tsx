@@ -4,6 +4,7 @@ import { AGENT_LABELS } from '@shared/ipc'
 import { terminalsInside, useWorkspace, type AppNode, type GroupFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { focusTerminal } from '../canvas/actions'
 import { expandMentions, fold, mentionables } from './mentions'
+import { Icon } from '../components/Icon'
 
 const IMAGE_EXT: Record<string, string> = {
   'image/png': 'png',
@@ -166,7 +167,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
         <span className="node-spacer" />
         <span className="composer__saved">{draft ? 'rascunho salvo' : ''}</span>
         <button className="icon-button" title="Fechar (Esc). O rascunho fica salvo." onClick={closeComposer}>
-          ×
+          <Icon name="close" size={14} />
         </button>
       </header>
 

@@ -1,17 +1,20 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { NodeResizer, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { AGENT_LABELS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
-import { AGENT_STYLE } from '../agents'
-import { TerminalView } from '../terminal/TerminalView'
-import { useWorkspace, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { AGENT_LABELS, CLAUDE_MODELS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
+import { AGENT_STYLE, MIN_COLS, minWidthFor } from '../agents'
+import { AgentGlyph } from '../components/AgentGlyph'
+import { Icon } from '../components/Icon'
+import { TerminalView, terminalText } from '../terminal/TerminalView'
+import { nodeSize, useWorkspace, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
+import { NodeMenu } from './NodeMenu'
 import { ModelChip } from './ModelChip'
 import { RoleChip } from './RoleChip'
-import { confirmRemove, focusNode } from './actions'
+import { confirmRemove, focusNode, openFocus } from './actions'
 
 // Abaixo deste zoom o texto do terminal fica ilegível: o nó vira um cartão
-export const CARD_ZOOM = 0.45
+export const CARD_ZOOM = 0.6
 
 const folderName = (cwd: string): string => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
 
@@ -39,6 +42,8 @@ export const TerminalNode = memo(function TerminalNode({
   const attention = useWorkspace((s) => s.attention[id] === true)
   const hasDraft = useWorkspace((s) => Boolean(s.drafts[id]))
   const fontSize = useWorkspace((s) => s.prefs.terminalFontSize)
+  const fontFamily = useWorkspace((s) => s.prefs.terminalFont)
+  const isFocused = useWorkspace((s) => s.focused === id)
   const roleName = useWorkspace((s) => s.roles.find((r) => r.id === data.roleId)?.name)
   // OpenCode e Freebuff retomam "a última conversa da pasta": com outro agente do mesmo tipo
   // na mesma pasta, os dois pegariam a mesma. Aí cada um começa do zero.
@@ -46,9 +51,10 @@ export const TerminalNode = memo(function TerminalNode({
     s.nodes.some((n) => n.id !== id && n.type === 'terminal' && n.data.kind === data.kind && n.data.cwd === data.cwd)
   )
   const isCard = useStore((s) => s.transform[2] < CARD_ZOOM)
-  const { renameNode, removeNodes, setTerminalRole, setTerminalModel, clearAttention, openComposer } =
+  const { renameNode, removeNodes, setTerminalRole, setTerminalModel, setNodeWidth, setFocused, clearAttention, openComposer } =
     useWorkspace.getState()
   const agent = AGENT_STYLE[data.kind]
+  const isLocal = !data.host || data.host.type === 'local'
 
   // Cada reinício monta um TerminalView novo com o mesmo id de processo
   const [generation, setGeneration] = useState(0)
@@ -56,6 +62,10 @@ export const TerminalNode = memo(function TerminalNode({
   // Papel e modelo com que o processo atual foi iniciado
   const [spawnedRoleId, setSpawnedRoleId] = useState(data.roleId)
   const [spawnedModel, setSpawnedModel] = useState(data.model)
+  // Colunas que cabem hoje (para avisar quando o agente precisa de mais)
+  const [cols, setCols] = useState<number>()
+  const minCols = MIN_COLS[data.kind]
+  const narrow = !isFocused && cols !== undefined && minCols > 0 && cols < minCols
 
   const restart = (): void => {
     window.spacepart.pty.kill(id)
@@ -69,17 +79,26 @@ export const TerminalNode = memo(function TerminalNode({
     if (confirmRemove([id])) removeNodes([id])
   }
 
+  // Alarga o nó o bastante para as colunas que o agente pede (proporção da largura atual)
+  const widen = (): void => {
+    const node = rf.getNode(id)
+    if (!node || !cols) return
+    const width = nodeSize(node).width
+    setNodeWidth(id, Math.max(minWidthFor(data.kind, fontSize), Math.ceil((width * minCols) / cols) + 12))
+  }
+
   const state = exited ? 'off' : attention ? 'attention' : status === 'working' ? 'working' : 'idle'
   const stateLabel = { off: 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', idle: 'Parado' }[state]
+  const modelLabel = data.kind === 'claude' ? CLAUDE_MODELS.find((m) => m.id === data.model && m.id)?.label : undefined
 
   return (
     <div
-      className={`term-node${selected ? ' is-selected' : ''}${attention ? ' needs-attention' : ''}`}
+      className={`term-node${selected ? ' is-selected' : ''}${attention ? ' needs-attention' : ''}${status === 'working' && !exited ? ' is-working' : ''}`}
       style={{ '--agent-color': agent.color } as React.CSSProperties}
       onMouseDown={() => clearAttention(id)}
     >
       <NodeResizer
-        minWidth={360}
+        minWidth={Math.max(360, Math.min(minWidthFor(data.kind, fontSize), 900))}
         minHeight={200}
         isVisible={selected}
         lineClassName="node-resize-line"
@@ -92,16 +111,16 @@ export const TerminalNode = memo(function TerminalNode({
       >
         <span className={`status-dot status-dot--${state}`} title={stateLabel} />
         <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
-        <span className="kind-chip">
-          <span className="kind-chip__glyph">{agent.glyph}</span>
-          {AGENT_LABELS[data.kind]}
+        <span className="kind-chip" title={AGENT_LABELS[data.kind]}>
+          <AgentGlyph kind={data.kind} size={12} />
+          <span className="kind-chip__label">{AGENT_LABELS[data.kind]}</span>
         </span>
         {data.host && data.host.type !== 'local' && (
           <span className="host-chip" title={hostDescription(data.host)}>
             {HOST_LABELS[data.host.type]}
           </span>
         )}
-        {data.kind === 'claude' && (!data.host || data.host.type === 'local') && (
+        {data.kind === 'claude' && isLocal && (
           <ModelChip
             model={data.model}
             onChange={(model) => setTerminalModel(id, model)}
@@ -116,6 +135,15 @@ export const TerminalNode = memo(function TerminalNode({
             pendingRestart={data.kind !== 'shell' && !exited && spawnedRoleId !== data.roleId}
           />
         )}
+        {narrow && (
+          <button
+            className="narrow-chip nodrag"
+            title={`${AGENT_LABELS[data.kind]} precisa de ${minCols} colunas e aqui cabem ${cols}: a tela dele pode embaralhar. Clique para alargar.`}
+            onClick={widen}
+          >
+            ↔ estreito
+          </button>
+        )}
         {data.cwd && (
           <span className="node-cwd" title={data.cwd}>
             {folderName(data.cwd)}
@@ -127,80 +155,167 @@ export const TerminalNode = memo(function TerminalNode({
           title={hasDraft ? 'Prompt Composer (há um rascunho) · Ctrl+Shift+Espaço' : 'Prompt Composer · Ctrl+Shift+Espaço'}
           onClick={() => openComposer(id)}
         >
-          ✎
+          <Icon name="pencil" size={15} />
         </button>
-        <button className="icon-button nodrag" title="Reiniciar" onClick={restart}>
-          ↻
+        <button
+          className={`icon-button nodrag${isFocused ? ' is-open' : ''}`}
+          title={isFocused ? 'Voltar ao canvas · Ctrl+Shift+F' : 'Abrir grande (modo foco) · Ctrl+Shift+F'}
+          onClick={() => (isFocused ? setFocused(null) : openFocus(id))}
+        >
+          <Icon name="focus" size={15} />
         </button>
-        <button className="icon-button icon-button--danger nodrag" title="Fechar terminal" onClick={close}>
-          ×
-        </button>
+        <NodeMenu
+          items={[
+            { label: 'Abrir grande', icon: 'focus', hint: 'Ctrl+Shift+F', onClick: () => openFocus(id) },
+            { label: 'Zoom 100% aqui', icon: 'target', hint: 'Ctrl+Shift+1', onClick: () => focusNode(rf, id) },
+            { label: 'Reiniciar', icon: 'restart', onClick: restart },
+            null,
+            ...(data.cwd && isLocal
+              ? [
+                  { label: 'Abrir a pasta', icon: 'folder' as const, onClick: () => window.spacepart.openFolder(data.cwd) },
+                  { label: 'Copiar o caminho', icon: 'copy' as const, onClick: () => window.spacepart.clipboard.writeText(data.cwd) },
+                  null
+                ]
+              : []),
+            { label: 'Fechar terminal', icon: 'close', danger: true, onClick: close }
+          ]}
+        />
       </header>
-      <TerminalView
-        key={generation}
-        id={id}
-        workspaceId={workspaceId}
-        kind={data.kind}
-        cwd={data.cwd}
-        roleId={data.roleId}
-        host={data.host}
-        model={data.model}
-        // Ao reabrir o app, continua a conversa; terminal novo ou reiniciado começa do zero
-        resume={generation === 0 && !wasCreatedThisSession(id) && (data.kind === 'claude' || !sharesFolder)}
-        fontSize={fontSize}
-        autoFocus={generation > 0}
-        onExit={() => setExited(true)}
-        onFocus={() => clearAttention(id)}
-      />
+      {isFocused ? (
+        <div className="term-node__away">
+          <Icon name="focus" size={28} />
+          <span>Aberto em modo foco</span>
+          <button className="button nodrag" onClick={() => setFocused(null)}>
+            Voltar para cá
+          </button>
+        </div>
+      ) : (
+        <TerminalView
+          key={generation}
+          id={id}
+          workspaceId={workspaceId}
+          kind={data.kind}
+          cwd={data.cwd}
+          roleId={data.roleId}
+          host={data.host}
+          model={data.model}
+          // Ao reabrir o app, continua a conversa; terminal novo ou reiniciado começa do zero
+          resume={generation === 0 && !wasCreatedThisSession(id) && (data.kind === 'claude' || !sharesFolder)}
+          fontSize={fontSize}
+          fontFamily={fontFamily}
+          autoFocus={generation > 0}
+          onExit={() => setExited(true)}
+          onFocus={() => clearAttention(id)}
+          onCols={setCols}
+        />
+      )}
       {isCard && (
         <AgentCard
           id={id}
           title={data.title}
-          glyph={agent.glyph}
-          subtitle={[AGENT_LABELS[data.kind], roleName].filter(Boolean).join(' · ')}
+          kind={data.kind}
+          subtitle={[AGENT_LABELS[data.kind], modelLabel, roleName].filter(Boolean).join(' · ')}
           state={state}
           stateLabel={stateLabel}
-          onOpen={() => focusNode(rf, id)}
+          live={!isFocused}
+          onOpen={() => openFocus(id)}
         />
       )}
     </div>
   )
 })
 
-// Com o canvas afastado, o terminal vira um cartão legível: nome, tipo, estado e a última
-// mensagem trocada pelo SpacePart. O tamanho do texto compensa o zoom (ver --canvas-zoom).
+// "há 3 min", atualizado sozinho
+function useSince(since: number | undefined): string {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!since) return
+    const timer = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(timer)
+  }, [since])
+  if (!since) return ''
+  const min = Math.floor((now - since) / 60_000)
+  if (min < 1) return 'agora'
+  if (min < 60) return `há ${min} min`
+  return `há ${Math.floor(min / 60)} h`
+}
+
+// Últimas linhas com texto do terminal, lidas de tempos em tempos enquanto o cartão aparece
+function useTerminalTail(id: string, enabled: boolean, lines = 2): string[] {
+  const [tail, setTail] = useState<string[]>([])
+  useEffect(() => {
+    if (!enabled) return
+    const read = (): void => {
+      const text = terminalText(id, 80)
+        .split('\n')
+        .map((l) => l.trimEnd())
+        // Linhas só de moldura (─│╭) não dizem nada no cartão
+        .filter((l) => /[\p{L}\p{N}]/u.test(l))
+      const next = text.slice(-lines).map((l) => l.trim())
+      // Só atualiza se mudou (evita redesenhar o cartão a cada leitura)
+      setTail((prev) => (prev.join('\n') === next.join('\n') ? prev : next))
+    }
+    read()
+    const timer = setInterval(read, 1500)
+    return () => clearInterval(timer)
+  }, [id, enabled, lines])
+  return tail
+}
+
+// Com o canvas afastado, o terminal vira um cartão legível: nome, tipo, estado, a última
+// mensagem trocada pelo SpacePart e as últimas linhas do terminal. O tamanho do texto
+// compensa o zoom (ver --canvas-zoom). Arrasta como o cabeçalho; duplo clique abre grande.
 function AgentCard({
   id,
   title,
-  glyph,
+  kind,
   subtitle,
   state,
   stateLabel,
+  live,
   onOpen
 }: {
   id: string
   title: string
-  glyph: string
+  kind: TerminalFlowNode['data']['kind']
   subtitle: string
   state: string
   stateLabel: string
+  live: boolean
   onOpen(): void
 }): React.JSX.Element {
   const last = useWorkspace((s) => s.activity.find((a) => a.from === id || a.to === id))
+  const since = useSince(useWorkspace((s) => s.statusSince[id]))
+  const tail = useTerminalTail(id, live)
   return (
-    <div className={`agent-card agent-card--${state}`} onDoubleClick={onOpen} title="Duplo clique para abrir">
-      <div className="agent-card__glyph">{glyph}</div>
-      <div className="agent-card__title">{title}</div>
+    <div className={`agent-card agent-card--${state} node-drag`} onDoubleClick={onOpen} title="Duplo clique para abrir grande">
+      <div className="agent-card__head">
+        <AgentGlyph kind={kind} className="agent-card__glyph" />
+        <div className="agent-card__title">{title}</div>
+      </div>
       <div className="agent-card__subtitle">{subtitle}</div>
       <div className="agent-card__state">
         <span className={`status-dot status-dot--${state}`} />
         {stateLabel}
+        {since && state !== 'off' && <span className="agent-card__since">{since}</span>}
       </div>
       {last && (
         <div className="agent-card__last">
           {last.from === id ? `→ ${last.toTitle}` : `${last.fromTitle} →`} {last.summary}
         </div>
       )}
+      {tail.length > 0 && (
+        <div className="agent-card__tail">
+          {tail.map((line, i) => (
+            <div key={i} className="agent-card__tail-line">
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+      <button className="agent-card__open nodrag" onClick={onOpen}>
+        Abrir
+      </button>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../store/workspace'
 import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace } from '../store/persistence'
+import { Icon } from './Icon'
 
 // Nome do workspace na barra de título; clicar abre a lista para trocar, criar, renomear ou apagar.
 export function WorkspaceSwitcher(): React.JSX.Element {
@@ -73,11 +74,11 @@ export function WorkspaceSwitcher(): React.JSX.Element {
                   {w.name}
                 </button>
                 <button className="icon-button" title="Renomear" onClick={() => setEditing({ id: w.id, value: w.name })}>
-                  ✎
+                  <Icon name="pencil" size={14} />
                 </button>
                 {workspaces.length > 1 && (
                   <button className="icon-button icon-button--danger" title="Apagar" onClick={() => remove(w.id, w.name, Boolean(w.floor))}>
-                    ×
+                    <Icon name="close" size={14} />
                   </button>
                 )}
               </div>

@@ -3,6 +3,7 @@ import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { useWorkspace, type NoteFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
+import { Icon } from '../components/Icon'
 
 export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps<NoteFlowNode>): React.JSX.Element {
   const renameNode = useWorkspace((s) => s.renameNode)
@@ -35,7 +36,7 @@ export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps
         <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
         <span className="node-spacer" />
         <button className="icon-button icon-button--danger nodrag" title="Apagar nota" onClick={() => removeNodes([id])}>
-          ×
+          <Icon name="close" size={14} />
         </button>
       </header>
       <textarea

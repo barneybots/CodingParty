@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { SecondBrainInfo } from '@shared/ipc'
+import { useEffect, useRef, useState } from 'react'
+import { TERMINAL_FONTS, THEMES, type SecondBrainInfo, type TerminalSizePref } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 
 // Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
@@ -47,6 +47,26 @@ function SecondBrainField({ path, onChange }: { path: string; onChange(path: str
   )
 }
 
+// A fonte está instalada? Mede o texto com ela e com duas fontes genéricas: se bater com as
+// duas, o navegador caiu na genérica e a fonte não existe neste computador.
+function fontInstalled(name: string): boolean {
+  const ctx = document.createElement('canvas').getContext('2d')
+  if (!ctx) return true
+  const sample = 'mmmmmmmmmmlli10OQ@#'
+  return ['monospace', 'serif'].some((generic) => {
+    ctx.font = `16px ${generic}`
+    const base = ctx.measureText(sample).width
+    ctx.font = `16px "${name}", ${generic}`
+    return ctx.measureText(sample).width !== base
+  })
+}
+
+const SIZES: { id: TerminalSizePref; label: string }[] = [
+  { id: 'compacto', label: 'Compacto' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'grande', label: 'Grande' }
+]
+
 export function SettingsDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.settingsOpen)
   return open ? <Settings /> : null
@@ -57,11 +77,76 @@ function Settings(): React.JSX.Element {
   const prefs = useWorkspace((s) => s.prefs)
   const { setPrefs, setSettingsOpen } = useWorkspace.getState()
   const close = (): void => setSettingsOpen(false)
+  // Foco no diálogo ao abrir, para o Esc fechar
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useEffect(() => dialogRef.current?.focus(), [])
+  const [fonts] = useState(() => TERMINAL_FONTS.map((name) => ({ name, installed: fontInstalled(name) })))
+  const theme = THEMES.find((t) => t.id === prefs.theme) ?? THEMES[0]
 
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="dialog" onKeyDown={(e) => e.key === 'Escape' && close()} tabIndex={-1}>
+      <div
+        className="dialog dialog--scroll"
+        ref={dialogRef}
+        onKeyDown={(e) => e.key === 'Escape' && close()}
+        tabIndex={-1}
+      >
         <h2 className="dialog__title">Configurações</h2>
+
+        <h3 className="settings__section">Aparência</h3>
+        <div className="field">
+          <span className="field__label">Tema</span>
+          <div className="theme-picker">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                className={`theme-option theme-option--${t.id}${prefs.theme === t.id ? ' is-active' : ''}`}
+                onClick={() => setPrefs({ theme: t.id })}
+              >
+                <span className="theme-option__preview" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <span className="field__hint">{theme.hint}</span>
+        </div>
+
+        <div className="field">
+          <span className="field__label">Fonte dos terminais</span>
+          <select
+            className="input"
+            value={prefs.terminalFont}
+            onChange={(e) => setPrefs({ terminalFont: e.target.value })}
+            style={{ fontFamily: `"${prefs.terminalFont}", var(--font-mono)` }}
+          >
+            {fonts.map((f) => (
+              <option key={f.name} value={f.name} disabled={!f.installed}>
+                {f.name}
+                {f.installed ? '' : ' (não instalada)'}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <span className="field__label">Tamanho de um terminal novo</span>
+          <div className="segmented">
+            {SIZES.map((s) => (
+              <button
+                key={s.id}
+                className={`segmented__option${prefs.terminalSize === s.id ? ' is-active' : ''}`}
+                onClick={() => setPrefs({ terminalSize: s.id })}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <span className="field__hint">OpenCode e Freebuff abrem um pouco mais largos se precisarem, para a tela deles não embaralhar.</span>
+        </div>
 
         <div className="field">
           <span className="field__label">Tamanho da fonte dos terminais</span>
@@ -84,6 +169,7 @@ function Settings(): React.JSX.Element {
           </div>
         </div>
 
+        <h3 className="settings__section">Agentes</h3>
         <Toggle
           label="Notificações do Windows"
           hint="Avisa quando um agente para de trabalhar e o SpacePart está em segundo plano."
@@ -103,6 +189,7 @@ function Settings(): React.JSX.Element {
           onChange={(autoAllowSpacepartTools) => setPrefs({ autoAllowSpacepartTools })}
         />
 
+        <h3 className="settings__section">Notas</h3>
         <SecondBrainField path={prefs.secondBrainPath} onChange={(secondBrainPath) => setPrefs({ secondBrainPath })} />
 
         <div className="dialog__actions">

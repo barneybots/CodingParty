@@ -17,12 +17,14 @@ import {
 import { Composer } from '../composer/Composer'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
+import { useThemeColors } from '../components/theme'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { ActivityPanel } from './ActivityPanel'
 import { CommandPalette } from './CommandPalette'
 import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
+import { FocusView } from './FocusView'
 import { PortalNode } from './PortalNode'
 import { ShapeNode } from './ShapeNode'
 import { confirmRemove, focusTerminal, nodesInsideGroup } from './actions'
@@ -41,13 +43,8 @@ const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode, po
 const CONNECTABLE = new Set(['terminal-terminal', 'note-terminal', 'portal-terminal'])
 const edgeTypes = { neon: NeonEdge }
 
-const MINIMAP_COLORS: Record<string, [string, string]> = {
-  terminal: ['rgba(34, 229, 255, 0.35)', '#22e5ff'],
-  note: ['rgba(255, 201, 61, 0.45)', '#ffc93d'],
-  frame: ['rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0.5)'],
-  portal: ['rgba(61, 255, 162, 0.3)', '#3dffa2'],
-  shape: ['rgba(139, 139, 167, 0.15)', 'rgba(139, 139, 167, 0.5)']
-}
+// Cor com transparência (as cores do tema vêm como #rrggbb)
+const alpha = (hex: string, a: number): string => `color-mix(in srgb, ${hex} ${Math.round(a * 100)}%, transparent)`
 
 interface PaneMenu {
   screen: XYPosition
@@ -72,6 +69,7 @@ export function Canvas(): React.JSX.Element {
 function CanvasInner(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
   const { nodes, edges, viewport, onNodesChange, onEdgesChange, onConnect, setViewport, setPositions } = useWorkspace()
+  const colors = useThemeColors(useWorkspace((s) => s.prefs.theme))
   const [menu, setMenu] = useState<PaneMenu | null>(null)
   const groupDrag = useRef<GroupDrag | null>(null)
   const spaceRef = useRef<HTMLDivElement>(null)
@@ -153,7 +151,7 @@ function CanvasInner(): React.JSX.Element {
         onBeforeDelete={async ({ nodes: doomed }) => confirmRemove(doomed.map((n) => n.id))}
         isValidConnection={isValidConnection}
         connectionMode={ConnectionMode.Loose}
-        connectionLineStyle={{ stroke: '#22e5ff', strokeWidth: 2 }}
+        connectionLineStyle={{ stroke: colors.line, strokeWidth: 2 }}
         defaultViewport={viewport}
         onMoveEnd={(_, vp) => setViewport(vp)}
         onPaneContextMenu={openMenu}
@@ -162,26 +160,18 @@ function CanvasInner(): React.JSX.Element {
         minZoom={0.15}
         maxZoom={1.5}
         deleteKeyCode={['Delete']}
-        colorMode="dark"
+        colorMode={colors.light ? 'light' : 'dark'}
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="rgba(139, 139, 167, 0.22)" />
-        <MiniMap
-          pannable
-          zoomable
-          className="minimap"
-          nodeColor={(n) => MINIMAP_COLORS[n.type ?? 'terminal'][0]}
-          nodeStrokeColor={(n) => MINIMAP_COLORS[n.type ?? 'terminal'][1]}
-          nodeStrokeWidth={2}
-          nodeBorderRadius={8}
-          maskColor="rgba(7, 7, 13, 0.7)"
-        />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color={colors.grid} />
+        <StateMiniMap colors={colors} />
       </ReactFlow>
 
       <DrawLayer />
       {nodes.length === 0 && <EmptyState />}
       <DrawTools />
       <Toolbar />
+      <FocusView />
       <Composer />
       <ActivityPanel />
       <TeamsDialog />
@@ -209,6 +199,45 @@ function CanvasInner(): React.JSX.Element {
         </div>
       )}
     </div>
+  )
+}
+
+// Minimapa colorido pelo estado de cada agente: trabalhando, esperando você ou parado
+function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> }): React.JSX.Element {
+  const status = useWorkspace((s) => s.status)
+  const attention = useWorkspace((s) => s.attention)
+  const colorOf = (n: AppNode): string => {
+    switch (n.type) {
+      case 'terminal':
+        return attention[n.id] ? colors.amber : status[n.id] === 'working' ? colors.cyan : colors.green
+      case 'note':
+        return colors.amber
+      case 'frame':
+        return colors.violet
+      case 'portal':
+        return colors.green
+      default:
+        return colors.dim
+    }
+  }
+  const fill = (n: AppNode): string => {
+    if (n.type === 'frame') return alpha(colors.violet, 0.08)
+    if (n.type === 'shape') return alpha(colors.dim, 0.15)
+    // Parado fica apagado; quem trabalha ou espera você aparece forte
+    const strong = n.type === 'terminal' && (attention[n.id] || status[n.id] === 'working')
+    return alpha(colorOf(n), strong ? 0.75 : 0.3)
+  }
+  return (
+    <MiniMap
+      pannable
+      zoomable
+      className="minimap"
+      nodeColor={fill}
+      nodeStrokeColor={(n) => (n.type === 'frame' ? alpha(colors.violet, 0.5) : colorOf(n))}
+      nodeStrokeWidth={2}
+      nodeBorderRadius={8}
+      maskColor={colors.mask}
+    />
   )
 }
 

@@ -4,6 +4,7 @@ import type { WebviewTag } from 'electron'
 import { useWorkspace, type PortalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
+import { Icon } from '../components/Icon'
 
 const BLANK = 'about:blank'
 
@@ -84,7 +85,7 @@ export const PortalNode = memo(function PortalNode({ id, data, selected }: NodeP
         <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
         <span className="node-spacer" />
         <button className="icon-button icon-button--danger nodrag" title="Fechar portal" onClick={() => removeNodes([id])}>
-          ×
+          <Icon name="close" size={14} />
         </button>
       </header>
       <div className="portal-node__bar">

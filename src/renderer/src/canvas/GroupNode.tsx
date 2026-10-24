@@ -4,6 +4,7 @@ import { NEON_COLORS } from '@shared/ipc'
 import { terminalsInside, useWorkspace, type GroupFlowNode } from '../store/workspace'
 import { ensureRole } from '../store/persistence'
 import { EditableTitle } from './EditableTitle'
+import { Icon } from '../components/Icon'
 
 // Moldura que agrupa nós. Arrastar o cabeçalho leva junto tudo que está dentro
 // (ver onNodeDrag em Canvas.tsx). O corpo deixa o clique passar para o canvas.
@@ -56,7 +57,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected }: NodePro
         </span>
         {members > 0 && (
           <button className="icon-button nodrag" title="Escrever para todos os agentes do grupo" onClick={() => openComposer(id)}>
-            ✎
+            <Icon name="pencil" size={14} />
           </button>
         )}
         {members > 0 && !hasConductor && (
@@ -69,7 +70,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected }: NodePro
           title="Desfazer grupo (os nós continuam no canvas)"
           onClick={() => removeNodes([id])}
         >
-          ×
+          <Icon name="close" size={14} />
         </button>
       </header>
     </div>

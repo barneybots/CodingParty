@@ -30,6 +30,8 @@ import {
   type WorkspaceFile,
   type WorkspaceMeta
 } from '@shared/ipc'
+import { terminalSizeFor } from '../agents'
+import { applyTheme } from '../components/theme'
 import type { TeamBlueprint } from '../canvas/teams'
 
 export type TerminalFlowNode = Node<TerminalNodeData, 'terminal'>
@@ -41,7 +43,6 @@ export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode | PortalFl
 
 export type DrawTool = 'select' | ShapeKind
 
-export const TERMINAL_SIZE = { width: 640, height: 400 }
 export const NOTE_SIZE = { width: 280, height: 220 }
 export const GROUP_SIZE = { width: 760, height: 520 }
 export const PORTAL_SIZE = { width: 900, height: 600 }
@@ -77,6 +78,8 @@ interface DialogState {
 }
 
 export type AgentStatus = 'working' | 'idle'
+// Modo foco: painel ao lado do canvas ou a tela toda
+export type FocusLayout = 'panel' | 'full'
 
 interface WorkspaceState {
   workspaceId: string
@@ -99,7 +102,12 @@ interface WorkspaceState {
   activityOpen: boolean
   teamsDialogOpen: boolean
   status: Record<string, AgentStatus>
+  // Desde quando cada agente está no estado atual (para "trabalhando há 3 min")
+  statusSince: Record<string, number>
   attention: Record<string, true>
+  // Terminal aberto grande, fora do canvas (modo foco)
+  focused: string | null
+  focusLayout: FocusLayout
   newAgentDialog: DialogState
   composerTarget: string | null
   paletteOpen: boolean
@@ -134,6 +142,7 @@ interface WorkspaceState {
     center: XYPosition
   }): string
   setTerminalModel(id: string, model: ClaudeModel | undefined): void
+  setNodeWidth(id: string, width: number): void
   addNote(center: XYPosition): string
   addGroup(center: XYPosition): string
   groupSelection(): string | null
@@ -157,6 +166,8 @@ interface WorkspaceState {
   setTeamsDialogOpen(open: boolean): void
   setStatus(id: string, status: AgentStatus, notify: boolean): void
   clearAttention(id: string): void
+  setFocused(id: string | null): void
+  setFocusLayout(layout: FocusLayout): void
 
   openNewAgentDialog(position?: XYPosition): void
   closeNewAgentDialog(): void
@@ -281,7 +292,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   activityOpen: false,
   teamsDialogOpen: false,
   status: {},
+  statusSince: {},
   attention: {},
+  focused: null,
+  focusLayout: 'panel',
   newAgentDialog: { open: false },
   composerTarget: null,
   paletteOpen: false,
@@ -298,6 +312,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       workspaceId: id,
       name: ws?.name ?? fallbackName,
       floor: ws?.floor,
+      focused: null,
       drawTool: 'select',
       viewport: ws?.viewport ?? { x: 0, y: 0, zoom: 1 },
       lastCwd: ws?.settings.lastCwd,
@@ -401,11 +416,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   addTerminal({ title, kind, cwd, roleId, host, model, center }) {
     const id = newId('t')
     createdThisSession.add(id)
+    const { terminalSize, terminalFontSize } = get().prefs
+    const size = terminalSizeFor(kind, terminalSize, terminalFontSize)
     const node = withNodeDefaults({
       id,
       type: 'terminal',
-      position: freeSpot(center, TERMINAL_SIZE, get().nodes),
-      ...TERMINAL_SIZE,
+      position: freeSpot(center, size, get().nodes),
+      ...size,
       data: {
         title: uniqueTitle(title, get().nodes),
         kind,
@@ -486,7 +503,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const members = terminalsInside(group, nodes)
     const { x, y } = group.position
     const { width: w, height: h } = nodeSize(group)
-    const T = TERMINAL_SIZE
+    const kind: AgentKind = lastKind === 'shell' ? 'claude' : lastKind
+    const T = terminalSizeFor(kind, get().prefs.terminalSize, get().prefs.terminalFontSize)
     const inner = GROUP_HEADER + GROUP_PADDING
 
     // Para cada lado: onde o regente fica e como o grupo fica depois de crescer
@@ -517,10 +535,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       id,
       type: 'terminal',
       position: side.pos,
-      ...TERMINAL_SIZE,
+      ...T,
       data: {
         title: uniqueTitle(`Regente ${group.data.title}`, nodes),
-        kind: lastKind === 'shell' ? 'claude' : lastKind,
+        kind,
         cwd: members[0]?.data.cwd ?? lastCwd ?? '',
         roleId: 'regente'
       }
@@ -663,6 +681,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       nodes: get().nodes.filter((n) => !gone.has(n.id)),
       edges: get().edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
       drafts,
+      focused: gone.has(get().focused ?? '') ? null : get().focused,
       composerTarget: gone.has(get().composerTarget ?? '') ? null : get().composerTarget
     })
   },
@@ -681,6 +700,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         n.id === id && n.type === 'terminal' ? { ...n, data: { ...n.data, roleId } } : n
       )
     })
+  },
+
+  setNodeWidth(id, width) {
+    set({ nodes: get().nodes.map((n) => (n.id === id ? { ...n, width } : n)) })
   },
 
   setTerminalModel(id, model) {
@@ -762,15 +785,25 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const attention = { ...get().attention }
     if (status === 'working') delete attention[id]
     // Pede atenção se parou depois de trabalhar e você não está olhando para ele
-    const focusedNode = document.activeElement?.closest<HTMLElement>('.react-flow__node')?.dataset.id
-    if (status === 'idle' && notify && (focusedNode !== id || !document.hasFocus())) attention[id] = true
-    set({ status: { ...get().status, [id]: status }, attention })
+    const focusedTerminal = document.activeElement?.closest<HTMLElement>('[data-terminal-id]')?.dataset.terminalId
+    if (status === 'idle' && notify && (focusedTerminal !== id || !document.hasFocus())) attention[id] = true
+    const statusSince = get().status[id] === status ? get().statusSince : { ...get().statusSince, [id]: Date.now() }
+    set({ status: { ...get().status, [id]: status }, statusSince, attention })
   },
 
   clearAttention(id) {
     if (!get().attention[id]) return
     const { [id]: _, ...rest } = get().attention
     set({ attention: rest })
+  },
+
+  setFocused(focused) {
+    set({ focused })
+    if (focused) get().clearAttention(focused)
+  },
+
+  setFocusLayout(focusLayout) {
+    set({ focusLayout })
   },
 
   openNewAgentDialog(position) {
@@ -810,6 +843,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   setPrefs(patch) {
+    if (patch.theme) applyTheme(patch.theme)
     set({ prefs: { ...get().prefs, ...patch } })
     window.spacepart.prefs.set(patch)
   },

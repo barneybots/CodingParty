@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { existsSync, statSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, screen, shell } from 'electron'
@@ -202,6 +203,10 @@ function registerIpc(): void {
   ipcMain.handle(IPC.prefsSet, (_e, patch: Partial<Prefs>) => setPrefs(patch))
   ipcMain.on(IPC.logError, (_e, message: string) => writeLog('ERRO', 'Interface:', message))
   ipcMain.on(IPC.openLogs, () => shell.openPath(logDir()))
+  // Só pastas que existem: openPath também abriria (executaria) arquivos
+  ipcMain.on(IPC.openFolder, (_e, path: string) => {
+    if (typeof path === 'string' && existsSync(path) && statSync(path).isDirectory()) shell.openPath(path)
+  })
   ipcMain.on(IPC.appReady, () => revealMain?.())
   ipcMain.handle(IPC.secondBrainCheck, (_e, dir: string) => inspectSecondBrain(dir))
 

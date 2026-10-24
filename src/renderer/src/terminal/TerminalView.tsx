@@ -25,6 +25,12 @@ export function terminalText(id: string, lastLines = 200): string {
   return lines.join('\n').replace(/\n+$/, '')
 }
 
+// Fonte escolhida primeiro, depois as mono do tema (se a escolhida não estiver instalada)
+function fontStack(name?: string): string {
+  const base = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
+  return name ? `"${name}", ${base}` : base
+}
+
 const MOUSE_EVENTS = ['mousedown', 'mouseup', 'mousemove', 'click', 'dblclick', 'wheel'] as const
 // Eventos que nós mesmos recriamos com a posição corrigida (não corrigir de novo)
 const corrected = new WeakSet<Event>()
@@ -113,7 +119,11 @@ interface Props {
   resume?: boolean
   model?: ClaudeModel
   fontSize: number
+  // Fonte do terminal (nome); sem ela, a fonte mono do tema
+  fontFamily?: string
   autoFocus?: boolean
+  // Colunas que cabem no terminal, a cada mudança de tamanho
+  onCols?: (cols: number) => void
   onExit?: (exitCode: number) => void
   onFocus?: () => void
 }
@@ -130,16 +140,18 @@ export function TerminalView({
   resume,
   model,
   fontSize,
+  fontFamily,
   autoFocus,
   onExit,
-  onFocus
+  onFocus,
+  onCols
 }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
-  const latest = useRef({ onExit, onFocus, roleId, host, resume, model, fontSize })
-  latest.current = { onExit, onFocus, roleId, host, resume, model, fontSize }
+  const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, model, fontSize, fontFamily })
+  latest.current = { onExit, onFocus, onCols, roleId, host, resume, model, fontSize, fontFamily }
 
   useEffect(() => {
     const el = hostRef.current!
@@ -148,7 +160,7 @@ export function TerminalView({
 
     const term = new Terminal({
       theme: neonTerminalTheme,
-      fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono'),
+      fontFamily: fontStack(latest.current.fontFamily),
       fontSize: latest.current.fontSize,
       lineHeight: 1.2,
       cursorBlink: true,
@@ -176,6 +188,7 @@ export function TerminalView({
     }
 
     fit.fit()
+    latest.current.onCols?.(term.cols)
 
     const offMouseFix = fixMouseForZoom(el)
 
@@ -259,6 +272,7 @@ export function TerminalView({
       if (!el.offsetWidth || !el.offsetHeight) return
       fit.fit()
       pty.resize(id, term.cols, term.rows)
+      latest.current.onCols?.(term.cols)
     })
     resizeObserver.observe(el)
 
@@ -288,7 +302,18 @@ export function TerminalView({
     window.spacepart.pty.resize(id, term.cols, term.rows)
   }, [fontSize, id])
 
+  // Fonte muda sem recriar o terminal
+  useEffect(() => {
+    const term = termRef.current
+    const stack = fontStack(fontFamily)
+    if (!term || term.options.fontFamily === stack) return
+    term.options.fontFamily = stack
+    fitRef.current?.fit()
+    window.spacepart.pty.resize(id, term.cols, term.rows)
+    latest.current.onCols?.(term.cols)
+  }, [fontFamily, id])
+
   // nodrag/nowheel/nopan: dentro do terminal o mouse seleciona texto e a roda rola o histórico,
   // em vez de mover o nó ou o canvas.
-  return <div ref={hostRef} className="term-node__body nodrag nowheel nopan" />
+  return <div ref={hostRef} className="term-node__body nodrag nowheel nopan" data-terminal-id={id} />
 }

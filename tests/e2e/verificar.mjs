@@ -110,7 +110,7 @@ workspace('ws-remotos', 'Remotos', [
   term('t-docker', 'Caixa', 700, 420, { cwd: '', host: { type: 'docker', container: 'web' } }),
   term('t-wsl', 'Linux', 1400, 0, { kind: 'codex', cwd: '/home/leo', host: { type: 'wsl', distro: 'Ubuntu' } })
 ], [edge('e1', 't-base', 't-ssh')])
-workspace('ws-mouse', 'Mouse', [term('t-alvo', 'Alvo', 0, 0, {}, { width: 900, height: 520 })], [], { x: 40, y: 40, zoom: 0.5 })
+workspace('ws-mouse', 'Mouse', [term('t-alvo', 'Alvo', 0, 0, {}, { width: 900, height: 520 })], [], { x: 40, y: 40, zoom: 0.7 })
 writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default' }))
 
 // ---------- Verificação ----------
@@ -128,7 +128,17 @@ async function check(name, fn) {
   console.log(`${last.ok ? 'OK    ' : 'FALHOU'} ${name}${last.detail ? ` — ${last.detail}` : ''}`)
 }
 
+// Os testes usam a área de transferência: guarda o texto ou a imagem de quem usa o computador
 const savedClipboard = ps('Get-Clipboard -Raw')
+// Com / no caminho: as barras invertidas se perdem no caminho até o PowerShell
+const savedImage = join(tmpdir(), 'spacepart-verificacao-clipboard.png').replace(/\\/g, '/')
+rmSync(savedImage, { force: true })
+if (!savedClipboard) {
+  ps(
+    `Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $i = [System.Windows.Forms.Clipboard]::GetImage(); if ($i) { $i.Save('${savedImage}', [System.Drawing.Imaging.ImageFormat]::Png) }`,
+    true
+  )
+}
 const app = await launch({
   appDir,
   exe,
@@ -310,7 +320,11 @@ try {
   // ---------- Troca de workspace e agentes reais ----------
   await check('agentes abrem (Claude, OpenCode, Freebuff) e o ausente explica como instalar', async () => {
     await app.switchWorkspace('Agentes')
-    await sleep(12_000)
+    // Cada agente tem o seu tempo para abrir (o OpenCode divide o banco de dados com outras
+    // instâncias abertas e às vezes passa de 15 s): espera cada um mostrar algo, até 30 s
+    const shown = (t) => async () => ((await app.text(t)) ?? '').trim().length > 0
+    await Promise.all(['Claude', 'OpenCode', 'Freebuff', 'Codex'].map((t) => waitFor(shown(t), 30_000, 500)))
+    await sleep(1000)
     const texts = Object.fromEntries(await Promise.all(['Claude', 'OpenCode', 'Freebuff', 'Codex'].map(async (t) => [t, (await app.text(t)) ?? ''])))
     const missing = (t) => texts[t].includes('não foi encontrado')
     const opened = ['Claude', 'OpenCode', 'Freebuff'].filter((t) => texts[t].trim() && !missing(t))
@@ -339,12 +353,55 @@ try {
   })
   await check('modo cartão com o canvas afastado', async () => {
     const cards = await app.evaluate(`document.querySelectorAll('.agent-card').length`)
+    const tails = await app.evaluate(`document.querySelectorAll('.agent-card__tail').length`)
     await shot('agentes-cartoes')
-    return { ok: cards === 4, detail: `${cards} cartões` }
+    return { ok: cards === 4 && tails > 0, detail: `${cards} cartões, ${tails} com as últimas linhas` }
+  })
+  await check('OpenCode estreito avisa e se alarga com um clique', async () => {
+    // Estreito de propósito: em 480px não cabem as 80 colunas de que o OpenCode precisa
+    await store(`s.setNodeWidth('t-opencode', 480)`)
+    const sel = `.react-flow__node[data-id="t-opencode"] .narrow-chip`
+    const warned = await waitFor(() => app.evaluate(`!!document.querySelector('${sel}')`), 5000)
+    const before = await store(`s.nodes.find(n => n.id === 't-opencode').width`)
+    await app.evaluate(`document.querySelector('${sel}')?.click()`)
+    const gone = await waitFor(() => app.evaluate(`!document.querySelector('${sel}')`), 5000)
+    const after = await store(`s.nodes.find(n => n.id === 't-opencode').width`)
+    return { ok: Boolean(warned) && Boolean(gone) && after > before, detail: `${before}px → ${after}px` }
   })
   await check('voltar ao workspace mostra o histórico do terminal', async () => {
     await app.switchWorkspace('Principal')
     return app.waitText('Lead', 'repo', 8000)
+  })
+  await check('modo foco abre o terminal grande, com histórico, e volta', async () => {
+    await store(`s.setFocused('t-dev')`)
+    await sleep(800)
+    const open = await app.evaluate(`!!document.querySelector('.focus-view [data-terminal-id="t-dev"]')`)
+    // O mesmo processo: o histórico aparece e o que se digita lá chega ao shell
+    const history = await waitFor(async () => (await app.text('Dev'))?.includes('PONG-dev'), 5000)
+    await app.evaluate(`document.querySelector('.focus-view .xterm-helper-textarea').focus()`)
+    await app.type('echo FOCO-OK')
+    await app.enter()
+    const typed = await waitFor(async () => (await app.text('Dev'))?.includes('FOCO-OK'), 5000)
+    await shot('modo-foco')
+    await app.shortcut('F', 'KeyF', 70)
+    await sleep(800)
+    const closed = await app.evaluate(`!document.querySelector('.focus-view') && !!document.querySelector('.react-flow__node[data-id="t-dev"] .xterm')`)
+    return { ok: open && Boolean(history) && Boolean(typed) && closed, detail: `abriu ${open}, histórico ${Boolean(history)}, digitou ${Boolean(typed)}, voltou ${closed}` }
+  })
+  await check('temas trocam as cores da interface', async () => {
+    const bg = () => app.evaluate(`getComputedStyle(document.body).backgroundColor`)
+    const neon = await bg()
+    await store(`s.setPrefs({ theme: 'claro' })`)
+    await sleep(400)
+    const claro = await bg()
+    await shot('tema-claro')
+    await store(`s.setPrefs({ theme: 'sobrio' })`)
+    await sleep(400)
+    const sobrio = await bg()
+    await store(`s.setPrefs({ theme: 'neon' })`)
+    await sleep(400)
+    const back = await bg()
+    return { ok: new Set([neon, claro, sobrio]).size === 3 && back === neon, detail: `${neon} · ${claro} · ${sobrio}` }
   })
 
   // ---------- Canvas: equipe pronta, regente, desenhos ----------
@@ -443,27 +500,39 @@ try {
   })
 
   // ---------- Mouse com zoom ----------
-  await check('com zoom de 50%, duplo clique seleciona a palavra certa', async () => {
+  // 70%: abaixo de 60% o terminal vira cartão
+  await check('com zoom de 70%, duplo clique seleciona a palavra certa', async () => {
     await app.switchWorkspace('Mouse')
     await waitFor(async () => ((await app.text('Alvo')) ?? '').includes('PS '), 10_000)
-    await app.typeIn('Alvo', 'cls; "$($Host.UI.RawUI.WindowSize.Width) $($Host.UI.RawUI.WindowSize.Height)"')
-    await sleep(1200)
-    const [cols, rows] = (await app.text('Alvo')).trim().split(/\s+/).map(Number)
+    await app.typeIn('Alvo', 'cls; "TAM $($Host.UI.RawUI.WindowSize.Width) $($Host.UI.RawUI.WindowSize.Height)"')
+    const size = await waitFor(async () => /TAM (\d+) (\d+)/.exec((await app.text('Alvo')) ?? ''), 8000)
+    if (!size) return { ok: false, detail: `sem o tamanho do terminal: ${JSON.stringify(((await app.text('Alvo')) ?? '').slice(-200))}` }
+    const [cols, rows] = [Number(size[1]), Number(size[2])]
     await app.typeIn('Alvo', `cls; (' ' * 52) + 'ALVO'`)
     await app.waitText('Alvo', 'ALVO')
     await sleep(500)
     const screen = await app.rect(`${app.nodeSel('Alvo')}.querySelector('.xterm-screen')`)
-    await app.click(screen.x + (screen.w / cols) * 53.5, screen.y + (screen.h / rows) * 0.5, 2)
+    const x = screen.x + (screen.w / cols) * 53.5
+    const y = screen.y + (screen.h / rows) * 0.5
+    const hit = await app.evaluate(`document.elementFromPoint(${x}, ${y})?.className`)
+    await app.click(x, y, 2)
     await sleep(300)
     await app.key('c', 'KeyC', 67, 2)
     await sleep(500)
     const copied = ps('Get-Clipboard -Raw')
-    return { ok: copied === 'ALVO', detail: `copiado ${JSON.stringify(copied)}` }
+    return { ok: copied === 'ALVO', detail: `copiado ${JSON.stringify(copied)}; ${cols}x${rows}; clique em "${hit}"` }
   })
 } finally {
   await app.close()
+  // Devolve o que estava na área de transferência: o texto, a imagem ou nada
   if (savedClipboard) ps(`Set-Clipboard -Value '${savedClipboard.replace(/'/g, "''")}'`)
-  else ps('Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::Clear()', true)
+  else if (existsSync(savedImage)) {
+    ps(
+      `Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $i = [System.Drawing.Image]::FromFile('${savedImage}'); [System.Windows.Forms.Clipboard]::SetImage($i); $i.Dispose()`,
+      true
+    )
+    rmSync(savedImage, { force: true })
+  } else ps('Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::Clear()', true)
 }
 
 await check('log sem erros', async () => {

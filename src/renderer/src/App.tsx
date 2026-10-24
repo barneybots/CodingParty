@@ -44,7 +44,7 @@ export function App(): React.JSX.Element {
           title="Configurações"
           onClick={() => useWorkspace.getState().setSettingsOpen(true)}
         >
-          ⚙
+          <Icon name="settings" size={16} />
         </button>
       </header>
       {/* O canvas só monta depois de carregar o workspace, e remonta ao trocar de workspace,

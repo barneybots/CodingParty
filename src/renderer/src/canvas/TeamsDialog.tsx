@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS, CLAUDE_MODELS, type AgentKind, type ClaudeModel } from '@shared/ipc'
-import { AGENT_STYLE } from '../agents'
+import { AGENT_STYLE, terminalSizeFor } from '../agents'
+import { AgentGlyph } from '../components/AgentGlyph'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { ensureRole } from '../store/persistence'
 import { fitAll, viewportCenter } from './actions'
@@ -43,7 +44,9 @@ function TeamsForm(): React.JSX.Element {
     e.preventDefault()
     // Papéis padrão que a pessoa tenha apagado voltam para a equipe funcionar
     for (const m of template.members) await ensureRole(m.roleId)
-    addTeam(buildTeam(template, choices, cwd.trim()), viewportCenter(rf))
+    const { terminalSize, terminalFontSize } = useWorkspace.getState().prefs
+    const sizeOf = (k: AgentKind): { width: number; height: number } => terminalSizeFor(k, terminalSize, terminalFontSize)
+    addTeam(buildTeam(template, choices, cwd.trim(), sizeOf), viewportCenter(rf))
     close()
     setTimeout(() => fitAll(rf), 50)
   }
@@ -96,7 +99,7 @@ function TeamsForm(): React.JSX.Element {
                 title={`Todos como ${AGENT_LABELS[k]}`}
                 onClick={() => setAll(k)}
               >
-                {AGENT_STYLE[k].glyph} {AGENT_LABELS[k]}
+                <AgentGlyph kind={k} size={13} /> {AGENT_LABELS[k]}
               </button>
             ))}
           </div>

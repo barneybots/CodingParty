@@ -23,7 +23,36 @@
   --glow-cyan: 0 0 0 1px rgb(34 229 255 / 0.55), 0 0 24px rgb(34 229 255 / 0.25);
   --glow-violet: 0 0 0 1px rgb(168 85 247 / 0.5), 0 0 24px rgb(168 85 247 / 0.22);
 
-  --grid-dot: rgb(139 139 167 / 0.16);
+  --grid-dot: rgb(139 139 167 / 0.22);
+
+  /* Fundo do canvas, vidro das barras flutuantes e véu atrás dos diálogos */
+  --space-glow-1: rgb(168 85 247 / 0.08);
+  --space-glow-2: rgb(34 229 255 / 0.07);
+  --backdrop: rgb(3 3 8 / 0.6);
+  --minimap-mask: rgb(7 7 13 / 0.7);
+
+  /* Terminais são sempre escuros (os agentes desenham pensando em fundo escuro) */
+  --term-bg: #11111f;
+
+  /* Notas */
+  --note-bg: #16140f;
+  --note-header: #1d1a12;
+  --note-text: #f3ead2;
+
+  --error-text: #ffd1e0;
+
+  /* Ligações */
+  --edge-from: var(--neon-cyan);
+  --edge-to: var(--neon-violet);
+  --edge-pulse: #ffffff;
+  --edge-flow: #7ff0ff;
+
+  /* Cor de cada tipo de agente */
+  --agent-claude: #ff8a4c;
+  --agent-codex: #7fadff;
+  --agent-opencode: #c9c9de;
+  --agent-freebuff: #3dffa2;
+  --agent-shell: #22e5ff;
 
   --radius-sm: 6px;
   --radius: 10px;

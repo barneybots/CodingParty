@@ -2,6 +2,7 @@ import { memo, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { NEON_COLORS } from '@shared/ipc'
 import { useWorkspace, type ShapeFlowNode } from '../store/workspace'
+import { Icon } from '../components/Icon'
 
 const STROKE = 2.5
 const PAD = STROKE
@@ -48,7 +49,7 @@ export const ShapeNode = memo(function ShapeNode({ id, data, selected, width, he
             />
           ))}
           <button className="icon-button icon-button--danger" title="Apagar desenho" onClick={() => removeNodes([id])}>
-            ×
+            <Icon name="close" size={14} />
           </button>
         </div>
       )}
