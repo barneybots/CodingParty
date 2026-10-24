@@ -7,7 +7,7 @@
 //   ... --manter                                        não apaga os arquivos de teste no fim
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { launch, sleep, waitFor } from './app.mjs'
@@ -398,6 +398,38 @@ try {
     const after = await store(`s.nodes.find(n => n.id === 't-opencode').width`)
     return { ok: Boolean(warned) && Boolean(gone) && after > before, detail: `${before}px → ${after}px` }
   })
+  await check('visão de conversa mostra a conversa do Claude Code formatada', async () => {
+    // Conversa de exemplo no lugar onde este Claude Code gravaria a dele (ele já terminou de
+    // abrir e nunca recebe mensagem, então não mexe no arquivo); apagada no fim
+    const sid = JSON.parse(read(P('perfil', 'sessoes-claude.json')) || '{}')['t-claude']
+    const dir = join(homedir(), '.claude', 'projects', P('proj').replace(/[^a-zA-Z0-9]/g, '-'))
+    mkdirSync(dir, { recursive: true })
+    const at = new Date().toISOString()
+    const row = (o) => JSON.stringify({ ...o, timestamp: at })
+    writeFileSync(
+      join(dir, `${sid}.jsonl`),
+      [
+        row({ type: 'user', message: { role: 'user', content: 'Faça a tabela.' } }),
+        row({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'ls' } }] } }),
+        row({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'resultado-ls' }] } }),
+        row({ type: 'assistant', message: { content: [{ type: 'text', text: '| A | B |\n|---|---|\n| **1** | 2 |\n\n<img src=x onerror="window.__xss=1">' }] } })
+      ].join('\n')
+    )
+    try {
+      await app.evaluate(`document.querySelector('.react-flow__node[data-id="t-claude"] button[title^="Ver como conversa"]').click()`)
+      const shown = await waitFor(() => app.evaluate(`!!document.querySelector('.chat-md table td strong')`), 8000)
+      await app.evaluate(`document.querySelector('.chat-tool__head').click()`)
+      await sleep(300)
+      const tool = await app.evaluate(`document.querySelector('.chat-tool__result')?.textContent`)
+      const safe = await app.evaluate(`window.__xss === undefined && !document.querySelector('.chat-md img[onerror]')`)
+      await app.evaluate(`document.querySelector('.react-flow__node[data-id="t-claude"] button[title="Voltar ao terminal"]').click()`)
+      await sleep(400)
+      const back = await app.evaluate(`getComputedStyle(document.querySelector('[data-terminal-id="t-claude"]')).display !== 'none'`)
+      return { ok: Boolean(shown) && tool === 'resultado-ls' && safe && back, detail: `tabela ${Boolean(shown)}, ferramenta ${tool === 'resultado-ls'}, sem script ${safe}, terminal de volta ${back}` }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
   await check('voltar ao workspace mostra o histórico do terminal', async () => {
     await app.switchWorkspace('Principal')
     return app.waitText('Lead', 'repo', 8000)
@@ -417,6 +449,30 @@ try {
     await sleep(800)
     const closed = await app.evaluate(`!document.querySelector('.focus-view') && !!document.querySelector('.react-flow__node[data-id="t-dev"] .xterm')`)
     return { ok: open && Boolean(history) && Boolean(typed) && closed, detail: `abriu ${open}, histórico ${Boolean(history)}, digitou ${Boolean(typed)}, voltou ${closed}` }
+  })
+  await check('arquivo solto no canvas vira nó com prévia; no terminal, digita o caminho', async () => {
+    writeFileSync(P('proj', 'leia.md'), '# Leia\nconteudo-do-arquivo')
+    const drop = async (x, y, files) => {
+      const data = { items: [], files, dragOperationsMask: 1 }
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await app.send('Input.dispatchDragEvent', { type, x, y, data })
+    }
+    const pane = await app.rect(`document.querySelector('.react-flow__pane')`)
+    await drop(pane.x + 140, pane.y + pane.h - 140, [P('proj', 'leia.md')])
+    const node = await waitFor(() => store(`s.nodes.find(n => n.type === 'file')?.data.title`), 5000)
+    const preview = await waitFor(() => app.evaluate(`document.querySelector('.file-node__text')?.textContent.includes('conteudo-do-arquivo')`), 5000)
+    const term = await app.rect(`document.querySelector('[data-terminal-id="t-dev"]')`)
+    await drop(term.x + term.w / 2, term.y + term.h / 2, [P('proj', 'leia.md')])
+    const typed = await app.waitText('Dev', 'leia.md', 5000)
+    await app.focusTerm('Dev')
+    await app.key('Escape', 'Escape', 27)
+    // Ligado a um agente, aparece no spacepart list dele
+    const fileId = await store(`s.nodes.find(n => n.type === 'file').id`)
+    await store(`s.link('${fileId}', 't-dev')`)
+    await sleep(400)
+    await app.typeIn('Dev', 'spacepart list')
+    const listed = await app.waitText('Dev', 'Arquivos ligados a você', 8000)
+    await store(`s.removeNodes(['${fileId}'])`)
+    return { ok: node === 'leia.md' && Boolean(preview) && Boolean(typed) && Boolean(listed), detail: `nó ${node}, prévia ${Boolean(preview)}, caminho no terminal ${Boolean(typed)}, no list ${Boolean(listed)}` }
   })
   await check('temas trocam as cores da interface', async () => {
     const bg = () => app.evaluate(`getComputedStyle(document.body).backgroundColor`)

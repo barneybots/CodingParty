@@ -31,6 +31,7 @@ import { TeamPanel } from './TeamPanel'
 import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
+import { FileNode } from './FileNode'
 import { FocusView } from './FocusView'
 import { GuardPrompt } from './GuardPrompt'
 import { PortalNode } from './PortalNode'
@@ -45,7 +46,16 @@ import { Toolbar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
 // "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
-const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode, portal: PortalNode, shape: ShapeNode, board: BoardNode, band: BandNode }
+const nodeTypes = {
+  terminal: TerminalNode,
+  note: NoteNode,
+  frame: GroupNode,
+  portal: PortalNode,
+  shape: ShapeNode,
+  board: BoardNode,
+  band: BandNode,
+  file: FileNode
+}
 
 // Quem pode ser ligado a quem: terminais com terminais, notas, portals e quadros
 const CONNECTABLE = new Set([
@@ -57,7 +67,10 @@ const CONNECTABLE = new Set([
   'band-terminal',
   'band-note',
   'band-portal',
-  'band-board'
+  'band-board',
+  // Arquivo: o agente ligado vê o caminho no spacepart list
+  'file-terminal',
+  'band-file'
 ])
 const edgeTypes = { neon: NeonEdge }
 
@@ -156,6 +169,27 @@ function CanvasInner(): React.JSX.Element {
     [setPositions]
   )
 
+  // Arquivos arrastados do Explorador: em cima de um terminal, o caminho é digitado nele;
+  // no canvas, viram nós de arquivo onde foram soltos.
+  const onDrop = (e: React.DragEvent): void => {
+    if (!e.dataTransfer.files.length) return
+    e.preventDefault()
+    const paths = [...e.dataTransfer.files].map((f) => window.spacepart.files.pathOf(f)).filter(Boolean)
+    if (!paths.length) return
+    // Em cima do terminal, do cartão dele (canvas afastado) ou de uma banda (vai para quem está à vista)
+    const target = e.target as HTMLElement
+    const nodeId = target.closest<HTMLElement>('.react-flow__node')?.dataset.id
+    const node = useWorkspace.getState().nodes.find((n) => n.id === nodeId)
+    const terminalId =
+      target.closest<HTMLElement>('[data-terminal-id]')?.dataset.terminalId ??
+      (node?.type === 'terminal' ? node.id : node?.type === 'band' ? (node.data.active ?? node.data.members[0]) : undefined)
+    if (terminalId) {
+      window.spacepart.pty.write(terminalId, paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ') + ' ')
+      return
+    }
+    useWorkspace.getState().addFiles(paths, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
+  }
+
   const openMenu = (e: React.MouseEvent | MouseEvent): void => {
     e.preventDefault()
     const screen = { x: e.clientX, y: e.clientY }
@@ -168,7 +202,17 @@ function CanvasInner(): React.JSX.Element {
   }
 
   return (
-    <div className="space" ref={spaceRef}>
+    <div
+      className="space"
+      ref={spaceRef}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }
+      }}
+      onDrop={onDrop}
+    >
       <ReactFlow<AppNode>
         nodes={nodes}
         edges={displayEdges}
@@ -261,6 +305,8 @@ function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> })
         return colors.cyan
       case 'band':
         return colors.violet
+      case 'file':
+        return colors.dim
       default:
         return colors.dim
     }

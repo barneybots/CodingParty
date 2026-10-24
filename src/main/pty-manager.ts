@@ -7,6 +7,7 @@ import * as pty from 'node-pty'
 import type {
   AgentKind,
   AgentUsage,
+  ChatEntry,
   ClaudeModel,
   Prefs,
   PtySpawnOptions,
@@ -18,6 +19,7 @@ import type {
 } from '@shared/ipc'
 import { secondBrainBriefing } from './second-brain'
 import { claudeUsage, openCodeUsage } from './usage'
+import { readChat } from './chat'
 
 interface Listeners {
   data(id: string, data: string, offset: number): void
@@ -516,6 +518,14 @@ export class PtyManager {
       const pastStartup = Date.now() - s.startedAt > STARTUP_GRACE_MS
       this.on.status({ id, state: 'idle', notify: worked && pastStartup })
     }, IDLE_AFTER_MS)
+  }
+
+  // Conversa do Claude Code deste terminal (visão de conversa); vazio para outros tipos
+  // (também depois que o Claude Code saiu: a pasta vem do nó)
+  chatOf(id: string, cwd: string): ChatEntry[] {
+    const sessionId = this.ctx.claudeSessions.get(id)
+    if (!sessionId) return []
+    return readChat(claudeTranscript(this.sessions.get(id)?.cwd ?? cwd, sessionId))
   }
 
   // Consumo de contexto de cada agente rodando (Claude Code e OpenCode; os outros não mostram)

@@ -59,6 +59,23 @@ usável, dá para acompanhar e abrir outros agentes) ou na tela toda. `Ctrl+Shif
 O `Esc` continua indo para o agente (o Claude Code usa a tecla para interromper). É o mesmo processo: o histórico
 aparece e nada se perde ao abrir ou fechar.
 
+### Visão de conversa (Claude Code)
+
+O botão de balão no cabeçalho de um Claude Code (e no modo foco) troca o terminal por uma **conversa**: as respostas
+formatadas (títulos, listas, tabelas, código), as ferramentas que ele usou (clique para ver o resultado) e as
+mensagens do SpacePart, com um campo para escrever (Enter envia). É a mesma conversa do terminal, lida do arquivo que
+o próprio Claude Code grava; o terminal continua rodando por baixo e volta com um clique. O texto das respostas passa
+por uma limpeza (DOMPurify) antes de aparecer. O OpenCode e os outros continuam só como terminal por enquanto.
+
+### Arquivos
+
+Arraste arquivos do Explorador para o app:
+
+- **No canvas:** cada arquivo vira um nó com o nome, o caminho, o tamanho e uma prévia (texto ou imagem). O menu `⋯`
+  abre o arquivo (programas e scripts só aparecem na pasta, nunca rodam), mostra na pasta, copia o caminho ou cita o
+  arquivo no Composer. Ligado a um agente, o arquivo aparece no `spacepart list` dele, com o caminho para ler.
+- **Num terminal** (ou no cartão dele, ou numa banda): o caminho é digitado no terminal, como no Windows Terminal.
+
 ### Papéis
 
 Instruções reutilizáveis (Líder, Programador, Revisor, Testador, Detetive de bugs, Guardião do Git, Documentador,

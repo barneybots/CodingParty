@@ -124,6 +124,8 @@ interface Props {
   autoFocus?: boolean
   // Colunas que cabem no terminal, a cada mudança de tamanho
   onCols?: (cols: number) => void
+  // Escondido (visão de conversa): continua montado, só não aparece
+  hidden?: boolean
   onExit?: (exitCode: number) => void
   onFocus?: () => void
 }
@@ -144,7 +146,8 @@ export function TerminalView({
   autoFocus,
   onExit,
   onFocus,
-  onCols
+  onCols,
+  hidden
 }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
@@ -315,5 +318,12 @@ export function TerminalView({
 
   // nodrag/nowheel/nopan: dentro do terminal o mouse seleciona texto e a roda rola o histórico,
   // em vez de mover o nó ou o canvas.
-  return <div ref={hostRef} className="term-node__body nodrag nowheel nopan" data-terminal-id={id} />
+  return (
+    <div
+      ref={hostRef}
+      className="term-node__body nodrag nowheel nopan"
+      data-terminal-id={id}
+      style={hidden ? { display: 'none' } : undefined}
+    />
+  )
 }

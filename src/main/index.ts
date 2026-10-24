@@ -17,6 +17,7 @@ import {
 import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
 import { AgentBus } from './bus'
 import { setupCli } from './cli-setup'
+import { fileInfo, openFile, revealFile } from './files'
 import { createFloor, removeFloor } from './floors'
 import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
@@ -286,6 +287,10 @@ function registerIpc(): void {
     lastUsage = json
     send(IPC.ptyUsage, report)
   }, 4000)
+  ipcMain.handle(IPC.fileInfo, (_e, path: string) => fileInfo(path))
+  ipcMain.on(IPC.fileReveal, (_e, path: string) => revealFile(path))
+  ipcMain.on(IPC.fileOpen, (_e, path: string) => openFile(path))
+  ipcMain.handle(IPC.chatRead, (_e, id: string, cwd: string) => ptys?.chatOf(id, String(cwd ?? '')) ?? [])
   ipcMain.on(IPC.guardAnswer, (_e, id: string, allow: boolean) => bus.answerGuard(id, allow === true))
   ipcMain.on(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) =>
     bus.applyBoardAction(workspaceId, boardId, action)

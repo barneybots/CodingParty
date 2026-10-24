@@ -15,6 +15,13 @@ import { initWorkspace } from './store/persistence'
 import { useWorkspace } from './store/workspace'
 import { terminalText } from './terminal/TerminalView'
 
+// Arquivo solto fora de uma área que aceita arquivos: o Electron abriria o arquivo na janela
+for (const type of ['dragover', 'drop'] as const) {
+  window.addEventListener(type, (e) => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
+  })
+}
+
 // Acesso de depuração (console do DevTools e verificação automática em tests/e2e)
 Object.assign(window, { __spacepart: { terminalText, store: useWorkspace } })
 

@@ -21,6 +21,7 @@ import {
   type BoardUpdate,
   type ClaudeModel,
   type EdgeData,
+  type FileNodeData,
   type FlowStage,
   type GuardRequest,
   type Prefs,
@@ -48,7 +49,16 @@ export type PortalFlowNode = Node<PortalNodeData, 'portal'>
 export type ShapeFlowNode = Node<ShapeNodeData, 'shape'>
 export type BoardFlowNode = Node<BoardNodeData, 'board'>
 export type BandFlowNode = Node<BandNodeData, 'band'>
-export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode | PortalFlowNode | ShapeFlowNode | BoardFlowNode | BandFlowNode
+export type FileFlowNode = Node<FileNodeData, 'file'>
+export type AppNode =
+  | TerminalFlowNode
+  | NoteFlowNode
+  | GroupFlowNode
+  | PortalFlowNode
+  | ShapeFlowNode
+  | BoardFlowNode
+  | BandFlowNode
+  | FileFlowNode
 
 export type DrawTool = 'select' | ShapeKind
 
@@ -57,6 +67,7 @@ export const GROUP_SIZE = { width: 760, height: 520 }
 export const PORTAL_SIZE = { width: 900, height: 600 }
 export const BOARD_SIZE = { width: 1060, height: 460 }
 export const BAND_SIZE = { width: 1000, height: 560 }
+export const FILE_SIZE = { width: 340, height: 260 }
 
 // Banda de que o terminal faz parte (se fizer)
 export function bandOf(nodes: AppNode[], terminalId: string): BandFlowNode | undefined {
@@ -206,6 +217,8 @@ interface WorkspaceState {
   setNodeWidth(id: string, width: number): void
   addNote(center: XYPosition): string
   addBoard(center: XYPosition): string
+  // Arquivos soltos no canvas, um ao lado do outro a partir do ponto
+  addFiles(paths: string[], at: XYPosition): string[]
   setBoardData(id: string, patch: Partial<BoardNodeData>): void
   applyBoardUpdate(u: BoardUpdate): void
   setEdgeData(id: string, data: EdgeData): void
@@ -454,6 +467,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const notes: Topology['notes'] = []
     const portals: Topology['portals'] = []
     const boards: Topology['boards'] = []
+    const files: NonNullable<Topology['files']> = []
     for (const n of nodes) {
       if (n.type === 'terminal') {
         const role = roles.find((r) => r.id === n.data.roleId)?.name
@@ -465,6 +479,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         portals.push({ id: n.id, title: n.data.title, url: n.data.url })
       } else if (n.type === 'board') {
         boards.push({ id: n.id, ...n.data })
+      } else if (n.type === 'file') {
+        files.push({ id: n.id, title: n.data.title, path: n.data.path })
       }
     }
     const linkOf = (e: Edge): Topology['edges'][number] => {
@@ -477,7 +493,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const link = linkOf(e)
       return expand(e.source).flatMap((a) => expand(e.target).filter((b) => b !== a).map((b) => ({ ...link, a, b })))
     })
-    return { terminals, notes, portals, boards, edges: links }
+    return { terminals, notes, portals, boards, files, edges: links }
   },
 
   setWorkspaces(workspaces) {
@@ -551,6 +567,24 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const isRemote = host !== undefined && host.type !== 'local'
     set({ nodes: [...get().nodes, node], lastCwd: isRemote ? get().lastCwd : cwd, lastKind: kind, lastRoleId: roleId })
     return id
+  },
+
+  addFiles(paths, at) {
+    const created: AppNode[] = []
+    paths.forEach((path, i) => {
+      const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path
+      created.push(
+        withNodeDefaults({
+          id: newId('f'),
+          type: 'file',
+          position: { x: at.x + i * (FILE_SIZE.width + GAP), y: at.y },
+          ...FILE_SIZE,
+          data: { title: uniqueTitle(name, [...get().nodes, ...created]), path }
+        })
+      )
+    })
+    set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), ...created] })
+    return created.map((n) => n.id)
   },
 
   addBoard(center) {

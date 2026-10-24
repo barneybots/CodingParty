@@ -54,6 +54,7 @@ type TerminalInfo = Topology['terminals'][number]
 type NoteInfo = Topology['notes'][number]
 type PortalInfo = Topology['portals'][number]
 type BoardInfo = Topology['boards'][number]
+type FileLink = NonNullable<Topology['files']>[number]
 
 // Vizinhos de um terminal e o que cada ligação permite
 interface Neighbors {
@@ -61,6 +62,7 @@ interface Neighbors {
   notes: NoteInfo[]
   portals: PortalInfo[]
   boards: BoardInfo[]
+  files: FileLink[]
   // Notas, portals e quadros que este terminal só pode ler
   readOnly: Set<string>
   // Terminais que mandam neste (ligação "comanda" na direção dele)
@@ -220,7 +222,7 @@ export class AgentBus {
   }
 
   private describeNeighbors(me: TerminalInfo, topology: Topology): string {
-    const { terminals, notes, portals, boards, readOnly, commanders, subordinates } = this.neighbors(me.id, topology)
+    const { terminals, notes, portals, boards, files, readOnly, commanders, subordinates } = this.neighbors(me.id, topology)
     const ro = (id: string): string => (readOnly.has(id) ? ' (só leitura)' : '')
     const lines = [`Você: ${describe(me)}`, '']
     lines.push('Terminais ligados a você (spacepart send <nome> ou todos):')
@@ -239,6 +241,10 @@ export class AgentBus {
     if (portals.length) {
       lines.push('', 'Portals ligados a você (spacepart portal <nome> ler):')
       for (const p of portals) lines.push(`  - ${p.title} (${p.url})${ro(p.id)}`)
+    }
+    if (files.length) {
+      lines.push('', 'Arquivos ligados a você (leia ou use pelo caminho):')
+      for (const f of files) lines.push(`  - ${f.title}: ${f.path}`)
     }
     if (boards.length) {
       lines.push('', 'Quadros de tarefas ligados a você (spacepart tarefas):')
@@ -744,6 +750,7 @@ export class AgentBus {
       notes: topology.notes.filter((n) => ids.has(n.id)),
       portals: (topology.portals ?? []).filter((p) => ids.has(p.id)),
       boards: (topology.boards ?? []).filter((b) => ids.has(b.id)),
+      files: (topology.files ?? []).filter((f) => ids.has(f.id)),
       readOnly,
       commanders,
       subordinates

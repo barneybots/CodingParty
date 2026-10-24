@@ -116,6 +116,14 @@ const PATHS = {
     </>
   ),
   shield: <path d="M12 3.5l7 2.5v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" />,
+  chat: <path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3.5V16.5H4.5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM8 10h8M8 13h5" />,
+  terminal: (
+    <>
+      <rect x="3" y="4.5" width="18" height="15" rx="2" />
+      <path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5" />
+    </>
+  ),
+  file: <path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20zM14 3.5V8h4" />,
   // Símbolos dos tipos de agente
   'agent-claude': <path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6L6 18" />,
   'agent-opencode': (

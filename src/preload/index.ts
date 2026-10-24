@@ -1,12 +1,14 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import {
   IPC,
   type AgentUsage,
   type BandRequest,
   type BoardAction,
   type BrainNote,
+  type ChatEntry,
   type BoardUpdate,
   type BusActivity,
+  type FileInfo,
   type FloorResult,
   type GuardRequest,
   type NoteAppend,
@@ -35,6 +37,8 @@ const api = {
     write: (id: string, data: string): void => ipcRenderer.send(IPC.ptyWrite, id, data),
     // Digita o texto e aperta Enter (com colagem segura para textos de várias linhas)
     submit: (id: string, text: string): Promise<void> => ipcRenderer.invoke(IPC.ptySubmit, id, text),
+    // Conversa do Claude Code do terminal, já resumida para a visão de conversa
+    chat: (id: string, cwd: string): Promise<ChatEntry[]> => ipcRenderer.invoke(IPC.chatRead, id, cwd),
     resize: (id: string, cols: number, rows: number): void =>
       ipcRenderer.send(IPC.ptyResize, id, cols, rows),
     kill: (id: string): void => ipcRenderer.send(IPC.ptyKill, id),
@@ -150,6 +154,15 @@ const api = {
   log: {
     error: (message: string): void => ipcRenderer.send(IPC.logError, message),
     openFolder: (): void => ipcRenderer.send(IPC.openLogs)
+  },
+
+  // Arquivos arrastados para o app
+  files: {
+    // Caminho no disco de um arquivo arrastado (o File do navegador não traz o caminho)
+    pathOf: (file: File): string => webUtils.getPathForFile(file),
+    info: (path: string): Promise<FileInfo> => ipcRenderer.invoke(IPC.fileInfo, path),
+    reveal: (path: string): void => ipcRenderer.send(IPC.fileReveal, path),
+    open: (path: string): void => ipcRenderer.send(IPC.fileOpen, path)
   },
 
   // Abre uma pasta do computador no Explorador de Arquivos

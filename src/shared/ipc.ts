@@ -246,7 +246,25 @@ export interface BandNodeData {
   [key: string]: unknown
 }
 
-export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band'
+// ---------- Arquivo arrastado para o canvas ----------
+
+export interface FileNodeData {
+  title: string
+  path: string
+  [key: string]: unknown
+}
+
+// O que o app sabe de um arquivo para mostrar no nó
+export interface FileInfo {
+  exists: boolean
+  size: number
+  folder: boolean
+  // Começo do texto (arquivos de texto) ou a imagem como data URL (imagens pequenas)
+  text?: string
+  image?: string
+}
+
+export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band' | 'file'
 
 export interface SavedNode {
   id: string
@@ -254,7 +272,7 @@ export interface SavedNode {
   position: { x: number; y: number }
   width?: number
   height?: number
-  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData | BoardNodeData | BandNodeData
+  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData | BoardNodeData | BandNodeData | FileNodeData
 }
 
 // ---------- Ligações com significado ----------
@@ -319,6 +337,7 @@ export interface Topology {
   notes: { id: string; title: string; text: string }[]
   portals: { id: string; title: string; url: string }[]
   boards: ({ id: string } & BoardNodeData)[]
+  files?: { id: string; title: string; path: string }[]
   // a → b; kind "comanda": a manda em b. readOnly: o terminal só lê a nota/portal/quadro
   edges: { a: string; b: string; kind?: EdgeKind; readOnly?: boolean }[]
 }
@@ -353,6 +372,17 @@ export interface SavedTeam {
 }
 
 // Mudança num quadro feita pelo bus (agente) ou pedida pela interface
+// Uma linha da visão de conversa (Claude Code)
+export interface ChatEntry {
+  role: 'user' | 'assistant' | 'tool' | 'spacepart'
+  text: string
+  at: number
+  // Ferramenta usada (role "tool") e um resumo do resultado
+  tool?: string
+  result?: string
+  error?: boolean
+}
+
 // Consumo de um agente (painel de economia)
 export interface AgentUsage {
   id: string
@@ -420,6 +450,10 @@ export const IPC = {
   ptyKill: 'pty:kill',
   ptyData: 'pty:data',
   ptyUsage: 'pty:usage',
+  chatRead: 'chat:read',
+  fileInfo: 'file:info',
+  fileReveal: 'file:reveal',
+  fileOpen: 'file:open',
   ptyExit: 'pty:exit',
   ptyStatus: 'pty:status',
 

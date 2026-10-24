@@ -4,6 +4,7 @@ import { AGENT_LABELS, CLAUDE_MODELS, HOST_LABELS, type TerminalHost } from '@sh
 import { AGENT_STYLE, MIN_COLS, minWidthFor } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
+import { ChatView } from '../terminal/ChatView'
 import { TerminalView, terminalText } from '../terminal/TerminalView'
 import { nodeSize, useWorkspace, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
@@ -64,6 +65,10 @@ export const TerminalNode = memo(function TerminalNode({
   const [spawnedModel, setSpawnedModel] = useState(data.model)
   // Colunas que cabem hoje (para avisar quando o agente precisa de mais)
   const [cols, setCols] = useState<number>()
+  // Claude Code no Windows tem a visão de conversa (lida da conversa que ele grava)
+  const canChat = data.kind === 'claude' && isLocal
+  const [view, setView] = useState<'terminal' | 'chat'>('terminal')
+  const chatting = canChat && view === 'chat'
   const minCols = MIN_COLS[data.kind]
   const narrow = !isFocused && cols !== undefined && minCols > 0 && cols < minCols
 
@@ -150,6 +155,15 @@ export const TerminalNode = memo(function TerminalNode({
           </span>
         )}
         <span className="node-spacer" />
+        {canChat && (
+          <button
+            className={`icon-button nodrag${chatting ? ' is-open' : ''}`}
+            title={chatting ? 'Voltar ao terminal' : 'Ver como conversa (respostas formatadas)'}
+            onClick={() => setView(chatting ? 'terminal' : 'chat')}
+          >
+            <Icon name={chatting ? 'terminal' : 'chat'} size={15} />
+          </button>
+        )}
         <button
           className={`icon-button nodrag${hasDraft ? ' icon-button--marked' : ''}`}
           title={hasDraft ? 'Prompt Composer (há um rascunho) · Ctrl+Shift+Espaço' : 'Prompt Composer · Ctrl+Shift+Espaço'}
@@ -207,8 +221,10 @@ export const TerminalNode = memo(function TerminalNode({
           onExit={() => setExited(true)}
           onFocus={() => clearAttention(id)}
           onCols={setCols}
+          hidden={chatting}
         />
       )}
+      {!isFocused && chatting && <ChatView id={id} cwd={data.cwd} working={status === 'working'} />}
       {isCard && (
         <AgentCard
           id={id}

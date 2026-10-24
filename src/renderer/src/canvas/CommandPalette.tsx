@@ -93,7 +93,7 @@ function Palette(): React.JSX.Element {
       } else if (n.type !== 'shape') {
         list.push({
           id: `go-${n.id}`,
-          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros', band: 'Bandas' }[n.type],
+          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros', band: 'Bandas', file: 'Arquivos' }[n.type],
           label: `Ir para ${n.data.title}`,
           run: () => focusNode(rf, n.id)
         })

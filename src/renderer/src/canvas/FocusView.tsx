@@ -4,6 +4,8 @@ import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { useState } from 'react'
+import { ChatView } from '../terminal/ChatView'
 import { TerminalView } from '../terminal/TerminalView'
 import { focusNode } from './actions'
 
@@ -22,6 +24,7 @@ export function FocusView(): React.JSX.Element | null {
   const status = useWorkspace((s) => (focused ? s.status[focused] : undefined))
   const roleName = useWorkspace((s) => s.roles.find((r) => r.id === node?.data.roleId)?.name)
   const { setFocused, setFocusLayout, openComposer, clearAttention } = useWorkspace.getState()
+  const [chat, setChat] = useState(false)
   if (!focused || !node) return null
 
   const { data } = node
@@ -55,6 +58,11 @@ export function FocusView(): React.JSX.Element | null {
             </span>
           )}
           <span className="node-spacer" />
+          {node.data.kind === 'claude' && (!node.data.host || node.data.host.type === 'local') && (
+            <button className={`icon-button${chat ? ' is-open' : ''}`} title={chat ? 'Voltar ao terminal' : 'Ver como conversa'} onClick={() => setChat((c) => !c)}>
+              <Icon name={chat ? 'terminal' : 'chat'} size={15} />
+            </button>
+          )}
           <button className="icon-button" title="Prompt Composer · Ctrl+Shift+Espaço" onClick={() => openComposer(node.id)}>
             <Icon name="pencil" size={15} />
           </button>
@@ -86,7 +94,9 @@ export function FocusView(): React.JSX.Element | null {
           fontFamily={fontFamily}
           autoFocus
           onFocus={() => clearAttention(node.id)}
+          hidden={chat && node.data.kind === 'claude'}
         />
+        {chat && node.data.kind === 'claude' && <ChatView id={node.id} cwd={node.data.cwd} working={status === 'working'} />}
     </section>
   )
 }
