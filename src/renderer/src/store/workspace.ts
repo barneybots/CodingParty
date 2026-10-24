@@ -24,6 +24,7 @@ import {
   type FileNodeData,
   type FlowStage,
   type GuardRequest,
+  type Partitura,
   type Prefs,
   type GroupNodeData,
   type NoteNodeData,
@@ -180,6 +181,9 @@ interface WorkspaceState {
   usage: Record<string, AgentUsage>
   // Pedidos da trava de segurança esperando resposta
   guardQueue: GuardRequest[]
+  // Partitura sendo exportada (de um grupo ou do workspace) ou aberta
+  partituraExport: { groupId?: string } | null
+  partituraImport: { partitura: Partitura; path?: string } | null
   newAgentDialog: DialogState
   composerTarget: string | null
   paletteOpen: boolean
@@ -255,6 +259,8 @@ interface WorkspaceState {
   setSidePanel(panel: SidePanel | null): void
   setUsage(report: AgentUsage[]): void
   addGuard(r: GuardRequest): void
+  setPartituraExport(request: { groupId?: string } | null): void
+  setPartituraImport(request: { partitura: Partitura; path?: string } | null): void
   resolveGuard(id: string): void
   createBand(memberIds: string[], title?: string): string | null
   setBandActive(bandId: string, memberId: string): void
@@ -310,9 +316,15 @@ export function defaultAgentTitle(nodes: AppNode[]): string {
 
 // Procura, em espiral a partir do centro pedido, um lugar onde o nó novo não cubra nenhum outro.
 // Grupos e desenhos não contam: um nó pode nascer em cima deles. Devolve o canto superior esquerdo.
-function freeSpot(center: XYPosition, size: { width: number; height: number }, nodes: AppNode[]): XYPosition {
+// avoidGroups: uma equipe nova (que vem dentro de um grupo) também não pode cair dentro de outro grupo
+function freeSpot(
+  center: XYPosition,
+  size: { width: number; height: number },
+  nodes: AppNode[],
+  avoidGroups = false
+): XYPosition {
   const rects = nodes
-    .filter((n) => n.type !== 'frame' && n.type !== 'shape')
+    .filter((n) => n.type !== 'shape' && !n.hidden && (avoidGroups || n.type !== 'frame'))
     .map((n) => ({ ...n.position, ...nodeSize(n) }))
   const fits = (x: number, y: number): boolean =>
     rects.every(
@@ -410,6 +422,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   sidePanel: null,
   usage: {},
   guardQueue: [],
+  partituraExport: null,
+  partituraImport: null,
   newAgentDialog: { open: false },
   composerTarget: null,
   paletteOpen: false,
@@ -771,8 +785,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const xs = team.items.flatMap((it) => [it.x, it.x + it.width])
     const ys = team.items.flatMap((it) => [it.y, it.y + it.height])
     const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }
-    const dx = center.x - box.x - box.w / 2
-    const dy = center.y - box.y - box.h / 2
+    // Num lugar livre perto do ponto pedido: a equipe não cai em cima de outra (o grupo dela
+    // engoliria os nós que estivessem embaixo)
+    const outer = { width: box.w + GROUP_PADDING * 2, height: box.h + GROUP_PADDING * 2 + GROUP_HEADER }
+    const spot = freeSpot(center, outer, nodes, true)
+    const dx = spot.x + GROUP_PADDING - box.x
+    const dy = spot.y + GROUP_PADDING + GROUP_HEADER - box.y
 
     const created: AppNode[] = []
     for (const it of team.items) {
@@ -1033,6 +1051,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       teamPanelOpen: sidePanel === 'team',
       ...(sidePanel === 'activity' ? { activityUnread: 0 } : {})
     })
+  },
+
+  setPartituraExport(partituraExport) {
+    set({ partituraExport })
+  },
+
+  setPartituraImport(partituraImport) {
+    set({ partituraImport })
   },
 
   addGuard(r) {

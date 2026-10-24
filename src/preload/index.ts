@@ -156,6 +156,13 @@ const api = {
     openFolder: (): void => ipcRenderer.send(IPC.openLogs)
   },
 
+  // Partituras: uma equipe inteira num arquivo .spacepart
+  partituras: {
+    save: (content: string, name: string): Promise<string | null> => ipcRenderer.invoke(IPC.partituraSave, content, name),
+    open: (): Promise<{ path: string; content: string } | null> => ipcRenderer.invoke(IPC.partituraOpen),
+    read: (path: string): Promise<string | null> => ipcRenderer.invoke(IPC.partituraRead, path)
+  },
+
   // Arquivos arrastados para o app
   files: {
     // Caminho no disco de um arquivo arrastado (o File do navegador não traz o caminho)

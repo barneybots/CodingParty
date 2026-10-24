@@ -18,6 +18,7 @@ import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settin
 import { AgentBus } from './bus'
 import { setupCli } from './cli-setup'
 import { fileInfo, openFile, revealFile } from './files'
+import { openPartitura, readPartitura, savePartitura } from './partituras'
 import { createFloor, removeFloor } from './floors'
 import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
@@ -287,6 +288,9 @@ function registerIpc(): void {
     lastUsage = json
     send(IPC.ptyUsage, report)
   }, 4000)
+  ipcMain.handle(IPC.partituraSave, (_e, content: string, name: string) => savePartitura(mainWindow, content, name))
+  ipcMain.handle(IPC.partituraOpen, () => openPartitura(mainWindow))
+  ipcMain.handle(IPC.partituraRead, (_e, path: string) => readPartitura(path))
   ipcMain.handle(IPC.fileInfo, (_e, path: string) => fileInfo(path))
   ipcMain.on(IPC.fileReveal, (_e, path: string) => revealFile(path))
   ipcMain.on(IPC.fileOpen, (_e, path: string) => openFile(path))

@@ -34,6 +34,7 @@ import { DrawTools } from './DrawTools'
 import { FileNode } from './FileNode'
 import { FocusView } from './FocusView'
 import { GuardPrompt } from './GuardPrompt'
+import { PartituraExportDialog, PartituraImportDialog, startImport } from './PartituraDialogs'
 import { PortalNode } from './PortalNode'
 import { ShapeNode } from './ShapeNode'
 import { confirmRemove, focusTerminal, nodesInsideGroup } from './actions'
@@ -176,6 +177,12 @@ function CanvasInner(): React.JSX.Element {
     e.preventDefault()
     const paths = [...e.dataTransfer.files].map((f) => window.spacepart.files.pathOf(f)).filter(Boolean)
     if (!paths.length) return
+    // Partitura solta no canvas: abre para importar
+    const partitura = paths.find((p) => p.toLowerCase().endsWith('.spacepart'))
+    if (partitura) {
+      void window.spacepart.partituras.read(partitura).then((text) => text && startImport(text, partitura))
+      return
+    }
     // Em cima do terminal, do cartão dele (canvas afastado) ou de uma banda (vai para quem está à vista)
     const target = e.target as HTMLElement
     const nodeId = target.closest<HTMLElement>('.react-flow__node')?.dataset.id
@@ -250,6 +257,8 @@ function CanvasInner(): React.JSX.Element {
       <FocusView />
       <FlowEditor />
       <GuardPrompt />
+      <PartituraExportDialog />
+      <PartituraImportDialog />
       <SaveTeamDialog />
       <Composer />
       <ActivityPanel />

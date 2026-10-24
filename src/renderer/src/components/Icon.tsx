@@ -124,6 +124,14 @@ const PATHS = {
     </>
   ),
   file: <path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20zM14 3.5V8h4" />,
+  share: (
+    <>
+      <circle cx="6" cy="12" r="2.4" />
+      <circle cx="18" cy="6" r="2.4" />
+      <circle cx="18" cy="18" r="2.4" />
+      <path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8" />
+    </>
+  ),
   // Símbolos dos tipos de agente
   'agent-claude': <path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6L6 18" />,
   'agent-opencode': (

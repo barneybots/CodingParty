@@ -23,6 +23,8 @@ export interface TeamTemplate {
   portal?: { title: string; url: string; linkedTo: string[] }
   // Equipe salva pela pessoa: monta exatamente como estava no canvas
   saved?: SavedTeam
+  // Etiqueta no cartão ("partitura" para a galeria, "sua" para as salvas)
+  tag?: string
 }
 
 // Equipe salva vira um modelo como os outros (o tipo de cada membro continua escolhível)
@@ -37,17 +39,6 @@ export function savedTemplate(t: SavedTeam): TeamTemplate {
 }
 
 export const TEAMS: TeamTemplate[] = [
-  {
-    id: 'cerebro',
-    name: 'Cérebro e executores',
-    description: 'Um Claude Code (Sonnet) só pensa e delega; os executores fazem o trabalho.',
-    members: [
-      { title: 'Cérebro', roleId: 'cerebro', kind: 'claude', model: 'sonnet' },
-      { title: 'Programador', roleId: 'programador' },
-      { title: 'Testador', roleId: 'testador' }
-    ],
-    note: { title: 'Plano', text: 'Objetivo:\n\nTarefas:\n- \n\nDecisões:\n' }
-  },
   {
     id: 'dupla',
     name: 'Dupla',
@@ -68,28 +59,6 @@ export const TEAMS: TeamTemplate[] = [
       { title: 'Testador', roleId: 'testador' }
     ],
     note: { title: 'Plano', text: 'Objetivo:\n\nTarefas:\n- \n\nDecisões:\n' }
-  },
-  {
-    id: 'bug',
-    name: 'Caça ao bug',
-    description: 'Um detetive acha a causa; um programador corrige; um testador confirma.',
-    members: [
-      { title: 'Detetive', roleId: 'detetive' },
-      { title: 'Programador', roleId: 'programador' },
-      { title: 'Testador', roleId: 'testador' }
-    ],
-    note: { title: 'Investigação', text: 'Sintoma:\n\nComo reproduzir:\n\nCausa:\n' }
-  },
-  {
-    id: 'web',
-    name: 'App web',
-    description: 'Líder, programador e testador, com um portal no seu app em localhost.',
-    members: [
-      { title: 'Líder', roleId: 'lider' },
-      { title: 'Programador', roleId: 'programador' },
-      { title: 'Testador', roleId: 'testador' }
-    ],
-    portal: { title: 'App', url: 'http://localhost:3000', linkedTo: ['Programador', 'Testador'] }
   }
 ]
 

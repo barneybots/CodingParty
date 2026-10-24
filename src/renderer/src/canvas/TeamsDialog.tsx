@@ -7,6 +7,8 @@ import { useWorkspace, type AppNode } from '../store/workspace'
 import { ensureRole } from '../store/persistence'
 import { fitAll, viewportCenter } from './actions'
 import { buildTeam, savedTemplate, TEAMS, type MemberChoice, type TeamTemplate } from './teams'
+import { GALLERY } from './partituras'
+import { openPartituraFile } from './PartituraDialogs'
 
 const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex']
 
@@ -31,7 +33,11 @@ function TeamsForm(): React.JSX.Element {
   useEffect(() => {
     window.spacepart.teams.list().then(setSaved)
   }, [])
-  const templates = [...TEAMS, ...saved.map(savedTemplate)]
+  const templates: TeamTemplate[] = [
+    ...GALLERY.map((p) => ({ ...savedTemplate(p.equipe), tag: 'partitura' })),
+    ...TEAMS,
+    ...saved.map((t) => ({ ...savedTemplate(t), tag: 'sua' }))
+  ]
   const [templateId, setTemplateId] = useState('codigo')
   const template = templates.find((t) => t.id === templateId) ?? TEAMS[0]
   const [choices, setChoices] = useState(() => initialChoices(template, defaultKind, roles))
@@ -73,7 +79,19 @@ function TeamsForm(): React.JSX.Element {
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <form className="dialog dialog--wide dialog--scroll" onSubmit={create} onKeyDown={(e) => e.key === 'Escape' && close()}>
         <h2 className="dialog__title">Equipe pronta</h2>
-        <p className="dialog__subtitle">Agentes com papéis, já ligados ao líder e dentro de um grupo.</p>
+        <div className="teams__top">
+          <p className="dialog__subtitle">Agentes com papéis, já ligados e dentro de um grupo. As partituras vêm com quadro de tarefas e fluxo.</p>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              close()
+              void openPartituraFile()
+            }}
+          >
+            Abrir partitura…
+          </button>
+        </div>
 
         <div className="team-grid">
           {templates.map((t) => (
@@ -85,7 +103,7 @@ function TeamsForm(): React.JSX.Element {
             >
               <span className="team-card__name">
                 {t.name}
-                {t.saved && <span className="team-card__mine">sua</span>}
+                {t.tag && <span className={`team-card__mine team-card__mine--${t.tag}`}>{t.tag}</span>}
               </span>
               <span className="team-card__desc">{t.description}</span>
               <span className="team-card__members">
@@ -106,7 +124,7 @@ function TeamsForm(): React.JSX.Element {
                 ))}
               </span>
             </button>
-            {t.saved && (
+            {t.tag === 'sua' && (
               <button type="button" className="icon-button icon-button--danger team-card__remove" title="Apagar esta equipe salva" onClick={() => removeSaved(t)}>
                 ×
               </button>

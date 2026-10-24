@@ -361,14 +361,25 @@ export interface SavedTeam {
   }[]
   extras: {
     key: string
-    type: 'note' | 'board'
+    type: 'note' | 'board' | 'portal'
     x: number
     y: number
     width: number
     height: number
-    data: NoteNodeData | BoardNodeData
+    data: NoteNodeData | BoardNodeData | PortalNodeData
   }[]
   links: { a: string; b: string; data?: EdgeData }[]
+}
+
+// Partitura: uma equipe inteira num arquivo (.spacepart) para guardar ou mandar para alguém:
+// agentes (tipo, modelo, papel), notas, quadros (o fluxo), portals, ligações e os papéis usados.
+export interface Partitura {
+  formato: 'spacepart-partitura'
+  versao: 1
+  nome: string
+  descricao: string
+  equipe: SavedTeam
+  papeis: Role[]
 }
 
 // Mudança num quadro feita pelo bus (agente) ou pedida pela interface
@@ -452,6 +463,9 @@ export const IPC = {
   ptyUsage: 'pty:usage',
   chatRead: 'chat:read',
   fileInfo: 'file:info',
+  partituraSave: 'partitura:save',
+  partituraOpen: 'partitura:open',
+  partituraRead: 'partitura:read',
   fileReveal: 'file:reveal',
   fileOpen: 'file:open',
   ptyExit: 'pty:exit',

@@ -1405,3 +1405,106 @@
   user-select: text;
   cursor: text;
 }
+
+/* ---------- Partituras ---------- */
+.teams__top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.teams__top .dialog__subtitle {
+  flex: 1;
+}
+
+.team-card__mine--partitura {
+  color: var(--neon-cyan);
+  border-color: color-mix(in srgb, var(--neon-cyan) 45%, transparent);
+}
+
+.partitura__path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.partitura__saved {
+  margin: 0;
+  font-size: 12px;
+  color: var(--neon-green);
+}
+
+.partitura__saved code {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.field__hint--warn {
+  color: var(--neon-amber);
+}
+
+.partitura__roles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.partitura__role {
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.partitura__role-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.partitura__role-name {
+  font-weight: 600;
+}
+
+.partitura__status {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.partitura__status--novo {
+  color: var(--neon-green);
+}
+
+.partitura__status--renomeado {
+  color: var(--neon-amber);
+}
+
+.partitura__role-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 10px 10px;
+}
+
+.partitura__role-body pre {
+  max-height: 180px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-sm);
+  user-select: text;
+}

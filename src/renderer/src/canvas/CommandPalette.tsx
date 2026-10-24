@@ -3,6 +3,7 @@ import { useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS } from '@shared/ipc'
 import { terminalsInside, useWorkspace, type AppNode } from '../store/workspace'
 import { cycleWorkspace, ensureRole, switchWorkspace } from '../store/persistence'
+import { openPartituraFile } from './PartituraDialogs'
 import { fold } from '../composer/mentions'
 import { fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
 
@@ -47,6 +48,8 @@ function Palette(): React.JSX.Element {
         run: () => ws.createBand(useWorkspace.getState().nodes.filter((n) => n.selected && n.type === 'terminal').map((n) => n.id))
       },
       { id: 'team-panel', group: 'Ver', label: 'Equipe: todos os agentes do workspace', hint: 'Ctrl+Shift+E', run: () => ws.setTeamPanelOpen(true) },
+      { id: 'partitura-open', group: 'Partituras', label: 'Abrir partitura (arquivo .spacepart)…', run: () => void openPartituraFile() },
+      { id: 'partitura-export', group: 'Partituras', label: 'Exportar este workspace como partitura', run: () => ws.setPartituraExport({}) },
       { id: 'economy-panel', group: 'Ver', label: 'Economia: consumo de cada agente', run: () => ws.setSidePanel('economy') },
       { id: 'brain-panel', group: 'Ver', label: 'Notas do segundo cérebro', run: () => ws.setSidePanel('brain') },
       { id: 'draw-rect', group: 'Desenhar', label: 'Retângulo', run: () => ws.setDrawTool('rect') },
@@ -105,6 +108,12 @@ function Palette(): React.JSX.Element {
             group: 'Grupos',
             label: `Escrever para todos do grupo ${n.data.title}`,
             run: () => ws.openComposer(n.id)
+          },
+          {
+            id: `partitura-${n.id}`,
+            group: 'Partituras',
+            label: `Exportar o grupo ${n.data.title} como partitura`,
+            run: () => ws.setPartituraExport({ groupId: n.id })
           },
           {
             id: `conductor-${n.id}`,

@@ -211,14 +211,35 @@ você está em outro, e ao voltar o terminal mostra tudo o que aconteceu.
 
 ### Equipes prontas
 
-Na tela inicial, no ícone de equipe da barra de baixo ou na paleta: Cérebro e executores, Dupla, Equipe de código,
-Caça ao bug ou App web. Os agentes já vêm com papéis, ligados ao líder e dentro de um grupo, com nota de plano ou
-portal quando o modelo pede.
+Na tela inicial, no ícone de equipe da barra de baixo ou na paleta. Primeiro vêm as **partituras prontas** da galeria,
+que já trazem quadro de tarefas com o fluxo montado:
 
-Você escolhe o tipo de cada agente (Claude Code, OpenCode, Freebuff ou Codex) e, nos Claude Code, o modelo. A fileira
-de tipos no alto troca todos de uma vez; depois dá para ajustar cada um, por exemplo o Líder em Claude Code e o
-Programador e o Testador em OpenCode. Em *Cérebro e executores*, o Cérebro já começa como Claude Code (Sonnet), porque
-a trava de "só coordena" só funciona no Claude Code.
+- **Cérebro econômico:** o Cérebro (Claude Code, Sonnet) manda em dois executores (OpenCode) e só cria tarefas; o
+  quadro leva cada tarefa de Programar para Testar e volta se o teste falhar.
+- **App web:** Líder, Programador e Testador com um portal no seu app em `localhost:3000`; o teste é no navegador.
+- **Caça ao bug:** Detetive acha a causa, Programador corrige, Testador confirma (e devolve se o bug voltar), com uma
+  nota de investigação.
+
+Depois, as equipes simples (Dupla e Equipe de código) e as que você salvou ("sua"). A equipe nova sempre aparece num
+lugar livre do canvas.
+
+Você escolhe o tipo de cada agente (Claude Code, OpenCode, Freebuff, Codex ou shell) e, nos Claude Code, o modelo. A
+fileira de tipos no alto troca todos de uma vez; depois dá para ajustar cada um. O Cérebro só trava de verdade no
+Claude Code.
+
+### Partituras
+
+Uma equipe inteira num arquivo `.spacepart`, para guardar ou mandar para alguém: agentes (tipo, modelo e papel),
+notas, quadros (o fluxo, sem as tarefas), portals, ligações e as instruções dos papéis usados. As pastas dos projetos
+não vão junto.
+
+- **Exportar:** o botão de compartilhar no título de um grupo, ou *Exportar este workspace como partitura* na paleta.
+- **Abrir:** *Abrir partitura…* em Equipe pronta ou na paleta, ou arraste o arquivo para o canvas. Antes de criar, o
+  app mostra os agentes, os itens e os papéis que vêm junto, com as instruções para você ler (elas vão para os seus
+  agentes). Papel igual ao seu é reaproveitado; papel com o mesmo nome mas instruções diferentes entra como
+  "Nome (partitura)", sem trocar o seu. Dá para guardar a partitura também em Equipe pronta.
+- O arquivo é conferido antes de qualquer coisa ir para o canvas: só campos conhecidos, tamanhos limitados e portals
+  só com `http` ou `https`. Um arquivo fora disso é recusado com o motivo.
 
 ### Atividade
 

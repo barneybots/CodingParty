@@ -10,7 +10,7 @@ import { Icon } from '../components/Icon'
 // (ver onNodeDrag em Canvas.tsx). O corpo deixa o clique passar para o canvas.
 // O grupo também funciona como equipe: dá para escrever para todos e pôr um regente.
 export const GroupNode = memo(function GroupNode({ id, data, selected }: NodeProps<GroupFlowNode>): React.JSX.Element {
-  const { renameNode, removeNodes, setGroupColor, addConductor, openComposer, setSaveTeamFrom } = useWorkspace.getState()
+  const { renameNode, removeNodes, setGroupColor, addConductor, openComposer, setSaveTeamFrom, setPartituraExport } = useWorkspace.getState()
   const members = useWorkspace((s) => {
     const group = s.nodes.find((n) => n.id === id)
     return group ? terminalsInside(group, s.nodes).length : 0
@@ -63,6 +63,11 @@ export const GroupNode = memo(function GroupNode({ id, data, selected }: NodePro
         {members > 0 && (
           <button className="icon-button nodrag" title="Salvar como equipe pronta (aparece em Equipe pronta)" onClick={() => setSaveTeamFrom(id)}>
             <Icon name="save" size={14} />
+          </button>
+        )}
+        {members > 0 && (
+          <button className="icon-button nodrag" title="Exportar como partitura (arquivo para guardar ou mandar para alguém)" onClick={() => setPartituraExport({ groupId: id })}>
+            <Icon name="share" size={14} />
           </button>
         )}
         {members > 0 && !hasConductor && (

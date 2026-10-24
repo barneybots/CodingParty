@@ -1,0 +1,70 @@
+import type { BoardNodeData, EdgeData, NoteNodeData, PortalNodeData, SavedTeam } from '@shared/ipc'
+import { nodeSize, type AppNode } from '../store/workspace'
+
+// Monta uma equipe (para salvar ou exportar como partitura) a partir de nós do canvas:
+// terminais (tipo, modelo e papel), notas, quadros (o fluxo, sem as tarefas), portals e as
+// ligações entre eles. Posições ficam relativas a origin.
+export function teamFromNodes(
+  nodes: AppNode[],
+  edges: { source: string; target: string; data?: unknown }[],
+  origin: { x: number; y: number },
+  name: string,
+  description: string
+): SavedTeam {
+  const keys = new Map<string, string>()
+  const place = (n: AppNode): { x: number; y: number; width: number; height: number } => ({
+    x: Math.round(n.position.x - origin.x),
+    y: Math.round(n.position.y - origin.y),
+    ...nodeSize(n)
+  })
+
+  const members: SavedTeam['members'] = []
+  for (const n of nodes) {
+    if (n.type !== 'terminal') continue
+    const key = `m${members.length}`
+    keys.set(n.id, key)
+    members.push({
+      key,
+      title: n.data.title,
+      ...(n.data.roleId ? { roleId: n.data.roleId } : {}),
+      kind: n.data.kind,
+      ...(n.data.model ? { model: n.data.model } : {}),
+      ...place(n)
+    })
+  }
+
+  const extras: SavedTeam['extras'] = []
+  const extraKey = (id: string): string => {
+    const key = `x${extras.length}`
+    keys.set(id, key)
+    return key
+  }
+  for (const n of nodes) {
+    if (n.type === 'note') {
+      extras.push({ key: extraKey(n.id), type: 'note', ...place(n), data: { title: n.data.title, text: n.data.text } as NoteNodeData })
+    } else if (n.type === 'portal') {
+      extras.push({ key: extraKey(n.id), type: 'portal', ...place(n), data: { title: n.data.title, url: n.data.url } as PortalNodeData })
+    }
+  }
+  // Quadros por último: os responsáveis das etapas viram a key do membro (quem não está junto,
+  // a etapa fica sem responsável)
+  for (const n of nodes) {
+    if (n.type !== 'board') continue
+    const stages = n.data.stages.map((s) => ({ ...s, owner: s.owner ? keys.get(s.owner) : undefined }))
+    extras.push({ key: extraKey(n.id), type: 'board', ...place(n), data: { title: n.data.title, stages, tasks: [], nextId: 1 } as BoardNodeData })
+  }
+
+  const links: SavedTeam['links'] = edges
+    .filter((e) => keys.has(e.source) && keys.has(e.target))
+    .map((e) => {
+      const d = (e.data ?? {}) as EdgeData
+      const data: EdgeData = {
+        ...(d.kind === 'comanda' ? { kind: 'comanda' } : {}),
+        ...(d.readOnly ? { readOnly: true } : {}),
+        ...(d.label ? { label: d.label } : {})
+      }
+      return { a: keys.get(e.source)!, b: keys.get(e.target)!, ...(Object.keys(data).length ? { data } : {}) }
+    })
+
+  return { id: `eq-${crypto.randomUUID().slice(0, 8)}`, name, description, members, extras, links }
+}

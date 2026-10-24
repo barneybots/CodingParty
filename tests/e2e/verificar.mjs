@@ -173,7 +173,7 @@ const app = await launch({
   appDir,
   exe,
   profileDir: P('perfil'),
-  env: { Path: `${P('fakebin')};${process.env.Path ?? process.env.PATH}` }
+  env: { Path: `${P('fakebin')};${process.env.Path ?? process.env.PATH}`, SPACEPART_PARTITURA_DIR: P('partituras') }
 })
 const shot = (name) => app.screenshot(P('prints', `${name}.png`))
 const store = (expr) => app.evaluate(`(() => { const s = window.__spacepart.store.getState(); return ${expr} })()`)
@@ -463,8 +463,10 @@ try {
     const term = await app.rect(`document.querySelector('[data-terminal-id="t-dev"]')`)
     await drop(term.x + term.w / 2, term.y + term.h / 2, [P('proj', 'leia.md')])
     const typed = await app.waitText('Dev', 'leia.md', 5000)
+    // Limpa a linha onde o caminho foi digitado (Ctrl+C sem seleção cancela a linha no PowerShell)
     await app.focusTerm('Dev')
-    await app.key('Escape', 'Escape', 27)
+    await app.key('c', 'KeyC', 67, 2)
+    await sleep(500)
     // Ligado a um agente, aparece no spacepart list dele
     const fileId = await store(`s.nodes.find(n => n.type === 'file').id`)
     await store(`s.link('${fileId}', 't-dev')`)
@@ -550,6 +552,83 @@ try {
     await shot('canvas')
     const ok = shapes === 'rect,arrow,pen,text'
     return { ok, detail: ok ? shapes : `${shapes} (sob o mouse no retângulo: ${under})` }
+  })
+
+  // ---------- Partituras ----------
+  const setSelect = (selector, value) =>
+    app.evaluate(`(() => {
+      const s = document.querySelector(${JSON.stringify(selector)})
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(value)})
+      s.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+  const dropFile = async (file) => {
+    const pane = await app.rect(`document.querySelector('.react-flow__pane')`)
+    const data = { items: [], files: [file], dragOperationsMask: 1 }
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await app.send('Input.dispatchDragEvent', { type, x: pane.x + 60, y: pane.y + 60, data })
+  }
+  await check('galeria: partitura cria equipe com quadro, responsáveis e comando', async () => {
+    await store(`s.setTeamsDialogOpen(true)`)
+    await sleep(500)
+    await app.evaluate(`[...document.querySelectorAll('.team-card')].find(c => c.textContent.includes('Cérebro econômico')).click()`)
+    await sleep(300)
+    // Shells no lugar dos agentes: nada é aberto nem gasta tokens
+    for (const name of ['Cérebro', 'Programador', 'Testador']) await setSelect(`select[aria-label="Tipo de ${name}"]`, 'shell')
+    await sleep(200)
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    await sleep(1500)
+    const r = await store(`(() => {
+      const board = s.nodes.find(n => n.type === 'board' && n.data.title === 'Entregas')
+      const owner = (name) => s.nodes.find(n => n.id === board?.data.stages.find(x => x.name === name)?.owner)?.data.title
+      return { prog: owner('Programar'), test: owner('Testar'), comandas: s.edges.filter(e => e.data?.kind === 'comanda').length, plano: s.nodes.some(n => n.type === 'note' && n.data.title === 'Plano') }
+    })()`)
+    // Nomes ganham número quando já existe um igual no workspace (Programador 2)
+    return { ok: /^Programador/.test(r.prog ?? '') && /^Testador/.test(r.test ?? '') && r.comandas === 2 && r.plano, detail: JSON.stringify(r) }
+  })
+  await check('exportar grupo como partitura e abrir de volta (papel diferente entra com outro nome)', async () => {
+    mkdirSync(P('partituras'), { recursive: true })
+    const groupId = await store(`s.nodes.find(n => n.type === 'frame' && n.data.title.startsWith('Cérebro econômico')).id`)
+    await store(`s.setPartituraExport({ groupId: '${groupId}' })`)
+    await sleep(400)
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    const file = await waitFor(() => (existsSync(P('partituras', 'Cérebro econômico.spacepart')) ? P('partituras', 'Cérebro econômico.spacepart') : ''), 5000)
+    await store(`s.setPartituraExport(null)`)
+    const saved = JSON.parse(read(file) || '{}')
+    const exported = `${saved.equipe?.members?.length} agentes, ${saved.equipe?.extras?.length} itens, papéis ${(saved.papeis ?? []).map((p) => p.id).join('+')}`
+    // Alguém mudou as instruções do Cérebro: ao abrir, entra como outro papel (o seu fica igual)
+    const cerebro = saved.papeis.find((p) => p.id === 'cerebro')
+    cerebro.instructions = 'Instruções alteradas por outra pessoa.'
+    writeFileSync(P('partituras', 'alterada.spacepart'), JSON.stringify(saved))
+    const before = await store(`s.nodes.filter(n => n.type === 'terminal').length`)
+    await dropFile(P('partituras', 'alterada.spacepart'))
+    const opened = await waitFor(() => app.evaluate(`document.querySelector('.dialog__title')?.textContent.startsWith('Abrir partitura')`), 5000)
+    const status = await app.evaluate(`[...document.querySelectorAll('.partitura__role')].find(r => r.textContent.includes('Cérebro'))?.querySelector('.partitura__status')?.textContent`)
+    await shot('partitura-abrir')
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    await sleep(1500)
+    const after = await store(`s.nodes.filter(n => n.type === 'terminal').length`)
+    const roles = await store(`[s.roles.find(r => r.id === 'cerebro')?.instructions.startsWith('Você é o cérebro'), s.roles.some(r => r.id === 'cerebro-partitura' && r.instructions.startsWith('Instruções alteradas'))].join(',')`)
+    const usesNew = await store(`s.nodes.some(n => n.type === 'terminal' && n.data.roleId === 'cerebro-partitura')`)
+    return {
+      ok: saved.equipe?.members?.length === 3 && Boolean(opened) && after - before === 3 && roles === 'true,true' && usesNew && /diferente/.test(status ?? ''),
+      detail: `${exported}; aberta ${Boolean(opened)} (${status}); +${after - before} agentes; papéis ${roles}`
+    }
+  })
+  await check('partitura inválida é recusada', async () => {
+    writeFileSync(
+      P('partituras', 'ruim.spacepart'),
+      JSON.stringify({
+        formato: 'spacepart-partitura',
+        versao: 1,
+        nome: 'Ruim',
+        equipe: { members: [{ key: 'm0', title: 'A', kind: 'shell' }], extras: [{ key: 'x0', type: 'portal', data: { title: 'P', url: 'javascript:alert(1)' } }], links: [] },
+        papeis: []
+      })
+    )
+    const before = app.dialogs.length
+    await dropFile(P('partituras', 'ruim.spacepart'))
+    const warned = await waitFor(() => app.dialogs.slice(before).find((d) => d.includes('Não deu para abrir a partitura')), 5000)
+    const noDialog = await app.evaluate(`!document.querySelector('.dialog__title')?.textContent.startsWith('Abrir partitura')`)
+    return { ok: Boolean(warned) && noDialog, detail: warned ?? 'sem aviso' }
   })
 
   // ---------- Fluxo: ligações com significado, quadro de tarefas, papéis e equipes salvas ----------
