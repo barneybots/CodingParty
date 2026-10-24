@@ -1,4 +1,4 @@
-import type { AgentKind, NoteNodeData, PortalNodeData, TerminalNodeData } from '@shared/ipc'
+import type { AgentKind, ClaudeModel, NoteNodeData, PortalNodeData, TerminalNodeData } from '@shared/ipc'
 
 // Equipes prontas: agentes com papéis, já ligados ao líder, dentro de um grupo.
 
@@ -6,7 +6,8 @@ export interface TeamTemplate {
   id: string
   name: string
   description: string
-  members: { title: string; roleId: string }[]
+  // kind/model fixam o tipo de um membro; sem eles, vale o tipo escolhido no diálogo
+  members: { title: string; roleId: string; kind?: AgentKind; model?: ClaudeModel }[]
   // Nota ligada ao primeiro membro (o líder), com um ponto de partida
   note?: { title: string; text: string }
   // Portal ligado aos membros indicados (por título)
@@ -14,6 +15,17 @@ export interface TeamTemplate {
 }
 
 export const TEAMS: TeamTemplate[] = [
+  {
+    id: 'cerebro',
+    name: 'Cérebro e executores',
+    description: 'Um Claude Code (Sonnet) só pensa e delega; os executores, do tipo escolhido, fazem o trabalho.',
+    members: [
+      { title: 'Cérebro', roleId: 'cerebro', kind: 'claude', model: 'sonnet' },
+      { title: 'Programador', roleId: 'programador' },
+      { title: 'Testador', roleId: 'testador' }
+    ],
+    note: { title: 'Plano', text: 'Objetivo:\n\nTarefas:\n- \n\nDecisões:\n' }
+  },
   {
     id: 'dupla',
     name: 'Dupla',
@@ -88,7 +100,13 @@ export function buildTeam(template: TeamTemplate, kind: AgentKind, cwd: string):
     x: (i % COLUMNS) * (TERMINAL.width + GAP),
     y: Math.floor(i / COLUMNS) * (TERMINAL.height + GAP),
     ...TERMINAL,
-    data: { title: m.title, kind, cwd, roleId: m.roleId }
+    data: {
+      title: m.title,
+      kind: m.kind ?? kind,
+      cwd,
+      roleId: m.roleId,
+      ...((m.kind ?? kind) === 'claude' && m.model ? { model: m.model } : {})
+    }
   }))
   const links: [string, string][] = items.slice(1).map((m) => ['m0', m.key])
 

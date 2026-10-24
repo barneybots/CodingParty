@@ -6,6 +6,7 @@ import { TerminalView } from '../terminal/TerminalView'
 import { useWorkspace, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
+import { ModelChip } from './ModelChip'
 import { RoleChip } from './RoleChip'
 import { confirmRemove, focusNode } from './actions'
 
@@ -45,19 +46,22 @@ export const TerminalNode = memo(function TerminalNode({
     s.nodes.some((n) => n.id !== id && n.type === 'terminal' && n.data.kind === data.kind && n.data.cwd === data.cwd)
   )
   const isCard = useStore((s) => s.transform[2] < CARD_ZOOM)
-  const { renameNode, removeNodes, setTerminalRole, clearAttention, openComposer } = useWorkspace.getState()
+  const { renameNode, removeNodes, setTerminalRole, setTerminalModel, clearAttention, openComposer } =
+    useWorkspace.getState()
   const agent = AGENT_STYLE[data.kind]
 
   // Cada reinício monta um TerminalView novo com o mesmo id de processo
   const [generation, setGeneration] = useState(0)
   const [exited, setExited] = useState(false)
-  // Papel com que o processo atual foi iniciado
+  // Papel e modelo com que o processo atual foi iniciado
   const [spawnedRoleId, setSpawnedRoleId] = useState(data.roleId)
+  const [spawnedModel, setSpawnedModel] = useState(data.model)
 
   const restart = (): void => {
     window.spacepart.pty.kill(id)
     setExited(false)
     setSpawnedRoleId(data.roleId)
+    setSpawnedModel(data.model)
     setGeneration((g) => g + 1)
   }
 
@@ -97,6 +101,13 @@ export const TerminalNode = memo(function TerminalNode({
             {HOST_LABELS[data.host.type]}
           </span>
         )}
+        {data.kind === 'claude' && (!data.host || data.host.type === 'local') && (
+          <ModelChip
+            model={data.model}
+            onChange={(model) => setTerminalModel(id, model)}
+            pendingRestart={!exited && spawnedModel !== data.model}
+          />
+        )}
         {/* Papel só faz efeito em agentes; num shell, só aparece se já tiver um */}
         {(data.kind !== 'shell' || data.roleId) && (
           <RoleChip
@@ -133,6 +144,7 @@ export const TerminalNode = memo(function TerminalNode({
         cwd={data.cwd}
         roleId={data.roleId}
         host={data.host}
+        model={data.model}
         // Ao reabrir o app, continua a conversa; terminal novo ou reiniciado começa do zero
         resume={generation === 0 && !wasCreatedThisSession(id) && (data.kind === 'claude' || !sharesFolder)}
         fontSize={fontSize}

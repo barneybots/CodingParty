@@ -4,7 +4,17 @@ import { existsSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 import * as pty from 'node-pty'
-import type { AgentKind, Prefs, PtySpawnOptions, PtySpawnResult, PtyStatusEvent, Role, TerminalHost } from '@shared/ipc'
+import type {
+  AgentKind,
+  ClaudeModel,
+  Prefs,
+  PtySpawnOptions,
+  PtySpawnResult,
+  PtyStatusEvent,
+  Role,
+  TerminalHost
+} from '@shared/ipc'
+import { secondBrainBriefing } from './second-brain'
 
 interface Listeners {
   data(id: string, data: string, offset: number): void
@@ -33,6 +43,8 @@ export interface SpawnContext {
   findExecutable(name: string): string | null
   findRole(id: string | undefined): Role | undefined
   getPrefs(): Prefs
+  // Pasta do segundo cérebro configurada (e a nota de entrada dela), se existir
+  secondBrain(): { dir: string; entry?: string } | undefined
 }
 
 interface Session {
@@ -118,8 +130,24 @@ const AGENT_NAMES: Record<AgentKind, string> = {
   freebuff: 'Freebuff'
 }
 
-function agentBriefing(base: string, role: Role | undefined): string {
-  return role ? `${base} Seu papel nesta equipe: ${role.name}. ${role.instructions}` : base
+// Segundo cérebro do papel, se o papel pedir e a pasta estiver configurada
+function brainFor(role: Role | undefined, ctx: SpawnContext): { dir: string; entry?: string } | undefined {
+  return role?.usesSecondBrain ? ctx.secondBrain() : undefined
+}
+
+function agentBriefing(base: string, role: Role | undefined, ctx: SpawnContext): string {
+  if (!role) return base
+  const brain = brainFor(role, ctx)
+  const parts = [base, `Seu papel nesta equipe: ${role.name}. ${role.instructions}`]
+  if (brain) parts.push(secondBrainBriefing(brain.dir, brain.entry, Boolean(role.coordinatorOnly)))
+  return parts.join(' ')
+}
+
+// Ferramentas do Claude Code bloqueadas para quem só coordena. Com segundo cérebro, editar e
+// escrever arquivos continua liberado (só para registrar nele, conforme as instruções).
+function blockedTools(role: Role | undefined, ctx: SpawnContext): string[] {
+  if (!role?.coordinatorOnly) return []
+  return brainFor(role, ctx) ? ['Bash', 'NotebookEdit'] : ['Bash', 'NotebookEdit', 'Edit', 'Write', 'MultiEdit']
 }
 
 // O Claude Code guarda cada conversa em ~/.claude/projects/<pasta com tudo que não é letra
@@ -144,6 +172,7 @@ function localAgentCommand(
   cwd: string | undefined,
   role: Role | undefined,
   resume: boolean,
+  model: ClaudeModel | undefined,
   ctx: SpawnContext
 ): LocalAgent {
   const bin = AGENT_BINARIES[kind]
@@ -180,8 +209,15 @@ function localAgentCommand(
     resumed = true
   }
   if (kind === 'claude') {
+    if (model) parts.push('--model', psQuote(model))
     // Instruções por arquivo: nada de aspas ou quebras de linha passando pela linha de comando
-    parts.push('--append-system-prompt-file', psQuote(ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role))))
+    parts.push('--append-system-prompt-file', psQuote(ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role, ctx))))
+    // Pasta do segundo cérebro liberada mesmo trabalhando em outro projeto
+    const brain = brainFor(role, ctx)
+    if (brain) parts.push('--add-dir', psQuote(brain.dir))
+    // Trava de quem só coordena: o Claude não consegue rodar comandos nem mexer em arquivos
+    const blocked = blockedTools(role, ctx)
+    if (blocked.length) parts.push('--disallowedTools', ...blocked.map(psQuote))
     if (ctx.getPrefs().autoAllowSpacepartTools) {
       parts.push('--allowedTools', psQuote('mcp__spacepart'), psQuote('Bash(spacepart:*)'))
     }
@@ -245,12 +281,13 @@ function launchFor(
   host: TerminalHost,
   role: Role | undefined,
   resume: boolean,
+  model: ClaudeModel | undefined,
   ctx: SpawnContext
 ): Launch {
   const agent = AGENT_BINARIES[kind]
   switch (host.type) {
     case 'local': {
-      const local = localAgentCommand(id, kind, cwd, role, resume, ctx)
+      const local = localAgentCommand(id, kind, cwd, role, resume, model, ctx)
       return {
         file: resolveShell(),
         args: ['-NoLogo', '-NoExit', '-Command', local.command ? `${UTF8_INIT}; ${local.command}` : UTF8_INIT],
@@ -286,7 +323,7 @@ export class PtyManager {
     private on: Listeners
   ) {}
 
-  spawn({ id, workspaceId, kind, cwd, roleId, host, resume, cols, rows }: PtySpawnOptions): PtySpawnResult {
+  spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows }: PtySpawnOptions): PtySpawnResult {
     // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes):
     // devolve o histórico para o terminal ser redesenhado.
     const existing = this.sessions.get(id)
@@ -299,7 +336,7 @@ export class PtyManager {
     const role = this.ctx.findRole(roleId)
     // Retomar só vale para agentes locais (do outro lado não dá para saber se há conversa)
     const wantsResume = Boolean(resume) && where.type === 'local' && this.ctx.getPrefs().resumeConversations
-    const launch = launchFor(id, kind, cwd, where, role, wantsResume, this.ctx)
+    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx)
 
     const proc = pty.spawn(launch.file, launch.args, {
       name: 'xterm-256color',
@@ -348,7 +385,7 @@ export class PtyManager {
       kind !== 'shell' && launch.agentRunning && !launch.resumed && (kind !== 'claude' || where.type !== 'local')
     if (needsBriefing) {
       const base = where.type === 'ssh' || where.type === 'docker' ? this.ctx.remoteInstructions : this.ctx.agentInstructions
-      s.pendingBriefing = agentBriefing(base, role)
+      s.pendingBriefing = agentBriefing(base, role, this.ctx)
     }
     return { replay: '', offset: 0 }
   }

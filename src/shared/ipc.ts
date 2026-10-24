@@ -11,9 +11,20 @@ export interface PtySpawnOptions {
   host?: TerminalHost
   // Continuar a última conversa do agente nesta pasta (ao reabrir o app)
   resume?: boolean
+  // Modelo do Claude Code (opus, sonnet, haiku); vazio = o padrão da conta
+  model?: ClaudeModel
   cols: number
   rows: number
 }
+
+export type ClaudeModel = 'opus' | 'sonnet' | 'haiku'
+
+export const CLAUDE_MODELS: { id: ClaudeModel | undefined; label: string; hint: string }[] = [
+  { id: undefined, label: 'Padrão', hint: 'O modelo padrão da sua conta' },
+  { id: 'opus', label: 'Opus', hint: 'O mais capaz; gasta o limite mais rápido' },
+  { id: 'sonnet', label: 'Sonnet', hint: 'Equilibrado; bom para coordenar e programar' },
+  { id: 'haiku', label: 'Haiku', hint: 'O mais rápido e econômico' }
+]
 
 // Preferências do app (Configurações)
 export interface Prefs {
@@ -22,13 +33,24 @@ export interface Prefs {
   resumeConversations: boolean
   // Claude Code usa as ferramentas do SpacePart sem pedir permissão a cada vez
   autoAllowSpacepartTools: boolean
+  // Pasta do segundo cérebro (notas do Obsidian), usada pelos papéis que pedem
+  secondBrainPath: string
 }
 
 export const DEFAULT_PREFS: Prefs = {
   terminalFontSize: 13,
   notifications: true,
   resumeConversations: true,
-  autoAllowSpacepartTools: true
+  autoAllowSpacepartTools: true,
+  secondBrainPath: ''
+}
+
+// Situação da pasta do segundo cérebro (Configurações)
+export interface SecondBrainInfo {
+  exists: boolean
+  // Nota de entrada encontrada (Início.md, README.md…), relativa à pasta
+  entry?: string
+  notes: number
 }
 
 export interface PtySpawnResult {
@@ -58,6 +80,11 @@ export interface Role {
   color: string
   instructions: string
   builtin?: boolean
+  // Só coordena: no Claude Code, comandos de terminal ficam bloqueados (e edição de
+  // arquivos também, a não ser no segundo cérebro)
+  coordinatorOnly?: boolean
+  // Lê e registra no segundo cérebro (pasta definida nas Configurações)
+  usesSecondBrain?: boolean
 }
 
 // ---------- Workspace salvo em disco ----------
@@ -77,6 +104,7 @@ export interface TerminalNodeData {
   cwd: string
   roleId?: string
   host?: TerminalHost
+  model?: ClaudeModel
   [key: string]: unknown
 }
 
@@ -225,6 +253,7 @@ export const IPC = {
   prefsSet: 'prefs:set',
   logError: 'log:error',
   appReady: 'app:ready',
+  secondBrainCheck: 'brain:check',
   openLogs: 'log:open-folder'
 } as const
 

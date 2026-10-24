@@ -107,6 +107,55 @@
   font-size: max(14px, calc(12px / var(--canvas-zoom)));
 }
 
+/* ---------- Modelo do Claude no cabeçalho ---------- */
+.model-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--agent-color);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--agent-color) 35%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.model-chip--default {
+  color: var(--text-dim);
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+.menu__model {
+  min-width: 56px;
+  font-weight: 600;
+}
+
+/* ---------- Caixas de seleção com explicação (papéis) ---------- */
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.check input {
+  margin-top: 3px;
+  accent-color: var(--neon-cyan);
+}
+
+.check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.field__hint--error {
+  color: var(--neon-pink);
+}
+
 /* ---------- Barra de título: atividade ---------- */
 .titlebar__activity {
   position: relative;

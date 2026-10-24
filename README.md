@@ -57,6 +57,28 @@ ou os seus). Escolha o papel ao criar o agente ou clicando na etiqueta do papel 
 O papel entra nas instruções do agente quando ele inicia; ao trocar o papel de um agente rodando, reinicie-o (↻).
 Edite os papéis em *Comandos → Gerenciar papéis*. Eles valem para todos os workspaces.
 
+Duas opções por papel, para o Claude Code:
+
+- **Só coordena:** bloqueia comandos e edição de arquivos (`--disallowedTools`). O agente só planeja e delega
+  pelas ferramentas `spacepart_*`, e o trabalho pesado fica com os outros agentes, economizando o seu limite.
+- **Usa o segundo cérebro:** o agente lê as suas notas antes de planejar e registra nelas o que foi feito.
+
+O papel **Cérebro** já vem com as duas ligadas: é o líder que só pensa. Com o segundo cérebro ligado, ele ainda
+pode escrever arquivos, mas as instruções dizem que só nas notas.
+
+### Segundo cérebro (Obsidian)
+
+Em *Configurações → Segundo cérebro*, escolha a pasta das suas notas (o cofre do Obsidian ou uma pasta dentro
+dele). O app mostra quantas notas achou e por qual começa (`Início.md`, `Home.md`, `Index.md` ou `README.md`).
+Agentes com um papel que usa o segundo cérebro recebem acesso à pasta (`--add-dir`) e a instrução de ler essa nota
+primeiro, seguir as regras dela, e acrescentar decisões e linha do tempo sem apagar nem reorganizar nada.
+
+### Modelo do Claude
+
+Ao criar um Claude Code, escolha o modelo: Padrão (o da sua conta), Opus, Sonnet ou Haiku. A etiqueta do modelo no
+cabeçalho do terminal troca depois; reinicie o agente (↻) para valer. Uma boa combinação para economizar: o
+Cérebro em Sonnet e os executores em OpenCode ou Freebuff.
+
 ### Prompt Composer
 
 `Ctrl+Shift+Espaço` ou o botão ✎ do terminal. Um editor maior para escrever prompts:
@@ -71,8 +93,9 @@ você está em outro, e ao voltar o terminal mostra tudo o que aconteceu.
 
 ### Equipes prontas
 
-Na tela inicial, no ícone de equipe da barra de baixo ou na paleta: Dupla, Equipe de código, Caça ao bug ou App
-web. Os agentes já vêm com papéis, ligados ao líder e dentro de um grupo, com nota de plano ou portal quando o modelo
+Na tela inicial, no ícone de equipe da barra de baixo ou na paleta: Cérebro e executores, Dupla, Equipe de código,
+Caça ao bug ou App web. Em *Cérebro e executores*, o Cérebro é sempre um Claude Code (Sonnet) e os outros são do
+tipo que você escolher. Os agentes já vêm com papéis, ligados ao líder e dentro de um grupo, com nota de plano ou portal quando o modelo
 pede. Você escolhe o tipo de agente (Claude Code, OpenCode, Freebuff ou Codex) e a pasta do projeto.
 
 ### Atividade
@@ -191,8 +214,11 @@ O Claude Code abre com o servidor MCP `spacepart` configurado, com as mesmas aç
 - **Variáveis de ambiente:** marcas de uma sessão do Claude Code que tenha aberto o SpacePart não passam para os
   terminais (fariam os agentes se acharem "sessões filhas"). As que você configurou no Windows passam normalmente.
 - **Emojis no terminal** ocupam duas colunas (tabela Unicode 11), como nos terminais modernos.
-- Para um **agente**, uma mensagem chega como prompt:
-  `[SpacePart] Mensagem de Lead (Líder) (responda com: spacepart send Lead "<resposta>"): ...`
+- Para um **agente**, uma mensagem chega como prompt, com o aviso de que é conversa e não um comando (agentes
+  mais simples às vezes tentavam executar o texto):
+  `[SpacePart] Mensagem de Lead (Líder): ... (é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send Lead "<resposta>")`
+- As instruções pedem respostas curtas (até 5 linhas) e nenhuma resposta a mensagens que só agradecem, para os
+  agentes não ficarem trocando "obrigado" e gastando tokens.
 - Para um **shell**, a mensagem é digitada e executada como comando (uma linha por comando).
 - No Windows PowerShell 5.1, aspas duplas *dentro* de aspas simples somem ao chamar programas externos
   (limitação do próprio PowerShell). O Claude Code usa Bash e não é afetado.

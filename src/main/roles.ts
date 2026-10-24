@@ -8,6 +8,23 @@ import type { Role } from '@shared/ipc'
 
 export const DEFAULT_ROLES: Role[] = [
   {
+    id: 'cerebro',
+    name: 'Cérebro',
+    color: '#ff8a4c',
+    builtin: true,
+    coordinatorOnly: true,
+    usesSecondBrain: true,
+    instructions:
+      'Você é o cérebro da equipe: entende o pedido, planeja, decide e coordena. Quem executa são os outros agentes ' +
+      'ligados a você; você não roda comandos nem edita arquivos de projeto (essas ferramentas estão bloqueadas para você). ' +
+      'Para agir, use as ferramentas MCP spacepart_*: spacepart_list para conhecer a equipe e spacepart_send para delegar. ' +
+      'Ao delegar, diga exatamente o que fazer, onde, e como confirmar que deu certo, e peça uma resposta curta (no máximo ' +
+      '5 linhas). Divida o trabalho entre os agentes conforme o papel de cada um e mande tarefas independentes em paralelo. ' +
+      'Para conferir um resultado, peça a um agente que confira em vez de ler tudo você mesmo. Não mande mensagens só para ' +
+      'agradecer ou confirmar recebimento: elas gastam tokens e confundem agentes mais simples. Ao terminar, entregue ao ' +
+      'usuário um resumo curto do que foi feito e por quem.'
+  },
+  {
     id: 'regente',
     name: 'Regente',
     color: '#e8e8f4',
@@ -26,7 +43,8 @@ export const DEFAULT_ROLES: Role[] = [
     builtin: true,
     instructions:
       'Você é o líder da equipe. Entenda o objetivo, divida o trabalho em tarefas pequenas e delegue cada uma ao agente certo com spacepart send. ' +
-      'Não escreva código você mesmo, a não ser que seja trivial. Acompanhe as respostas, junte os resultados e registre decisões e progresso na nota ligada a você.'
+      'Não escreva código você mesmo, a não ser que seja trivial. Peça respostas curtas e não mande mensagens só para agradecer. ' +
+      'Acompanhe as respostas, junte os resultados e registre decisões e progresso na nota ligada a você.'
   },
   {
     id: 'programador',

@@ -5,6 +5,7 @@ import {
   type FloorResult,
   type NoteAppend,
   type Prefs,
+  type SecondBrainInfo,
   type PtyExitEvent,
   type PtySpawnOptions,
   type PtySpawnResult,
@@ -109,7 +110,9 @@ const api = {
 
   prefs: {
     get: (): Promise<Prefs> => ipcRenderer.invoke(IPC.prefsGet),
-    set: (patch: Partial<Prefs>): Promise<Prefs> => ipcRenderer.invoke(IPC.prefsSet, patch)
+    set: (patch: Partial<Prefs>): Promise<Prefs> => ipcRenderer.invoke(IPC.prefsSet, patch),
+    // Confere a pasta do segundo cérebro (existe, nota de entrada, quantas notas)
+    checkSecondBrain: (dir: string): Promise<SecondBrainInfo> => ipcRenderer.invoke(IPC.secondBrainCheck, dir)
   },
 
   log: {

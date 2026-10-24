@@ -15,6 +15,7 @@ import {
   DEFAULT_PREFS,
   NEON_COLORS,
   type AgentKind,
+  type ClaudeModel,
   type Prefs,
   type GroupNodeData,
   type NoteNodeData,
@@ -129,8 +130,10 @@ interface WorkspaceState {
     cwd: string
     roleId?: string
     host?: TerminalHost
+    model?: ClaudeModel
     center: XYPosition
   }): string
+  setTerminalModel(id: string, model: ClaudeModel | undefined): void
   addNote(center: XYPosition): string
   addGroup(center: XYPosition): string
   groupSelection(): string | null
@@ -395,7 +398,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
   },
 
-  addTerminal({ title, kind, cwd, roleId, host, center }) {
+  addTerminal({ title, kind, cwd, roleId, host, model, center }) {
     const id = newId('t')
     createdThisSession.add(id)
     const node = withNodeDefaults({
@@ -408,7 +411,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         kind,
         cwd,
         roleId,
-        ...(host && host.type !== 'local' ? { host } : {})
+        ...(host && host.type !== 'local' ? { host } : {}),
+        ...(kind === 'claude' && model ? { model } : {})
       }
     })
     // A "última pasta" lembrada é sempre do Windows; pastas remotas ficam só no nó
@@ -675,6 +679,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({
       nodes: get().nodes.map((n) =>
         n.id === id && n.type === 'terminal' ? { ...n, data: { ...n.data, roleId } } : n
+      )
+    })
+  },
+
+  setTerminalModel(id, model) {
+    set({
+      nodes: get().nodes.map((n) =>
+        n.id === id && n.type === 'terminal' ? { ...n, data: { ...n.data, model } } : n
       )
     })
   },

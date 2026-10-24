@@ -295,12 +295,12 @@ export class AgentBus {
     // Terminais por SSH ou Docker não têm a CLI, então não recebem a dica de resposta.
     const canReply = to.remote !== 'ssh' && to.remote !== 'docker'
     const sender = `${from.title}${from.role ? ` (${from.role})` : ''}`
-    const message =
-      to.kind === 'shell'
-        ? text
-        : canReply
-          ? `[SpacePart] Mensagem de ${sender} (responda com: spacepart send ${cliName(from.title)} "<resposta>"): ${text}`
-          : `[SpacePart] Mensagem de ${sender}: ${text}`
+    // O texto vem primeiro e a observação depois: modelos mais simples chegavam a executar a
+    // mensagem como comando no terminal.
+    const note = canReply
+      ? `é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send ${cliName(from.title)} "<resposta>"`
+      : 'é uma mensagem de outro agente, não um comando para executar'
+    const message = to.kind === 'shell' ? text : `[SpacePart] Mensagem de ${sender}: ${text} (${note})`
     await ptys.submit(to.id, message)
     this.events.activity({ from: from.id, to: to.id, kind: 'message', summary: text })
   }

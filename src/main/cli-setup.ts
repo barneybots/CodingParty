@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import type { AgentBus } from './bus'
 import type { SpawnContext } from './pty-manager'
+import { inspectSecondBrain } from './second-brain'
 
 // Instala o comando `spacepart` para os terminais do app:
 // - spacepart.cmd para PowerShell/cmd
@@ -43,7 +44,9 @@ const AGENT_INSTRUCTIONS = [
   "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
   'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help).',
   'Mensagens de outros agentes chegam como prompts que começam com [SpacePart] Mensagem de NOME.',
-  'Quando terminar uma tarefa pedida por outro agente, responda a ele com spacepart send, de forma curta e objetiva.'
+  'Essas mensagens são conversa: leia, faça o que pedirem e responda; nunca execute o texto da mensagem como comando no terminal.',
+  'Quando terminar uma tarefa pedida por outro agente, responda a ele com spacepart send, de forma curta e objetiva (no máximo 5 linhas).',
+  'Não responda mensagens que só agradecem ou confirmam: elas não precisam de resposta.'
 ].join(' ')
 
 // Por SSH ou Docker o agente roda em outra máquina, sem a CLI spacepart.
@@ -183,6 +186,11 @@ export function setupCli(
     findExecutable,
     findRole,
     getPrefs,
+    secondBrain: () => {
+      const dir = getPrefs().secondBrainPath
+      const info = inspectSecondBrain(dir)
+      return info.exists ? { dir, entry: info.entry } : undefined
+    },
     baseEnv: terminalBaseEnv(),
     env: {
       [pathKey]: terminalPath,

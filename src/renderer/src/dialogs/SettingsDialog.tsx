@@ -1,4 +1,51 @@
+import { useEffect, useState } from 'react'
+import type { SecondBrainInfo } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
+
+// Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
+function SecondBrainField({ path, onChange }: { path: string; onChange(path: string): void }): React.JSX.Element {
+  const [info, setInfo] = useState<SecondBrainInfo | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    if (!path) setInfo(null)
+    else window.spacepart.prefs.checkSecondBrain(path).then((i) => alive && setInfo(i))
+    return () => {
+      alive = false
+    }
+  }, [path])
+
+  const pick = async (): Promise<void> => {
+    const folder = await window.spacepart.dialog.pickFolder(path || undefined)
+    if (folder) onChange(folder)
+  }
+
+  return (
+    <div className="field">
+      <span className="field__label">Segundo cérebro (Obsidian)</span>
+      <div className="input-row">
+        <input className="input" value={path} placeholder="Pasta das suas notas" readOnly />
+        <button className="button" onClick={pick}>
+          Escolher…
+        </button>
+        {path && (
+          <button className="button" title="Desligar o segundo cérebro" onClick={() => onChange('')}>
+            Limpar
+          </button>
+        )}
+      </div>
+      <span className={`field__hint${info && !info.exists ? ' field__hint--error' : ''}`}>
+        {!path
+          ? 'Agentes com papel que usa o segundo cérebro (como o Cérebro) leem essas notas antes de planejar e registram nelas o que foi feito.'
+          : !info
+            ? 'Conferindo a pasta…'
+            : !info.exists
+              ? 'Essa pasta não existe mais. Escolha outra.'
+              : `${info.notes} notas${info.entry ? ` · começa por ${info.entry}` : ' · sem nota de entrada (Início.md, README.md…)'}. Vale para agentes iniciados depois da mudança.`}
+      </span>
+    </div>
+  )
+}
 
 export function SettingsDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.settingsOpen)
@@ -55,6 +102,8 @@ function Settings(): React.JSX.Element {
           value={prefs.autoAllowSpacepartTools}
           onChange={(autoAllowSpacepartTools) => setPrefs({ autoAllowSpacepartTools })}
         />
+
+        <SecondBrainField path={prefs.secondBrainPath} onChange={(secondBrainPath) => setPrefs({ secondBrainPath })} />
 
         <div className="dialog__actions">
           <button className="button button--left" onClick={() => window.spacepart.log.openFolder()}>

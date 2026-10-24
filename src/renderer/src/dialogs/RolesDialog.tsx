@@ -125,6 +125,33 @@ function RolesEditor(): React.JSX.Element {
                   onChange={(e) => update({ instructions: e.target.value })}
                 />
               </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(selected.coordinatorOnly)}
+                  onChange={(e) => update({ coordinatorOnly: e.target.checked })}
+                />
+                <span>
+                  <strong>Só coordena</strong>
+                  <span className="field__hint">
+                    No Claude Code, bloqueia comandos e edição de arquivos: o agente só planeja e delega. Com o segundo
+                    cérebro ligado, ele ainda pode escrever nele.
+                  </span>
+                </span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(selected.usesSecondBrain)}
+                  onChange={(e) => update({ usesSecondBrain: e.target.checked })}
+                />
+                <span>
+                  <strong>Usa o segundo cérebro</strong>
+                  <span className="field__hint">
+                    Lê as suas notas (pasta nas Configurações) antes de planejar e registra nelas o que foi feito.
+                  </span>
+                </span>
+              </label>
               <button className="button button--danger-text" onClick={remove}>
                 Apagar papel
               </button>

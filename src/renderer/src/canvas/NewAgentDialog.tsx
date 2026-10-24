@@ -1,6 +1,14 @@
 import { useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { AGENT_LABELS, HOST_LABELS, type AgentKind, type HostType, type TerminalHost } from '@shared/ipc'
+import {
+  AGENT_LABELS,
+  CLAUDE_MODELS,
+  HOST_LABELS,
+  type AgentKind,
+  type ClaudeModel,
+  type HostType,
+  type TerminalHost
+} from '@shared/ipc'
 import { defaultAgentTitle, useWorkspace, type AppNode } from '../store/workspace'
 import { viewportCenter } from './actions'
 
@@ -31,6 +39,7 @@ function NewAgentForm(): React.JSX.Element {
     useWorkspace()
   const [title, setTitle] = useState(() => defaultAgentTitle(nodes))
   const [kind, setKind] = useState<AgentKind>(lastKind)
+  const [model, setModel] = useState<ClaudeModel | undefined>(undefined)
   const [roleId, setRoleId] = useState<string | undefined>(() =>
     roles.some((r) => r.id === lastRoleId) ? lastRoleId : undefined
   )
@@ -69,6 +78,7 @@ function NewAgentForm(): React.JSX.Element {
       kind,
       cwd: cwd.trim(),
       roleId: kind === 'shell' ? undefined : roleId,
+      model: kind === 'claude' ? model : undefined,
       host: buildHost(),
       center
     })
@@ -106,6 +116,26 @@ function NewAgentForm(): React.JSX.Element {
             ))}
           </div>
         </div>
+
+        {kind === 'claude' && (
+          <div className="field">
+            <span className="field__label">Modelo</span>
+            <div className="segmented">
+              {CLAUDE_MODELS.map((m) => (
+                <button
+                  type="button"
+                  key={m.label}
+                  title={m.hint}
+                  className={`segmented__option${model === m.id ? ' is-active' : ''}`}
+                  onClick={() => setModel(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <span className="field__hint">{CLAUDE_MODELS.find((m) => m.id === model)?.hint}</span>
+          </div>
+        )}
 
         {kind !== 'shell' && (
           <div className="field">

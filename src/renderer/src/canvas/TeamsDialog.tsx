@@ -18,7 +18,7 @@ function TeamsForm(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
   const { lastCwd, lastKind, setTeamsDialogOpen, addTeam } = useWorkspace.getState()
   const roles = useWorkspace((s) => s.roles)
-  const [templateId, setTemplateId] = useState(TEAMS[1].id)
+  const [templateId, setTemplateId] = useState('codigo')
   const [kind, setKind] = useState<AgentKind>(lastKind === 'shell' ? 'claude' : lastKind)
   const [cwd, setCwd] = useState(lastCwd ?? '')
   const close = (): void => setTeamsDialogOpen(false)

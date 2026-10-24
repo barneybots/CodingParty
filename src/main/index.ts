@@ -19,6 +19,7 @@ import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager } from './pty-manager'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
+import { inspectSecondBrain } from './second-brain'
 import { Splash } from './splash'
 import {
   createWorkspace,
@@ -202,6 +203,7 @@ function registerIpc(): void {
   ipcMain.on(IPC.logError, (_e, message: string) => writeLog('ERRO', 'Interface:', message))
   ipcMain.on(IPC.openLogs, () => shell.openPath(logDir()))
   ipcMain.on(IPC.appReady, () => revealMain?.())
+  ipcMain.handle(IPC.secondBrainCheck, (_e, dir: string) => inspectSecondBrain(dir))
 
   // Terminais
   ipcMain.handle(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))

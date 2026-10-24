@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
-import type { AgentKind, TerminalHost } from '@shared/ipc'
+import type { AgentKind, ClaudeModel, TerminalHost } from '@shared/ipc'
 import { neonTerminalTheme } from './xterm-theme'
 
 // Terminais abertos, para depuração e para a verificação automática (tests/e2e) lerem o texto:
@@ -111,6 +111,7 @@ interface Props {
   host?: TerminalHost
   // Continuar a última conversa do agente (ao reabrir o app)
   resume?: boolean
+  model?: ClaudeModel
   fontSize: number
   autoFocus?: boolean
   onExit?: (exitCode: number) => void
@@ -127,6 +128,7 @@ export function TerminalView({
   roleId,
   host,
   resume,
+  model,
   fontSize,
   autoFocus,
   onExit,
@@ -136,8 +138,8 @@ export function TerminalView({
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
-  const latest = useRef({ onExit, onFocus, roleId, host, resume, fontSize })
-  latest.current = { onExit, onFocus, roleId, host, resume, fontSize }
+  const latest = useRef({ onExit, onFocus, roleId, host, resume, model, fontSize })
+  latest.current = { onExit, onFocus, roleId, host, resume, model, fontSize }
 
   useEffect(() => {
     const el = hostRef.current!
@@ -240,6 +242,7 @@ export function TerminalView({
         roleId: latest.current.roleId,
         host: latest.current.host,
         resume: latest.current.resume,
+        model: latest.current.model,
         cols: term.cols,
         rows: term.rows
       })

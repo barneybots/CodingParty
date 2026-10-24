@@ -46,6 +46,7 @@ export async function initWorkspace(): Promise<void> {
   const [roles, current, prefs] = await Promise.all([api().roles.load(), api().workspace.current(), api().prefs.get()])
   useWorkspace.getState().setRoles(roles)
   useWorkspace.setState({ prefs })
+  await offerNewRole('cerebro')
   await refreshList()
   await openWorkspace(current)
 
@@ -147,6 +148,19 @@ export async function createFloor(name: string): Promise<FloorResult> {
   await refreshList()
   await switchWorkspace(result.meta.id)
   return result
+}
+
+// Papel padrão novo numa versão nova: aparece uma vez para quem já tinha papéis salvos.
+// Se a pessoa apagar depois, não volta sozinho.
+async function offerNewRole(id: string): Promise<void> {
+  const key = `spacepart.papel-oferecido.${id}`
+  try {
+    if (localStorage.getItem(key)) return
+    localStorage.setItem(key, '1')
+  } catch {
+    return
+  }
+  await ensureRole(id)
 }
 
 // Garante que um papel padrão existe (quem já tinha roles.json não recebe papéis novos sozinho).
