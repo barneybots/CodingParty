@@ -343,7 +343,9 @@ function registerIpc(): void {
   })
 }
 
-app.setAppUserModelId('com.spacepart.app')
+// Identidade do app no Windows (barra de tarefas, notificações). O modo de desenvolvimento usa
+// outra: com a mesma, o Windows passava a mostrar o ícone do electron.exe também no app instalado.
+app.setAppUserModelId(app.isPackaged ? 'com.spacepart.app' : 'com.spacepart.app.dev')
 
 app.whenReady().then(async () => {
   splash = new Splash()
