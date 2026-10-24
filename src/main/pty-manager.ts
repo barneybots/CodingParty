@@ -12,6 +12,7 @@ import type {
   PtySpawnResult,
   PtyStatusEvent,
   Role,
+  RolePermissions,
   TerminalHost
 } from '@shared/ipc'
 import { secondBrainBriefing } from './second-brain'
@@ -38,7 +39,7 @@ export interface SpawnContext {
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
   // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
-  openCodeConfigFor(terminalId: string, briefingFile: string): string
+  openCodeConfigFor(terminalId: string, briefingFile: string, permission?: Record<string, unknown>): string
   // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
   claudeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
   // Caminho do executável (.exe/.cmd) no PATH dos terminais, ou null se não estiver instalado
@@ -137,19 +138,65 @@ function brainFor(role: Role | undefined, ctx: SpawnContext): { dir: string; ent
   return role?.usesSecondBrain ? ctx.secondBrain() : undefined
 }
 
+// O que o papel permite, juntando "só coordena" e as permissões marcadas no papel.
+// Com segundo cérebro, quem só coordena ainda edita arquivos (só para registrar nele).
+function effectivePermissions(role: Role | undefined, ctx: SpawnContext): Required<RolePermissions> {
+  const p = role?.permissions ?? {}
+  const coordinator = Boolean(role?.coordinatorOnly)
+  return {
+    commands: p.commands !== false && !coordinator,
+    edit: p.edit !== false && (!coordinator || Boolean(brainFor(role, ctx))),
+    web: p.web !== false,
+    admin: p.admin !== false && !coordinator
+  }
+}
+
+function restrictionsText(perms: Required<RolePermissions>): string {
+  const blocked = [
+    !perms.commands && 'rodar comandos no terminal',
+    !perms.edit && 'criar ou editar arquivos',
+    !perms.web && 'acessar a internet',
+    perms.commands && !perms.admin && 'rodar nada como administrador do Windows (nada de RunAs, sudo ou janelas de elevação)'
+  ].filter(Boolean)
+  return blocked.length ? `Restrições do seu papel: você não pode ${blocked.join(', ')}. Peça a outro agente quando precisar.` : ''
+}
+
 function agentBriefing(base: string, role: Role | undefined, ctx: SpawnContext): string {
   if (!role) return base
   const brain = brainFor(role, ctx)
   const parts = [base, `Seu papel nesta equipe: ${role.name}. ${role.instructions}`]
+  const restrictions = restrictionsText(effectivePermissions(role, ctx))
+  if (restrictions) parts.push(restrictions)
   if (brain) parts.push(secondBrainBriefing(brain.dir, brain.entry, Boolean(role.coordinatorOnly)))
   return parts.join(' ')
 }
 
-// Ferramentas do Claude Code bloqueadas para quem só coordena. Com segundo cérebro, editar e
-// escrever arquivos continua liberado (só para registrar nele, conforme as instruções).
+// Regras de "rodar como administrador" (o * vale em qualquer posição; no Bash, a comparação
+// diferencia maiúsculas, então vão as duas formas)
+const ADMIN_PATTERNS = ['*RunAs*', '*runas*', '*-Verb RunAs*', 'sudo *']
+
+// Ferramentas do Claude Code bloqueadas pelo papel. No Windows o Claude Code também tem a
+// ferramenta PowerShell, que precisa do mesmo bloqueio que o Bash.
 function blockedTools(role: Role | undefined, ctx: SpawnContext): string[] {
-  if (!role?.coordinatorOnly) return []
-  return brainFor(role, ctx) ? ['Bash', 'NotebookEdit'] : ['Bash', 'NotebookEdit', 'Edit', 'Write', 'MultiEdit']
+  const perms = effectivePermissions(role, ctx)
+  const blocked: string[] = []
+  if (!perms.commands) blocked.push('Bash', 'PowerShell')
+  else if (!perms.admin) blocked.push(...ADMIN_PATTERNS.flatMap((p) => [`Bash(${p})`, `PowerShell(${p})`]))
+  if (!perms.edit) blocked.push('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
+  else if (role?.coordinatorOnly) blocked.push('NotebookEdit')
+  if (!perms.web) blocked.push('WebFetch', 'WebSearch')
+  return blocked
+}
+
+// As mesmas regras no formato de permissões do OpenCode
+function openCodePermission(role: Role | undefined, ctx: SpawnContext): Record<string, unknown> | undefined {
+  const perms = effectivePermissions(role, ctx)
+  const permission: Record<string, unknown> = {}
+  if (!perms.commands) permission.bash = 'deny'
+  else if (!perms.admin) permission.bash = Object.fromEntries(ADMIN_PATTERNS.map((p) => [p, 'deny']))
+  if (!perms.edit) permission.edit = 'deny'
+  if (!perms.web) permission.webfetch = 'deny'
+  return Object.keys(permission).length ? permission : undefined
 }
 
 // O Claude Code guarda cada conversa em ~/.claude/projects/<pasta com tudo que não é letra
@@ -220,7 +267,7 @@ function localAgentCommand(
     // Pasta do segundo cérebro liberada mesmo trabalhando em outro projeto
     const brain = brainFor(role, ctx)
     if (brain) parts.push('--add-dir', psQuote(brain.dir))
-    // Trava de quem só coordena: o Claude não consegue rodar comandos nem mexer em arquivos
+    // O que o papel bloqueia (só coordena, sem comandos, sem editar, sem internet, sem administrador)
     const blocked = blockedTools(role, ctx)
     if (blocked.length) parts.push('--disallowedTools', ...blocked.map(psQuote))
     if (ctx.getPrefs().autoAllowSpacepartTools) {
@@ -234,7 +281,7 @@ function localAgentCommand(
   // Se a pessoa já usa OPENCODE_CONFIG, não mexe: as instruções vão com a primeira mensagem.
   if (kind === 'opencode' && !Object.keys(ctx.baseEnv).some((k) => k.toUpperCase() === 'OPENCODE_CONFIG')) {
     const briefing = ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role, ctx))
-    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing) }
+    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing, openCodePermission(role, ctx)) }
     return { command: parts.join(' '), running: true, resumed, briefed: true, env }
   }
   return { command: parts.join(' '), running: true, resumed, briefed: false }

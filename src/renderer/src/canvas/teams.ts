@@ -1,4 +1,13 @@
-import type { AgentKind, ClaudeModel, NoteNodeData, PortalNodeData, TerminalNodeData } from '@shared/ipc'
+import type {
+  AgentKind,
+  BoardNodeData,
+  ClaudeModel,
+  EdgeData,
+  NoteNodeData,
+  PortalNodeData,
+  SavedTeam,
+  TerminalNodeData
+} from '@shared/ipc'
 
 // Equipes prontas: agentes com papéis, já ligados ao líder, dentro de um grupo.
 
@@ -12,6 +21,19 @@ export interface TeamTemplate {
   note?: { title: string; text: string }
   // Portal ligado aos membros indicados (por título)
   portal?: { title: string; url: string; linkedTo: string[] }
+  // Equipe salva pela pessoa: monta exatamente como estava no canvas
+  saved?: SavedTeam
+}
+
+// Equipe salva vira um modelo como os outros (o tipo de cada membro continua escolhível)
+export function savedTemplate(t: SavedTeam): TeamTemplate {
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    members: t.members.map((m) => ({ title: m.title, roleId: m.roleId ?? '', kind: m.kind, model: m.model })),
+    saved: t
+  }
 }
 
 export const TEAMS: TeamTemplate[] = [
@@ -73,19 +95,19 @@ export const TEAMS: TeamTemplate[] = [
 
 export interface TeamItem {
   key: string
-  type: 'terminal' | 'note' | 'portal'
+  type: 'terminal' | 'note' | 'portal' | 'board'
   x: number
   y: number
   width: number
   height: number
-  data: TerminalNodeData | NoteNodeData | PortalNodeData
+  data: TerminalNodeData | NoteNodeData | PortalNodeData | BoardNodeData
 }
 
 export interface TeamBlueprint {
   name: string
   items: TeamItem[]
-  // Pares de chaves de itens que serão ligados
-  links: [string, string][]
+  // Pares de chaves de itens que serão ligados (com o tipo da ligação, se não for o padrão)
+  links: [string, string, EdgeData?][]
 }
 
 const DEFAULT_TERMINAL = { width: 680, height: 420 }
@@ -106,6 +128,7 @@ export function buildTeam(
   cwd: string,
   sizeOf: (kind: AgentKind) => { width: number; height: number } = () => DEFAULT_TERMINAL
 ): TeamBlueprint {
+  if (template.saved) return buildSavedTeam(template.saved, choices, cwd)
   const picked = template.members.map((m, i) => choices[i] ?? { kind: m.kind ?? 'claude', model: m.model })
   const sizes = picked.map((c) => sizeOf(c.kind))
   // Uma grade só: cada célula do tamanho do maior terminal
@@ -121,7 +144,7 @@ export function buildTeam(
       data: { title: m.title, kind, cwd, roleId: m.roleId, ...(kind === 'claude' && model ? { model } : {}) }
     }
   })
-  const links: [string, string][] = items.slice(1).map((m) => ['m0', m.key])
+  const links: TeamBlueprint['links'] = items.slice(1).map((m) => ['m0', m.key])
 
   let bottom = Math.ceil(template.members.length / COLUMNS) * (TERMINAL.height + GAP)
   if (template.note) {
@@ -153,4 +176,34 @@ export function buildTeam(
     }
   }
   return { name: template.name, items, links }
+}
+
+// Equipe salva: posições, notas, quadros (sem as tarefas) e ligações como foram salvos
+function buildSavedTeam(t: SavedTeam, choices: MemberChoice[], cwd: string): TeamBlueprint {
+  const items: TeamItem[] = [
+    ...t.members.map((m, i): TeamItem => {
+      const { kind, model } = choices[i] ?? { kind: m.kind, model: m.model }
+      return {
+        key: m.key,
+        type: 'terminal',
+        x: m.x,
+        y: m.y,
+        width: m.width,
+        height: m.height,
+        data: { title: m.title, kind, cwd, ...(m.roleId ? { roleId: m.roleId } : {}), ...(kind === 'claude' && model ? { model } : {}) }
+      }
+    }),
+    ...t.extras.map(
+      (x): TeamItem => ({
+        key: x.key,
+        type: x.type,
+        x: x.x,
+        y: x.y,
+        width: x.width,
+        height: x.height,
+        data: x.type === 'board' ? { ...(x.data as BoardNodeData), tasks: [], nextId: 1 } : x.data
+      })
+    )
+  ]
+  return { name: t.name, items, links: t.links.map((l) => [l.a, l.b, l.data]) }
 }

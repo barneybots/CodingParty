@@ -75,6 +75,47 @@ Duas opções por papel, para o Claude Code:
 O papel **Cérebro** já vem com as duas ligadas: é o líder que só pensa. Com o segundo cérebro ligado, ele ainda
 pode escrever arquivos, mas as instruções dizem que só nas notas.
 
+Cada papel também tem:
+
+- **Tipo e modelo sugeridos:** ao escolher o papel num agente novo ou numa equipe pronta, o tipo e o modelo já vêm
+  assim (o Cérebro sugere Claude Code com Sonnet).
+- **O que pode fazer:** rodar comandos, editar arquivos, internet e administrador do Windows. No Claude Code vira
+  `--disallowedTools` (inclusive `Bash` e `PowerShell`, e regras como `Bash(*RunAs*)` para administrador); no
+  OpenCode, permissões na configuração dele; no Freebuff e no Codex, uma instrução.
+- **Modelos prontos:** `+ Novo papel` cria em branco ou a partir de Arquiteto, Designer de interface, Escritor de
+  testes, Revisor de segurança, Desempenho, Pesquisador ou DevOps.
+
+### Quadro de tarefas (fluxo)
+
+Ícone de quadro na barra de baixo, menu do canvas ou paleta. Cada coluna é uma etapa do fluxo; em *Fluxo* você
+escolhe, para cada etapa, o responsável, o que conta como pronto e para onde a tarefa volta se não passar.
+
+- Quando uma tarefa chega numa etapa com responsável, o SpacePart **entrega a tarefa a ele**, sem ninguém precisar
+  mandar mensagem. Ele avisa `spacepart tarefa pronta N "resumo"` e ela segue para a próxima; com
+  `spacepart tarefa falhou N "motivo"`, ela volta com o motivo.
+- Arrastar um cartão para outra coluna faz o mesmo. O menu do cartão passa a tarefa para outro agente.
+- A primeira coluna sem responsável é a entrada (a tarefa espera ali); quando a tarefa chega na última, quem a criou
+  é avisado. Cada tarefa guarda o histórico de quem fez o quê.
+- Tarefas mudadas num workspace que não está aberto também ficam salvas.
+
+Assim o Cérebro só cria as tarefas e o fluxo anda sozinho, sem ele gastar tokens repassando trabalho.
+
+### Ligações com significado
+
+Clique numa ligação para ver a etiqueta e mudar o tipo:
+
+- **Conversa** (padrão): os dois falam à vontade.
+- **Comanda** (com seta): um manda no outro. O comandado responde quando recebe algo, mas não começa conversa com quem
+  manda nele.
+- **Só lê** (tracejada): entre um agente e uma nota, portal ou quadro, o agente lê mas não escreve nem age.
+- **Rótulo:** um texto livre na linha ("revisa", "pede testes").
+
+### Equipes salvas
+
+O botão de salvar no título de um grupo guarda a equipe: agentes (tipo, modelo e papel), notas, quadros (o fluxo,
+sem as tarefas) e as ligações. Ela aparece em *Equipe pronta* com a marca "sua", para criar de novo em qualquer
+workspace; passe o mouse no cartão para apagá-la.
+
 ### Segundo cérebro (Obsidian)
 
 Em *Configurações → Segundo cérebro*, escolha a pasta das suas notas (o cofre do Obsidian ou uma pasta dentro
@@ -214,13 +255,21 @@ spacepart portal <portal> digitar <nº ou texto> "<texto>"
 spacepart portal <portal> tecla <Enter | Tab | Esc | ...>
 spacepart portal <portal> abrir <endereço>
 spacepart portal <portal> print        salva um print e mostra o caminho
+spacepart tarefas                      quadro ligado: etapas, responsáveis e tarefas
+spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>]
+spacepart tarefa pronta <nº> "<resumo>"    sua etapa terminou: segue para a próxima
+spacepart tarefa falhou <nº> "<motivo>"    não passou: volta, com o motivo
+spacepart tarefa mover <nº> <etapa>
+spacepart tarefa passar <nº> <agente>
+spacepart tarefa ver <nº>              detalhes e histórico
 ```
 
 ### Ferramentas MCP
 
-O Claude Code abre com o servidor MCP `spacepart` configurado, com as mesmas ações como ferramentas nativas:
-`spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note` e
-`spacepart_portal`. Na primeira vez, o Claude Code pede sua permissão para usar cada ferramenta.
+O Claude Code e o OpenCode abrem com o servidor MCP `spacepart` configurado, com as mesmas ações como ferramentas
+nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note`,
+`spacepart_portal`, `spacepart_tasks`, `spacepart_task_create`, `spacepart_task_done`, `spacepart_task_failed` e
+`spacepart_task_move`.
 
 ### Como cada agente recebe as instruções
 

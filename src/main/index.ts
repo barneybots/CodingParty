@@ -5,10 +5,12 @@ import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, screen, shell } from 'electron'
 import {
   IPC,
+  type BoardAction,
   type Prefs,
   type PtySpawnOptions,
   type PtyStatusEvent,
   type Role,
+  type SavedTeam,
   type Topology,
   type WorkspaceFile
 } from '@shared/ipc'
@@ -22,6 +24,7 @@ import { PtyManager } from './pty-manager'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
 import { inspectSecondBrain } from './second-brain'
 import { Splash } from './splash'
+import { loadTeams, removeTeam, saveTeam } from './teams-store'
 import {
   createWorkspace,
   deleteWorkspace,
@@ -52,7 +55,8 @@ const send = (channel: string, ...args: unknown[]): void => {
 
 const bus = new AgentBus({
   activity: (a) => send(IPC.busActivity, a),
-  noteAppend: (n) => send(IPC.noteAppend, n)
+  noteAppend: (n) => send(IPC.noteAppend, n),
+  boardUpdate: (u) => send(IPC.boardUpdate, u)
 })
 
 let ptys: PtyManager
@@ -251,6 +255,14 @@ function registerIpc(): void {
   ipcMain.handle(IPC.rolesDefaults, () => DEFAULT_ROLES)
 
   ipcMain.on(IPC.topology, (_e, workspaceId: string, t: Topology) => bus.setTopology(workspaceId, t))
+  ipcMain.on(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) =>
+    bus.applyBoardAction(workspaceId, boardId, action)
+  )
+
+  // Equipes salvas pela pessoa
+  ipcMain.handle(IPC.teamsList, () => loadTeams())
+  ipcMain.handle(IPC.teamsSave, (_e, team: SavedTeam) => saveTeam(team))
+  ipcMain.handle(IPC.teamsRemove, (_e, id: string) => removeTeam(id))
 
   ipcMain.handle(IPC.floorCreate, (_e, sourceId: string, ws: WorkspaceFile, name: string) =>
     createFloor(sourceId, ws, name)

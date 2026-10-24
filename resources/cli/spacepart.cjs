@@ -21,9 +21,20 @@ Uso:
   spacepart portal <portal> tecla <Enter | Tab | Esc | ...>
   spacepart portal <portal> abrir <endereço>
   spacepart portal <portal> print       Salva um print da página e mostra o caminho
+  spacepart tarefas                     Quadro de tarefas ligado a você: etapas e tarefas
+  spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>]
+                                        Cria uma tarefa; ela vai sozinha para o responsável
+  spacepart tarefa pronta <nº> "<resumo>"
+                                        Terminou sua etapa: a tarefa segue para a próxima
+  spacepart tarefa falhou <nº> "<motivo>"
+                                        Não passou: a tarefa volta, com o motivo
+  spacepart tarefa mover <nº> <etapa>   Leva a tarefa para uma etapa
+  spacepart tarefa passar <nº> <agente> Entrega a tarefa a outro agente
+  spacepart tarefa ver <nº>             Detalhes e histórico da tarefa
+                                        (com mais de um quadro: --quadro <nome>)
   spacepart help                        Mostra esta ajuda
 
-Só terminais, notas e portals ligados no canvas podem ser usados.`
+Só terminais, notas, portals e quadros ligados no canvas podem ser usados.`
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2)

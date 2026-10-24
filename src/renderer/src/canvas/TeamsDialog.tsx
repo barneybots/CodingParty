@@ -1,18 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { AGENT_LABELS, CLAUDE_MODELS, type AgentKind, type ClaudeModel } from '@shared/ipc'
+import { AGENT_LABELS, CLAUDE_MODELS, type AgentKind, type ClaudeModel, type Role, type SavedTeam } from '@shared/ipc'
 import { AGENT_STYLE, terminalSizeFor } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { ensureRole } from '../store/persistence'
 import { fitAll, viewportCenter } from './actions'
-import { buildTeam, TEAMS, type MemberChoice, type TeamTemplate } from './teams'
+import { buildTeam, savedTemplate, TEAMS, type MemberChoice, type TeamTemplate } from './teams'
 
 const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex']
 
-// Escolha inicial de cada membro: o tipo fixado no modelo de equipe ou o tipo padrão
-const initialChoices = (template: TeamTemplate, kind: AgentKind): MemberChoice[] =>
-  template.members.map((m) => ({ kind: m.kind ?? kind, model: m.model }))
+// Escolha inicial de cada membro: o tipo fixado no modelo de equipe, o sugerido pelo papel ou o padrão
+const initialChoices = (template: TeamTemplate, kind: AgentKind, roles: Role[]): MemberChoice[] =>
+  template.members.map((m) => {
+    const role = roles.find((r) => r.id === m.roleId)
+    return { kind: m.kind ?? role?.defaultKind ?? kind, model: m.model ?? role?.defaultModel }
+  })
 
 export function TeamsDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.teamsDialogOpen)
@@ -24,15 +27,25 @@ function TeamsForm(): React.JSX.Element {
   const { lastCwd, lastKind, setTeamsDialogOpen, addTeam } = useWorkspace.getState()
   const roles = useWorkspace((s) => s.roles)
   const defaultKind: AgentKind = lastKind === 'shell' ? 'claude' : lastKind
+  const [saved, setSaved] = useState<SavedTeam[]>([])
+  useEffect(() => {
+    window.spacepart.teams.list().then(setSaved)
+  }, [])
+  const templates = [...TEAMS, ...saved.map(savedTemplate)]
   const [templateId, setTemplateId] = useState('codigo')
-  const template = TEAMS.find((t) => t.id === templateId)!
-  const [choices, setChoices] = useState(() => initialChoices(template, defaultKind))
+  const template = templates.find((t) => t.id === templateId) ?? TEAMS[0]
+  const [choices, setChoices] = useState(() => initialChoices(template, defaultKind, roles))
   const [cwd, setCwd] = useState(lastCwd ?? '')
   const close = (): void => setTeamsDialogOpen(false)
 
   const pickTemplate = (t: TeamTemplate): void => {
     setTemplateId(t.id)
-    setChoices(initialChoices(t, defaultKind))
+    setChoices(initialChoices(t, defaultKind, roles))
+  }
+  const removeSaved = async (t: TeamTemplate): Promise<void> => {
+    if (!window.confirm(`Apagar a equipe salva "${t.name}"?`)) return
+    setSaved(await window.spacepart.teams.remove(t.id))
+    if (templateId === t.id) pickTemplate(TEAMS[1])
   }
   const setChoice = (i: number, patch: Partial<MemberChoice>): void =>
     setChoices((all) => all.map((c, j) => (j === i ? { ...c, ...patch } : c)))
@@ -43,7 +56,7 @@ function TeamsForm(): React.JSX.Element {
   const create = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
     // Papéis padrão que a pessoa tenha apagado voltam para a equipe funcionar
-    for (const m of template.members) await ensureRole(m.roleId)
+    for (const m of template.members) if (m.roleId) await ensureRole(m.roleId)
     const { terminalSize, terminalFontSize } = useWorkspace.getState().prefs
     const sizeOf = (k: AgentKind): { width: number; height: number } => terminalSizeFor(k, terminalSize, terminalFontSize)
     addTeam(buildTeam(template, choices, cwd.trim(), sizeOf), viewportCenter(rf))
@@ -63,14 +76,17 @@ function TeamsForm(): React.JSX.Element {
         <p className="dialog__subtitle">Agentes com papéis, já ligados ao líder e dentro de um grupo.</p>
 
         <div className="team-grid">
-          {TEAMS.map((t) => (
+          {templates.map((t) => (
+            <div key={t.id} className="team-card-wrap">
             <button
               type="button"
-              key={t.id}
               className={`team-card${t.id === templateId ? ' is-active' : ''}`}
               onClick={() => pickTemplate(t)}
             >
-              <span className="team-card__name">{t.name}</span>
+              <span className="team-card__name">
+                {t.name}
+                {t.saved && <span className="team-card__mine">sua</span>}
+              </span>
               <span className="team-card__desc">{t.description}</span>
               <span className="team-card__members">
                 {t.members.map((m) => {
@@ -83,8 +99,19 @@ function TeamsForm(): React.JSX.Element {
                 })}
                 {t.note && <span className="team-card__extra">+ nota</span>}
                 {t.portal && <span className="team-card__extra">+ portal</span>}
+                {t.saved?.extras.map((x) => (
+                  <span key={x.key} className="team-card__extra">
+                    + {x.type === 'board' ? 'quadro' : 'nota'}
+                  </span>
+                ))}
               </span>
             </button>
+            {t.saved && (
+              <button type="button" className="icon-button icon-button--danger team-card__remove" title="Apagar esta equipe salva" onClick={() => removeSaved(t)}>
+                ×
+              </button>
+            )}
+            </div>
           ))}
         </div>
 
@@ -122,7 +149,7 @@ function TeamsForm(): React.JSX.Element {
                   value={choice.kind}
                   onChange={(e) => setChoice(i, { kind: e.target.value as AgentKind })}
                 >
-                  {KINDS.map((k) => (
+                  {[...KINDS, 'shell' as AgentKind].map((k) => (
                     <option key={k} value={k}>
                       {AGENT_STYLE[k].glyph} {AGENT_LABELS[k]}
                     </option>

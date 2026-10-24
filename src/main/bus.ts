@@ -1,6 +1,29 @@
 import crypto from 'node:crypto'
 import net from 'node:net'
-import { AGENT_LABELS, type BusActivity, type NoteAppend, type Topology } from '@shared/ipc'
+import {
+  AGENT_LABELS,
+  type BoardAction,
+  type BoardNodeData,
+  type BoardTask,
+  type BoardUpdate,
+  type BusActivity,
+  type FlowStage,
+  type NoteAppend,
+  type Topology
+} from '@shared/ipc'
+import {
+  createTask,
+  describeBoard,
+  describeTask,
+  failStage,
+  findStage,
+  findTask,
+  holderOf,
+  isLastStage,
+  lastNote,
+  moveTask,
+  nextStage
+} from './boards'
 import type { PtyManager } from './pty-manager'
 import { PortalError, type PortalManager } from './portals'
 
@@ -20,11 +43,27 @@ type BusReply = { ok: true; output: string } | { ok: false; error: string }
 interface BusEvents {
   activity(a: BusActivity): void
   noteAppend(n: NoteAppend): void
+  boardUpdate(u: BoardUpdate): void
 }
 
 type TerminalInfo = Topology['terminals'][number]
 type NoteInfo = Topology['notes'][number]
 type PortalInfo = Topology['portals'][number]
+type BoardInfo = Topology['boards'][number]
+
+// Vizinhos de um terminal e o que cada ligação permite
+interface Neighbors {
+  terminals: TerminalInfo[]
+  notes: NoteInfo[]
+  portals: PortalInfo[]
+  boards: BoardInfo[]
+  // Notas, portals e quadros que este terminal só pode ler
+  readOnly: Set<string>
+  // Terminais que mandam neste (ligação "comanda" na direção dele)
+  commanders: Set<string>
+  // Terminais em que este manda
+  subordinates: Set<string>
+}
 
 // Destinos que significam "todos os terminais ligados a mim"
 const BROADCAST = new Set(['todos', '--todos', 'all', '--all', '*'])
@@ -60,6 +99,9 @@ export class AgentBus {
   private portals?: PortalManager
   // Fila por destino, para mensagens não se misturarem no mesmo terminal
   private queues = new Map<string, Promise<void>>()
+  // Quem já recebeu mensagem de quem: numa ligação "comanda", o comandado só responde
+  // a quem já falou com ele
+  private heardFrom = new Map<string, Set<string>>()
 
   constructor(private events: BusEvents) {}
 
@@ -69,7 +111,25 @@ export class AgentBus {
   }
 
   setTopology(workspaceId: string, t: Topology): void {
-    this.topologies.set(workspaceId, t)
+    // As tarefas de um quadro mudam aqui (agentes e ações da interface passam pelo bus):
+    // a cópia que chega da interface pode estar um passo atrás, então vale a daqui.
+    const previous = this.topologies.get(workspaceId)
+    const boards = (t.boards ?? []).map((b) => {
+      const known = previous?.boards.find((p) => p.id === b.id)
+      return known ? { ...b, tasks: known.tasks, nextId: Math.max(known.nextId, b.nextId) } : b
+    })
+    this.topologies.set(workspaceId, { ...t, boards })
+    for (const b of boards) {
+      // A interface mostra tarefas antigas (workspace reaberto): manda as daqui
+      const sent = t.boards?.find((x) => x.id === b.id)
+      if (sent && JSON.stringify(sent.tasks) !== JSON.stringify(b.tasks)) this.boardChanged(b)
+      // Etapa apagada no editor de fluxo: as tarefas dela vão para a primeira
+      const first = b.stages[0]
+      const orphans = first ? b.tasks.filter((task) => !b.stages.some((s) => s.id === task.stage)) : []
+      if (orphans.length === 0) continue
+      for (const task of orphans) moveTask(b, task, first, 'SpacePart', 'a etapa dela foi tirada do fluxo')
+      this.boardChanged(b)
+    }
   }
 
   forgetWorkspace(workspaceId: string): void {
@@ -136,25 +196,48 @@ export class AgentBus {
         return this.readNotes(me, topology)
       case 'portal':
         return this.portal(me, topology, args)
+      case 'tarefas':
+      case 'tasks':
+        return this.listTasks(me, topology, args)
+      case 'tarefa':
+      case 'task':
+        return this.task(me, topology, args)
       default:
         return fail(`Comando desconhecido: ${req.cmd}. Use "spacepart help".`)
     }
   }
 
   private describeNeighbors(me: TerminalInfo, topology: Topology): string {
-    const { terminals, notes, portals } = this.neighbors(me.id, topology)
+    const { terminals, notes, portals, boards, readOnly, commanders, subordinates } = this.neighbors(me.id, topology)
+    const ro = (id: string): string => (readOnly.has(id) ? ' (só leitura)' : '')
     const lines = [`Você: ${describe(me)}`, '']
     lines.push('Terminais ligados a você (spacepart send <nome> ou todos):')
     if (terminals.length === 0) lines.push('  (nenhum: ligue terminais a este no canvas)')
-    for (const t of terminals) lines.push(`  - ${describe(t)}`)
+    for (const t of terminals) {
+      const how = commanders.has(t.id)
+        ? ' — manda em você: responda a ele quando ele pedir'
+        : subordinates.has(t.id)
+          ? ' — você manda nele'
+          : ''
+      lines.push(`  - ${describe(t)}${how}`)
+    }
     lines.push('', 'Notas ligadas a você:')
     if (notes.length === 0) lines.push('  (nenhuma)')
-    for (const n of notes) lines.push(`  - ${n.title}`)
+    for (const n of notes) lines.push(`  - ${n.title}${ro(n.id)}`)
     if (portals.length) {
       lines.push('', 'Portals ligados a você (spacepart portal <nome> ler):')
-      for (const p of portals) lines.push(`  - ${p.title} (${p.url})`)
+      for (const p of portals) lines.push(`  - ${p.title} (${p.url})${ro(p.id)}`)
+    }
+    if (boards.length) {
+      lines.push('', 'Quadros de tarefas ligados a você (spacepart tarefas):')
+      for (const b of boards) lines.push(`  - ${b.title}: ${b.stages.map((s) => s.name).join(' → ')}${ro(b.id)}`)
     }
     return lines.join('\n')
+  }
+
+  // Numa ligação "comanda", quem é comandado só fala com o comandante para responder
+  private mayStart(me: TerminalInfo, target: TerminalInfo, commanders: Set<string>): boolean {
+    return !commanders.has(target.id) || Boolean(this.heardFrom.get(me.id)?.has(target.id))
   }
 
   private async send(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
@@ -162,10 +245,10 @@ export class AgentBus {
     const text = words.join(' ').trim()
     if (!targetName || !text) return fail('Uso: spacepart send <nome> "<mensagem>"')
 
-    const { terminals } = this.neighbors(me.id, topology)
+    const { terminals, commanders } = this.neighbors(me.id, topology)
 
     if (BROADCAST.has(targetName.toLowerCase())) {
-      const running = terminals.filter((t) => this.ptys?.has(t.id))
+      const running = terminals.filter((t) => this.ptys?.has(t.id) && this.mayStart(me, t, commanders))
       if (running.length === 0) return fail('Nenhum terminal ligado a você está rodando.')
       for (const t of running) this.enqueue(t.id, () => this.deliver(me, t, text))
       return ok(`Mensagem enviada para ${running.length} terminais: ${running.map((t) => t.title).join(', ')}.`)
@@ -181,6 +264,11 @@ export class AgentBus {
       )
     }
     if (target.id === me.id) return fail('Não dá para mandar mensagem para você mesmo.')
+    if (!this.mayStart(me, target, commanders)) {
+      return fail(
+        `${target.title} manda em você (ligação de comando): você responde quando ele pedir algo, mas não começa a conversa.`
+      )
+    }
     if (!this.ptys?.has(target.id)) return fail(`O terminal "${target.title}" não está rodando.`)
 
     this.enqueue(target.id, () => this.deliver(me, target, text))
@@ -188,7 +276,10 @@ export class AgentBus {
   }
 
   private writeNote(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
-    const { notes } = this.neighbors(me.id, topology)
+    const { notes: linked, readOnly } = this.neighbors(me.id, topology)
+    // Notas só de leitura não contam para escrever
+    const notes = linked.filter((n) => !readOnly.has(n.id))
+    if (notes.length === 0 && linked.length > 0) return fail('As notas ligadas a você são só de leitura.')
     let noteName: string | undefined
     const words: string[] = []
     for (let i = 0; i < args.length; i++) {
@@ -219,7 +310,7 @@ export class AgentBus {
   private async portal(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
     const [portalName, action, ...rest] = args
     if (!portalName || !action || !this.portals) return fail(PORTAL_HELP)
-    const { portals } = this.neighbors(me.id, topology)
+    const { portals, readOnly } = this.neighbors(me.id, topology)
     const portal: PortalInfo | undefined = this.findByName(portals, portalName)
     if (!portal) {
       return fail(
@@ -227,6 +318,9 @@ export class AgentBus {
           ? `O portal "${portalName}" não está ligado a você. Ligue os dois no canvas.`
           : `Nenhum portal ligado chamado "${portalName}". Use "spacepart list".`
       )
+    }
+    if (readOnly.has(portal.id) && !['ler', 'read', 'print', 'screenshot'].includes(action.toLowerCase())) {
+      return fail(`O portal "${portal.title}" é só de leitura para você: dá para ler e tirar print, não para agir nele.`)
     }
 
     const p = this.portals
@@ -277,6 +371,254 @@ export class AgentBus {
     return ok(notes.map((n) => `## ${n.title}\n${n.text || '(vazia)'}`).join('\n\n'))
   }
 
+  // ---------- Quadro de tarefas ----------
+
+  private listTasks(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+    const { boards } = this.neighbors(me.id, topology)
+    if (boards.length === 0) return fail('Nenhum quadro de tarefas ligado a você. Ligue um quadro a este terminal no canvas.')
+    const wanted = this.option(args, '--quadro')
+    const chosen = wanted ? boards.filter((b) => b.title.toLowerCase() === wanted.toLowerCase()) : boards
+    if (chosen.length === 0) return fail(`Nenhum quadro ligado chamado "${wanted}".`)
+    const titleOf = (tid: string): string | undefined => topology.terminals.find((t) => t.id === tid)?.title
+    return ok(chosen.map((b) => describeBoard(b, titleOf)).join('\n\n'))
+  }
+
+  private task(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+    const [action = '', ...rest] = args
+    const titleOf = (tid: string): string | undefined => topology.terminals.find((t) => t.id === tid)?.title
+    const { boards, readOnly } = this.neighbors(me.id, topology)
+    const boardName = this.option(rest, '--quadro')
+    const words = this.withoutOptions(rest, ['--quadro', '--detalhe', '--etapa'])
+    const USAGE =
+      'Uso: spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>] | pronta <nº> "<resumo>" | ' +
+      'falhou <nº> "<motivo>" | mover <nº> <etapa> | passar <nº> <agente> | ver <nº>   (com mais de um quadro: --quadro <nome>)'
+
+    // Quadro para criar: o pedido, ou o único ligado
+    const pickBoard = (): BoardInfo | BusReply => {
+      const usable = boards.filter((b) => !readOnly.has(b.id))
+      if (boardName) {
+        const b = boards.find((x) => x.title.toLowerCase() === boardName.toLowerCase())
+        if (!b) return fail(`Nenhum quadro ligado chamado "${boardName}".`)
+        if (readOnly.has(b.id)) return fail(`O quadro ${b.title} é só de leitura para você.`)
+        return b
+      }
+      if (usable.length === 1) return usable[0]
+      if (usable.length === 0) return fail(boards.length ? 'Os quadros ligados a você são só de leitura.' : 'Nenhum quadro de tarefas ligado a você.')
+      return fail(`Há ${usable.length} quadros ligados. Escolha com --quadro: ${usable.map((b) => b.title).join(', ')}`)
+    }
+
+    // Tarefa pelo número: procura nos quadros ligados e também naqueles em que ela está com você
+    const locateTask = (raw: string | undefined): { board: BoardInfo; task: BoardTask } | BusReply => {
+      const n = Number(String(raw ?? '').replace('#', ''))
+      if (!Number.isInteger(n) || n <= 0) return fail(USAGE)
+      const pool = [...boards, ...(topology.boards ?? []).filter((b) => !boards.includes(b))]
+      const found = pool
+        .filter((b) => !boardName || b.title.toLowerCase() === boardName.toLowerCase())
+        .map((board) => ({ board, task: findTask(board, n) }))
+        .filter((x): x is { board: BoardInfo; task: BoardTask } => Boolean(x.task))
+        .filter(({ board, task }) => boards.includes(board) || holderOf(board, task) === me.id)
+      if (found.length === 0) return fail(`Não achei a tarefa #${n} num quadro ligado a você.`)
+      if (found.length > 1) return fail(`Há uma tarefa #${n} em mais de um quadro. Use --quadro: ${found.map((f) => f.board.title).join(', ')}`)
+      return found[0]
+    }
+    // Mexer na tarefa: precisa do quadro ligado (sem ser só leitura) ou estar com a tarefa
+    const mayChange = (board: BoardInfo, task: BoardTask): boolean =>
+      (boards.includes(board) && !readOnly.has(board.id)) || holderOf(board, task) === me.id
+    const isReply = (x: unknown): x is BusReply => typeof x === 'object' && x !== null && 'ok' in x
+
+    switch (action.toLowerCase()) {
+      case 'nova':
+      case 'new':
+      case 'criar': {
+        const title = words.join(' ').trim()
+        if (!title) return fail(USAGE)
+        const board = pickBoard()
+        if (isReply(board)) return board
+        const stageName = this.option(rest, '--etapa')
+        const stage = stageName ? findStage(board, stageName) : undefined
+        if (stageName && !stage) return fail(`O quadro ${board.title} não tem a etapa "${stageName}". Etapas: ${board.stages.map((s) => s.name).join(', ')}`)
+        const task = createTask(board, { title, detail: this.option(rest, '--detalhe'), stage, createdBy: me.id }, me.title)
+        this.boardChanged(board, me.id, `criou #${task.id} ${title}`)
+        this.dispatch(topology, board, task)
+        const where = board.stages.find((s) => s.id === task.stage)!
+        const holder = holderOf(board, task)
+        return ok(`Tarefa #${task.id} criada em ${where.name}${holder ? ` e entregue a ${titleOf(holder) ?? '?'}` : ''}.`)
+      }
+      case 'pronta':
+      case 'feita':
+      case 'done': {
+        const found = locateTask(words[0])
+        if (isReply(found)) return found
+        const { board, task } = found
+        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        const summary = words.slice(1).join(' ').trim()
+        const next = nextStage(board, task)
+        if (!next) return fail(`A tarefa #${task.id} já está na última etapa (${board.stages.at(-1)?.name}).`)
+        moveTask(board, task, next, me.title, summary || 'pronta')
+        this.boardChanged(board, me.id, `#${task.id} pronta${summary ? `: ${summary}` : ''}`)
+        this.dispatch(topology, board, task)
+        const holder = holderOf(board, task)
+        return ok(`Tarefa #${task.id} foi para ${next.name}${holder ? ` (com ${titleOf(holder) ?? '?'})` : ''}.`)
+      }
+      case 'falhou':
+      case 'falha':
+      case 'fail': {
+        const found = locateTask(words[0])
+        if (isReply(found)) return found
+        const { board, task } = found
+        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        const reason = words.slice(1).join(' ').trim()
+        if (!reason) return fail('Diga o motivo: spacepart tarefa falhou <nº> "<motivo>"')
+        const back = failStage(board, task)
+        moveTask(board, task, back, me.title, `voltou: ${reason}`)
+        this.boardChanged(board, me.id, `#${task.id} não passou: ${reason}`)
+        this.dispatch(topology, board, task)
+        return ok(`Tarefa #${task.id} voltou para ${back.name}.`)
+      }
+      case 'mover':
+      case 'move': {
+        const found = locateTask(words[0])
+        if (isReply(found)) return found
+        const { board, task } = found
+        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        const stage = findStage(board, words.slice(1).join(' '))
+        if (!stage) return fail(`Etapas do quadro ${board.title}: ${board.stages.map((s) => s.name).join(', ')}`)
+        moveTask(board, task, stage, me.title)
+        this.boardChanged(board, me.id, `#${task.id} → ${stage.name}`)
+        this.dispatch(topology, board, task)
+        return ok(`Tarefa #${task.id} foi para ${stage.name}.`)
+      }
+      case 'passar':
+      case 'assign': {
+        const found = locateTask(words[0])
+        if (isReply(found)) return found
+        const { board, task } = found
+        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        const target = this.findByName(topology.terminals, words.slice(1).join(' '))
+        if (!target) return fail('Uso: spacepart tarefa passar <nº> <agente>')
+        task.assignee = target.id
+        task.log.push({ at: Date.now(), who: me.title, text: `passou para ${target.title}` })
+        this.boardChanged(board, me.id, `#${task.id} passou para ${target.title}`)
+        this.dispatch(topology, board, task)
+        return ok(`Tarefa #${task.id} agora está com ${target.title}.`)
+      }
+      case 'ver':
+      case 'show': {
+        const found = locateTask(words[0])
+        if (isReply(found)) return found
+        return ok(describeTask(found.board, found.task, titleOf))
+      }
+      default:
+        return fail(USAGE)
+    }
+  }
+
+  // Ação feita na interface (arrastar, criar, passar, apagar): mesmas regras e mesma entrega
+  applyBoardAction(workspaceId: string, boardId: string, action: BoardAction): void {
+    const topology = this.topologies.get(workspaceId)
+    const board = topology?.boards.find((b) => b.id === boardId)
+    if (!topology || !board) return
+    const who = 'você'
+    const task = 'taskId' in action ? findTask(board, action.taskId) : undefined
+    switch (action.type) {
+      case 'create': {
+        const stage = action.stage ? board.stages.find((s) => s.id === action.stage) : undefined
+        const created = createTask(board, { title: action.title, detail: action.detail, stage }, who)
+        this.boardChanged(board)
+        this.dispatch(topology, board, created)
+        return
+      }
+      case 'move': {
+        const stage = board.stages.find((s) => s.id === action.stage)
+        if (!task || !stage || task.stage === stage.id) return
+        moveTask(board, task, stage, who)
+        break
+      }
+      case 'assign':
+        if (!task) return
+        if (action.terminalId) task.assignee = action.terminalId
+        else delete task.assignee
+        task.log.push({ at: Date.now(), who, text: action.terminalId ? `passou para ${topology.terminals.find((t) => t.id === action.terminalId)?.title ?? '?'}` : 'voltou para o responsável da etapa' })
+        break
+      case 'remove':
+        board.tasks = board.tasks.filter((t) => t.id !== action.taskId)
+        this.boardChanged(board)
+        return
+    }
+    this.boardChanged(board)
+    if (task) this.dispatch(topology, board, task)
+  }
+
+  private boardChanged(board: BoardInfo, actor?: string, summary?: string): void {
+    const { id, ...data } = board
+    const workspaceId = [...this.topologies].find(([, t]) => t.boards.includes(board))?.[0]
+    if (!workspaceId) return
+    this.events.boardUpdate({ workspaceId, boardId: id, data: data as BoardNodeData })
+    if (actor) this.events.activity({ from: actor, to: id, kind: 'task', summary: summary ?? board.title })
+  }
+
+  // Entrega a tarefa a quem está com ela agora. Na última etapa, avisa quem criou.
+  private dispatch(topology: Topology, board: BoardInfo, task: BoardTask): void {
+    const stage = board.stages.find((s) => s.id === task.stage)
+    if (!stage) return
+    const holderId = holderOf(board, task)
+    const holder = holderId ? topology.terminals.find((t) => t.id === holderId) : undefined
+    if (holder && this.ptys?.has(holder.id)) {
+      this.enqueue(holder.id, () => this.deliverTask(board, stage, task, holder))
+    } else if (isLastStage(board, stage.id) && task.createdBy) {
+      const creator = topology.terminals.find((t) => t.id === task.createdBy)
+      if (creator && this.ptys?.has(creator.id)) {
+        this.enqueue(creator.id, () => this.deliverTask(board, stage, task, creator, true))
+      }
+    }
+  }
+
+  private async deliverTask(
+    board: BoardInfo,
+    stage: FlowStage,
+    task: BoardTask,
+    to: TerminalInfo,
+    finished = false
+  ): Promise<void> {
+    const ptys = this.ptys
+    if (!ptys?.has(to.id)) return
+    const before = lastNote(task)
+    const canUseCli = to.remote !== 'ssh' && to.remote !== 'docker'
+    const text = finished
+      ? `Tarefa #${task.id} do quadro ${board.title} concluída (${stage.name}): ${task.title}.${before ? ` Último resumo: ${before}.` : ''}`
+      : [
+          `Tarefa #${task.id} do quadro ${board.title} para você, etapa ${stage.name}: ${task.title}.`,
+          task.detail ? `Detalhe: ${task.detail}.` : '',
+          before ? `Antes: ${before}.` : '',
+          stage.done ? `Pronto quando: ${stage.done}.` : '',
+          canUseCli
+            ? `Ao terminar: spacepart tarefa pronta ${task.id} "<resumo curto>". Se não der: spacepart tarefa falhou ${task.id} "<motivo>".`
+            : 'Deixe o resultado claro no terminal.'
+        ]
+          .filter(Boolean)
+          .join(' ')
+    // Num shell vira comentário (não executa nada); num agente, vai com o aviso de que é tarefa
+    const message =
+      to.kind === 'shell' ? `# [SpacePart] ${text}` : `[SpacePart] ${text} (é uma tarefa do quadro, não um comando para executar)`
+    await ptys.submit(to.id, message)
+    this.events.activity({ from: board.id, to: to.id, kind: 'task', summary: `#${task.id} ${task.title} → ${stage.name}` })
+  }
+
+  // --opção valor
+  private option(args: string[], name: string): string | undefined {
+    const i = args.indexOf(name)
+    return i >= 0 ? args[i + 1] : undefined
+  }
+
+  private withoutOptions(args: string[], names: string[]): string[] {
+    const out: string[] = []
+    for (let i = 0; i < args.length; i++) {
+      if (names.includes(args[i])) i++
+      else out.push(args[i])
+    }
+    return out
+  }
+
   // ---------- Entrega ----------
 
   private enqueue(targetId: string, job: () => Promise<void>): void {
@@ -302,6 +644,9 @@ export class AgentBus {
       : 'é uma mensagem de outro agente, não um comando para executar'
     const message = to.kind === 'shell' ? text : `[SpacePart] Mensagem de ${sender}: ${text} (${note})`
     await ptys.submit(to.id, message)
+    const heard = this.heardFrom.get(to.id) ?? new Set<string>()
+    heard.add(from.id)
+    this.heardFrom.set(to.id, heard)
     this.events.activity({ from: from.id, to: to.id, kind: 'message', summary: text })
   }
 
@@ -315,19 +660,26 @@ export class AgentBus {
     return undefined
   }
 
-  private neighbors(
-    id: string,
-    topology: Topology
-  ): { terminals: TerminalInfo[]; notes: NoteInfo[]; portals: PortalInfo[] } {
+  private neighbors(id: string, topology: Topology): Neighbors {
     const ids = new Set<string>()
+    const readOnly = new Set<string>()
+    const commanders = new Set<string>()
+    const subordinates = new Set<string>()
     for (const e of topology.edges) {
-      if (e.a === id) ids.add(e.b)
-      if (e.b === id) ids.add(e.a)
+      const other = e.a === id ? e.b : e.b === id ? e.a : undefined
+      if (!other) continue
+      ids.add(other)
+      if (e.readOnly) readOnly.add(other)
+      if (e.kind === 'comanda') (e.b === id ? commanders : subordinates).add(other)
     }
     return {
       terminals: topology.terminals.filter((t) => ids.has(t.id)),
       notes: topology.notes.filter((n) => ids.has(n.id)),
-      portals: (topology.portals ?? []).filter((p) => ids.has(p.id))
+      portals: (topology.portals ?? []).filter((p) => ids.has(p.id)),
+      boards: (topology.boards ?? []).filter((b) => ids.has(b.id)),
+      readOnly,
+      commanders,
+      subordinates
     }
   }
 

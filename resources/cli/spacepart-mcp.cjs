@@ -80,6 +80,86 @@ const TOOLS = [
       const extra = { click: [target], type: [target, text], key: [key], open: [url] }[action] || []
       return request('portal', [String(portal), String(action), ...extra.filter((x) => x !== undefined).map(String)])
     }
+  },
+  {
+    name: 'spacepart_tasks',
+    description:
+      'Mostra o quadro de tarefas ligado a você: as etapas do fluxo (com o responsável de cada uma) e as tarefas em cada etapa.',
+    inputSchema: { type: 'object', properties: { board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' } } },
+    run: ({ board }) => request('tarefas', board ? ['--quadro', String(board)] : [])
+  },
+  {
+    name: 'spacepart_task_create',
+    description:
+      'Cria uma tarefa no quadro ligado a você. Ela vai sozinha para o responsável da etapa (sem precisar mandar mensagem) ' +
+      'e anda pelo fluxo conforme cada um termina; quando chega ao fim, você é avisado.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'O que fazer, numa frase.' },
+        detail: { type: 'string', description: 'Detalhes: onde, como, critérios.' },
+        stage: { type: 'string', description: 'Etapa inicial (padrão: a primeira com responsável).' },
+        board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
+      },
+      required: ['title']
+    },
+    run: ({ title, detail, stage, board }) =>
+      request('tarefa', [
+        'nova',
+        String(title),
+        ...(detail ? ['--detalhe', String(detail)] : []),
+        ...(stage ? ['--etapa', String(stage)] : []),
+        ...(board ? ['--quadro', String(board)] : [])
+      ])
+  },
+  {
+    name: 'spacepart_task_done',
+    description: 'Marca sua etapa de uma tarefa como pronta; ela segue para a próxima etapa do fluxo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Número da tarefa.' },
+        summary: { type: 'string', description: 'Resumo curto do que foi feito.' },
+        board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
+      },
+      required: ['id', 'summary']
+    },
+    run: ({ id, summary, board }) =>
+      request('tarefa', ['pronta', String(id), String(summary), ...(board ? ['--quadro', String(board)] : [])])
+  },
+  {
+    name: 'spacepart_task_failed',
+    description: 'A tarefa não passou na sua etapa: ela volta (para a etapa configurada ou a anterior) com o motivo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Número da tarefa.' },
+        reason: { type: 'string', description: 'O que falta ou está errado.' },
+        board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
+      },
+      required: ['id', 'reason']
+    },
+    run: ({ id, reason, board }) =>
+      request('tarefa', ['falhou', String(id), String(reason), ...(board ? ['--quadro', String(board)] : [])])
+  },
+  {
+    name: 'spacepart_task_move',
+    description: 'Leva uma tarefa para uma etapa do quadro (ou para outro agente, com assignTo).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Número da tarefa.' },
+        stage: { type: 'string', description: 'Nome da etapa de destino.' },
+        assignTo: { type: 'string', description: 'Nome do agente que passa a cuidar dela.' },
+        board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
+      },
+      required: ['id']
+    },
+    run: ({ id, stage, assignTo, board }) => {
+      const extra = board ? ['--quadro', String(board)] : []
+      if (assignTo) return request('tarefa', ['passar', String(id), String(assignTo), ...extra])
+      return request('tarefa', ['mover', String(id), String(stage ?? ''), ...extra])
+    }
   }
 ]
 

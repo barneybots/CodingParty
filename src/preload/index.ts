@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC,
+  type BoardAction,
+  type BoardUpdate,
   type BusActivity,
   type FloorResult,
   type NoteAppend,
@@ -11,6 +13,7 @@ import {
   type PtySpawnResult,
   type PtyStatusEvent,
   type Role,
+  type SavedTeam,
   type Topology,
   type WorkspaceFile,
   type WorkspaceMeta
@@ -74,7 +77,18 @@ const api = {
   bus: {
     setTopology: (workspaceId: string, t: Topology): void => ipcRenderer.send(IPC.topology, workspaceId, t),
     onActivity: (cb: (a: BusActivity) => void): (() => void) => subscribe(IPC.busActivity, cb),
-    onNoteAppend: (cb: (n: NoteAppend) => void): (() => void) => subscribe(IPC.noteAppend, cb)
+    onNoteAppend: (cb: (n: NoteAppend) => void): (() => void) => subscribe(IPC.noteAppend, cb),
+    // Quadros de tarefas: as mudanças passam pelo bus, que entrega a tarefa a quem for a vez
+    onBoardUpdate: (cb: (u: BoardUpdate) => void): (() => void) => subscribe(IPC.boardUpdate, cb),
+    boardAction: (workspaceId: string, boardId: string, action: BoardAction): void =>
+      ipcRenderer.send(IPC.boardAction, workspaceId, boardId, action)
+  },
+
+  // Equipes salvas pela pessoa (valem para todos os workspaces)
+  teams: {
+    list: (): Promise<SavedTeam[]> => ipcRenderer.invoke(IPC.teamsList),
+    save: (team: SavedTeam): Promise<SavedTeam[]> => ipcRenderer.invoke(IPC.teamsSave, team),
+    remove: (id: string): Promise<SavedTeam[]> => ipcRenderer.invoke(IPC.teamsRemove, id)
   },
 
   app: {

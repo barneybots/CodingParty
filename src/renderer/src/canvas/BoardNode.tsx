@@ -1,0 +1,235 @@
+import { memo, useEffect, useRef, useState } from 'react'
+import { NodeResizer, type NodeProps } from '@xyflow/react'
+import { useShallow } from 'zustand/react/shallow'
+import type { BoardAction, BoardTask, FlowStage } from '@shared/ipc'
+import { AGENT_STYLE } from '../agents'
+import { AgentGlyph } from '../components/AgentGlyph'
+import { Icon } from '../components/Icon'
+import { useWorkspace, type BoardFlowNode, type TerminalFlowNode } from '../store/workspace'
+import { EditableTitle } from './EditableTitle'
+import { NodeHandles } from './NodeHandles'
+import { NodeMenu } from './NodeMenu'
+
+// Tipo arrastado entre colunas (não se mistura com outros arrastos da página)
+const DRAG_TYPE = 'application/x-spacepart-task'
+
+// Quadro de tarefas: cada coluna é uma etapa do fluxo, com um responsável. Quando uma tarefa
+// chega numa coluna, o SpacePart entrega ao responsável; ele avisa quando terminou e ela segue.
+// As mudanças passam pelo bus (no processo principal), que faz as entregas.
+export const BoardNode = memo(function BoardNode({ id, data, selected }: NodeProps<BoardFlowNode>): React.JSX.Element {
+  const workspaceId = useWorkspace((s) => s.workspaceId)
+  // useShallow: a lista é nova a cada leitura, mas só muda quando um terminal muda
+  const terminals = useWorkspace(useShallow((s) => s.nodes.filter((n): n is TerminalFlowNode => n.type === 'terminal')))
+  const { renameNode, removeNodes, setFlowEditor } = useWorkspace.getState()
+  const act = (action: BoardAction): void => window.spacepart.bus.boardAction(workspaceId, id, action)
+  const terminalOf = (tid?: string): TerminalFlowNode | undefined => terminals.find((t) => t.id === tid)
+  const [dragOver, setDragOver] = useState<string | null>(null)
+
+  const open = data.tasks.filter((t) => t.stage !== data.stages.at(-1)?.id).length
+
+  return (
+    <div className={`board-node${selected ? ' is-selected' : ''}`}>
+      <NodeResizer minWidth={520} minHeight={240} isVisible={selected} lineClassName="node-resize-line" handleClassName="node-resize-handle" />
+      <NodeHandles />
+      <header className="node-header node-drag">
+        <Icon name="board" size={15} className="board-node__icon" />
+        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <span className="board-node__count">
+          {open} {open === 1 ? 'tarefa aberta' : 'tarefas abertas'}
+        </span>
+        <span className="node-spacer" />
+        <button className="board-node__flow nodrag" title="Etapas, responsáveis e regras do fluxo" onClick={() => setFlowEditor(id)}>
+          <Icon name="flow" size={14} /> Fluxo
+        </button>
+        <NodeMenu
+          items={[
+            { label: 'Editar o fluxo', icon: 'flow', onClick: () => setFlowEditor(id) },
+            null,
+            { label: 'Apagar o quadro', icon: 'close', danger: true, onClick: () => window.confirm(`Apagar o quadro "${data.title}" e as tarefas dele?`) && removeNodes([id]) }
+          ]}
+        />
+      </header>
+      <div className="board-node__columns nodrag nowheel">
+        {data.stages.map((stage, i) => {
+          const owner = terminalOf(stage.owner)
+          const tasks = data.tasks.filter((t) => t.stage === stage.id)
+          return (
+            <section
+              key={stage.id}
+              className={`board-col${dragOver === stage.id ? ' is-over' : ''}${i === data.stages.length - 1 ? ' board-col--last' : ''}`}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+                e.preventDefault()
+                setDragOver(stage.id)
+              }}
+              onDragLeave={() => setDragOver((d) => (d === stage.id ? null : d))}
+              onDrop={(e) => {
+                setDragOver(null)
+                const taskId = Number(e.dataTransfer.getData(DRAG_TYPE))
+                if (taskId) act({ type: 'move', taskId, stage: stage.id })
+              }}
+            >
+              <header className="board-col__head" title={stage.done ? `Pronto quando: ${stage.done}` : undefined}>
+                <span className="board-col__name">{stage.name}</span>
+                <span className="board-col__count">{tasks.length}</span>
+                <span className="node-spacer" />
+                {owner ? (
+                  <span className="board-col__owner" style={{ '--agent-color': AGENT_STYLE[owner.data.kind].color } as React.CSSProperties}>
+                    <AgentGlyph kind={owner.data.kind} size={11} />
+                    {owner.data.title}
+                  </span>
+                ) : (
+                  <span className="board-col__owner board-col__owner--none">{i === data.stages.length - 1 ? 'fim' : 'espera'}</span>
+                )}
+              </header>
+              <div className="board-col__tasks">
+                {tasks.map((t) => (
+                  <TaskCard key={t.id} task={t} stage={stage} terminals={terminals} act={act} />
+                ))}
+                {i === 0 && <NewTask onCreate={(title) => act({ type: 'create', title, stage: stage.id })} />}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+})
+
+function TaskCard({
+  task,
+  stage,
+  terminals,
+  act
+}: {
+  task: BoardTask
+  stage: FlowStage
+  terminals: TerminalFlowNode[]
+  act(a: BoardAction): void
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const assignee = terminals.find((t) => t.id === task.assignee)
+  const last = task.log.at(-1)
+
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: MouseEvent): void => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false)
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [menu])
+
+  return (
+    <article
+      className={`task-card${open ? ' is-open' : ''}`}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(DRAG_TYPE, String(task.id))
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+      onClick={() => setOpen((o) => !o)}
+      title="Arraste para outra etapa · clique para ver o histórico"
+    >
+      <div className="task-card__top">
+        <span className="task-card__id">#{task.id}</span>
+        <span className="task-card__title">{task.title}</span>
+        <div className="task-card__menu" ref={menuRef} onClick={(e) => e.stopPropagation()}>
+          <button className="icon-button" title="Mais ações" onClick={() => setMenu((m) => !m)}>
+            <Icon name="more" size={14} />
+          </button>
+          {menu && (
+            <div className="menu task-card__list">
+              <div className="menu__label">Passar para</div>
+              {terminals.map((t) => (
+                <button
+                  key={t.id}
+                  className={`menu__item${task.assignee === t.id ? ' is-active' : ''}`}
+                  onClick={() => {
+                    act({ type: 'assign', taskId: task.id, terminalId: t.id })
+                    setMenu(false)
+                  }}
+                >
+                  <AgentGlyph kind={t.data.kind} size={12} /> {t.data.title}
+                </button>
+              ))}
+              {task.assignee && (
+                <button
+                  className="menu__item"
+                  onClick={() => {
+                    act({ type: 'assign', taskId: task.id, terminalId: null })
+                    setMenu(false)
+                  }}
+                >
+                  Devolver ao responsável de {stage.name}
+                </button>
+              )}
+              <div className="menu__divider" />
+              <button className="menu__item menu__item--danger" onClick={() => act({ type: 'remove', taskId: task.id })}>
+                Apagar a tarefa
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      {assignee && (
+        <span className="task-card__assignee" style={{ '--agent-color': AGENT_STYLE[assignee.data.kind].color } as React.CSSProperties}>
+          com {assignee.data.title}
+        </span>
+      )}
+      {!open && last && (
+        <div className="task-card__last">
+          {last.who}: {last.text}
+        </div>
+      )}
+      {open && (
+        <div className="task-card__detail">
+          {task.detail && <p>{task.detail}</p>}
+          <ol>
+            {task.log.map((l, i) => (
+              <li key={i}>
+                <time>{new Date(l.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time> {l.who}: {l.text}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </article>
+  )
+}
+
+function NewTask({ onCreate }: { onCreate(title: string): void }): React.JSX.Element {
+  const [editing, setEditing] = useState(false)
+  const [title, setTitle] = useState('')
+  if (!editing) {
+    return (
+      <button className="board-col__add" onClick={() => setEditing(true)}>
+        + Tarefa
+      </button>
+    )
+  }
+  const submit = (): void => {
+    if (title.trim()) onCreate(title.trim())
+    setTitle('')
+    setEditing(false)
+  }
+  return (
+    <input
+      className="input board-col__input"
+      autoFocus
+      placeholder="O que fazer? (Enter cria)"
+      value={title}
+      onChange={(e) => setTitle(e.target.value)}
+      onBlur={submit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') submit()
+        if (e.key === 'Escape') {
+          setTitle('')
+          setEditing(false)
+        }
+      }}
+    />
+  )
+}

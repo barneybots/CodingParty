@@ -111,6 +111,27 @@ workspace('ws-remotos', 'Remotos', [
   term('t-wsl', 'Linux', 1400, 0, { kind: 'codex', cwd: '/home/leo', host: { type: 'wsl', distro: 'Ubuntu' } })
 ], [edge('e1', 't-base', 't-ssh')])
 workspace('ws-mouse', 'Mouse', [term('t-alvo', 'Alvo', 0, 0, {}, { width: 900, height: 520 })], [], { x: 40, y: 40, zoom: 0.7 })
+// Fluxo: Chefe manda no Prog; Programar = Prog, Revisar = Rev (se falhar, volta a Programar);
+// Rev só lê a nota
+const stages = [
+  { id: 's-todo', name: 'A fazer' },
+  { id: 's-prog', name: 'Programar', owner: 't-prog', done: 'código pronto' },
+  { id: 's-rev', name: 'Revisar', owner: 't-rev', done: 'sem problemas', onFail: 's-prog' },
+  { id: 's-fim', name: 'Feito' }
+]
+workspace('ws-fluxo', 'Fluxo', [
+  term('t-chefe', 'Chefe', 0, 0),
+  term('t-prog', 'Prog', 700, 0),
+  term('t-rev', 'Rev', 1400, 0),
+  { id: 'q-quadro', type: 'board', position: { x: 300, y: 420 }, width: 1000, height: 400, data: { title: 'Entregas', stages, tasks: [], nextId: 1 } },
+  { id: 'n-regras', type: 'note', position: { x: 1450, y: 420 }, width: 280, height: 180, data: { title: 'Regras', text: 'não mexer' } }
+], [
+  { ...edge('f1', 't-chefe', 't-prog'), data: { kind: 'comanda' } },
+  edge('f2', 'q-quadro', 't-chefe', 't', 'b'),
+  edge('f3', 'q-quadro', 't-prog', 't', 'b'),
+  edge('f4', 'q-quadro', 't-rev', 't', 'b'),
+  { ...edge('f5', 't-rev', 'n-regras', 'b', 't'), data: { readOnly: true } }
+], { x: 20, y: 20, zoom: 0.7 })
 writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default' }))
 
 // ---------- Verificação ----------
@@ -464,6 +485,102 @@ try {
     await shot('canvas')
     const ok = shapes === 'rect,arrow,pen,text'
     return { ok, detail: ok ? shapes : `${shapes} (sob o mouse no retângulo: ${under})` }
+  })
+
+  // ---------- Fluxo: ligações com significado, quadro de tarefas, papéis e equipes salvas ----------
+  // Espera o terminal terminar de receber o que o app escreveu nele antes de digitar
+  const settle = () => sleep(1500)
+  await check('ligação de comando: o comandado só responde', async () => {
+    await app.switchWorkspace('Fluxo')
+    await waitFor(async () => ((await app.text('Prog')) ?? '').includes('PS '), 15_000)
+    await app.typeIn('Prog', 'spacepart send Chefe "oi"')
+    const blocked = await app.waitText('Prog', 'manda em você', 8000)
+    await app.typeIn('Chefe', 'spacepart send Prog "# ordem-do-chefe"')
+    await app.waitText('Prog', 'ordem-do-chefe', 8000)
+    await settle()
+    await app.typeIn('Prog', 'spacepart send Chefe "# resposta-ok"')
+    const replied = await app.waitText('Chefe', 'resposta-ok', 8000)
+    return { ok: Boolean(blocked) && Boolean(replied), detail: `bloqueou ${Boolean(blocked)}, respondeu ${Boolean(replied)}` }
+  })
+  await check('ligação só leitura: lê a nota, não escreve', async () => {
+    await app.typeIn('Rev', 'spacepart note "tentativa"')
+    const denied = await app.waitText('Rev', 'só de leitura', 8000)
+    await app.typeIn('Rev', 'spacepart notes')
+    const read = await app.waitText('Rev', 'não mexer', 8000)
+    return { ok: Boolean(denied) && Boolean(read), detail: `escrita negada ${Boolean(denied)}, leitura ${Boolean(read)}` }
+  })
+  await check('quadro: a tarefa anda pelo fluxo e volta quando não passa', async () => {
+    const stageOf = () => store(`(() => { const b = s.nodes.find(n => n.id === 'q-quadro').data; const t = b.tasks[0]; return t ? b.stages.find(x => x.id === t.stage).name : '' })()`)
+    const count = async (title) => ((await app.text(title)) ?? '').split('Tarefa #1 do quadro').length - 1
+    await settle()
+    await app.typeIn('Chefe', 'spacepart tarefa nova "Pagina inicial" --detalhe "index simples"')
+    const toProg = await waitFor(async () => (await count('Prog')) === 1, 12_000)
+    await settle()
+    await app.typeIn('Prog', 'spacepart tarefa pronta 1 "index feito"')
+    const toRev = await waitFor(async () => (await count('Rev')) === 1, 12_000)
+    const afterDone = await stageOf()
+    await settle()
+    await app.typeIn('Rev', 'spacepart tarefa falhou 1 "falta o titulo"')
+    const back = await waitFor(async () => (await count('Prog')) === 2, 12_000)
+    const afterFail = await stageOf()
+    await shot('quadro')
+    return {
+      ok: Boolean(toProg) && Boolean(toRev) && Boolean(back) && afterDone === 'Revisar' && afterFail === 'Programar',
+      detail: `Prog ${Boolean(toProg)} → Rev ${Boolean(toRev)} (${afterDone}) → volta ${Boolean(back)} (${afterFail})`
+    }
+  })
+  await check('arrastar no quadro também entrega a tarefa', async () => {
+    const count = async () => ((await app.text('Rev')) ?? '').split('Tarefa #1 do quadro').length - 1
+    await store(`window.spacepart.bus.boardAction(s.workspaceId, 'q-quadro', { type: 'move', taskId: 1, stage: 's-rev' })`)
+    return waitFor(async () => (await count()) === 2, 12_000)
+  })
+  await check('papel com permissões vira bloqueio no OpenCode e nas instruções', async () => {
+    await app.evaluate(`(async () => {
+      const roles = window.__spacepart.store.getState().roles
+      const auditor = { id: 'auditor', name: 'Auditor', color: '#ff4d7e', instructions: 'Audita.', permissions: { edit: false, web: false, admin: false } }
+      await window.spacepart.roles.save([...roles, auditor])
+      window.__spacepart.store.getState().setRoles([...roles, auditor])
+    })()`)
+    const id = await store(`s.addTerminal({ title: 'Auditor', kind: 'opencode', cwd: '', roleId: 'auditor', center: { x: 700, y: 1000 } })`)
+    const file = P('perfil', 'mcp', `${id}.opencode.json`)
+    await waitFor(() => existsSync(file), 15_000)
+    const permission = JSON.parse(read(file) || '{}').permission ?? {}
+    const briefing = read(P('perfil', 'instrucoes', `${id}.md`))
+    const ok = permission.edit === 'deny' && permission.webfetch === 'deny' && permission.bash?.['*RunAs*'] === 'deny' && briefing.includes('Restrições do seu papel')
+    await store(`s.removeNodes(['${id}'])`)
+    return { ok, detail: JSON.stringify(permission) }
+  })
+  await check('equipe salva volta com quadro, responsável e ligação de comando', async () => {
+    // Agrupa Chefe, Prog e o quadro e salva como equipe
+    await store(`(() => {
+      const st = window.__spacepart.store
+      st.setState({ nodes: st.getState().nodes.map(n => ({ ...n, selected: ['t-chefe', 't-prog', 'q-quadro'].includes(n.id) })) })
+      return st.getState().groupSelection()
+    })()`)
+    const groupId = await store(`s.nodes.find(n => n.type === 'frame').id`)
+    await store(`s.setSaveTeamFrom('${groupId}')`)
+    await sleep(400)
+    await app.evaluate(`(() => {
+      const i = document.querySelector('.dialog input')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'Equipe do teste')
+      i.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+    await sleep(200)
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    await sleep(1500)
+    await store(`s.setTeamsDialogOpen(true)`)
+    await sleep(600)
+    await app.evaluate(`[...document.querySelectorAll('.team-card')].find(c => c.textContent.includes('Equipe do teste')).click()`)
+    await sleep(300)
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    await sleep(1500)
+    const r = await store(`(() => {
+      const boards = s.nodes.filter(n => n.type === 'board')
+      const nb = boards.find(b => b.id !== 'q-quadro')
+      const owner = nb?.data.stages.find(x => x.name === 'Programar').owner
+      return { boards: boards.length, dono: s.nodes.find(n => n.id === owner)?.data.title, comandas: s.edges.filter(e => e.data?.kind === 'comanda').length, tarefas: nb?.data.tasks.length }
+    })()`)
+    return { ok: r.boards === 2 && r.dono === 'Prog 2' && r.comandas === 2 && r.tarefas === 0, detail: JSON.stringify(r) }
   })
 
   // ---------- Remotos ----------

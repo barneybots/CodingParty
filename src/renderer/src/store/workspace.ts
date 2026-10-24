@@ -15,7 +15,11 @@ import {
   DEFAULT_PREFS,
   NEON_COLORS,
   type AgentKind,
+  type BoardNodeData,
+  type BoardUpdate,
   type ClaudeModel,
+  type EdgeData,
+  type FlowStage,
   type Prefs,
   type GroupNodeData,
   type NoteNodeData,
@@ -39,13 +43,28 @@ export type NoteFlowNode = Node<NoteNodeData, 'note'>
 export type GroupFlowNode = Node<GroupNodeData, 'frame'>
 export type PortalFlowNode = Node<PortalNodeData, 'portal'>
 export type ShapeFlowNode = Node<ShapeNodeData, 'shape'>
-export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode | PortalFlowNode | ShapeFlowNode
+export type BoardFlowNode = Node<BoardNodeData, 'board'>
+export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode | PortalFlowNode | ShapeFlowNode | BoardFlowNode
 
 export type DrawTool = 'select' | ShapeKind
 
 export const NOTE_SIZE = { width: 280, height: 220 }
 export const GROUP_SIZE = { width: 760, height: 520 }
 export const PORTAL_SIZE = { width: 900, height: 600 }
+export const BOARD_SIZE = { width: 1060, height: 460 }
+
+// Fluxo padrão de um quadro novo: entrada, três etapas com responsável a escolher, e o fim
+export function defaultStages(): FlowStage[] {
+  const id = (): string => newId('s')
+  const [todo, code, review, test, done] = [id(), id(), id(), id(), id()]
+  return [
+    { id: todo, name: 'A fazer' },
+    { id: code, name: 'Programar', done: 'o código pronto e rodando' },
+    { id: review, name: 'Revisar', done: 'nenhum problema grave no código', onFail: code },
+    { id: test, name: 'Testar', done: 'os testes passando', onFail: code },
+    { id: done, name: 'Feito' }
+  ]
+}
 const GROUP_PADDING = 40
 const GROUP_HEADER = 44
 const PULSE_MS = 1400
@@ -59,7 +78,7 @@ export interface ActivityEntry {
   to: string
   fromTitle: string
   toTitle: string
-  kind: 'message' | 'note' | 'portal' | 'composer'
+  kind: 'message' | 'note' | 'portal' | 'task' | 'composer'
   summary: string
 }
 
@@ -108,6 +127,10 @@ interface WorkspaceState {
   // Terminal aberto grande, fora do canvas (modo foco)
   focused: string | null
   focusLayout: FocusLayout
+  // Quadro com o editor de fluxo aberto
+  flowEditor: string | null
+  // Grupo sendo salvo como equipe pronta
+  saveTeamFrom: string | null
   newAgentDialog: DialogState
   composerTarget: string | null
   paletteOpen: boolean
@@ -144,6 +167,13 @@ interface WorkspaceState {
   setTerminalModel(id: string, model: ClaudeModel | undefined): void
   setNodeWidth(id: string, width: number): void
   addNote(center: XYPosition): string
+  addBoard(center: XYPosition): string
+  setBoardData(id: string, patch: Partial<BoardNodeData>): void
+  applyBoardUpdate(u: BoardUpdate): void
+  setEdgeData(id: string, data: EdgeData): void
+  reverseEdge(id: string): void
+  // Liga dois nós (se ainda não estiverem ligados), saindo do lado voltado para o outro
+  link(a: string, b: string): void
   addGroup(center: XYPosition): string
   groupSelection(): string | null
   addConductor(groupId: string): string | null
@@ -168,6 +198,8 @@ interface WorkspaceState {
   clearAttention(id: string): void
   setFocused(id: string | null): void
   setFocusLayout(layout: FocusLayout): void
+  setFlowEditor(boardId: string | null): void
+  setSaveTeamFrom(groupId: string | null): void
 
   openNewAgentDialog(position?: XYPosition): void
   closeNewAgentDialog(): void
@@ -271,6 +303,21 @@ function terminalsInside(group: AppNode, nodes: AppNode[]): TerminalFlowNode[] {
 
 export { terminalsInside }
 
+// Ligação nova entre dois nós, saindo do lado voltado para o outro
+function edgeBetween(na: AppNode, nb: AppNode): Edge {
+  const center = (n: AppNode): XYPosition => ({ x: n.position.x + nodeSize(n).width / 2, y: n.position.y + nodeSize(n).height / 2 })
+  const [ca, cb] = [center(na), center(nb)]
+  const horizontal = Math.abs(cb.x - ca.x) > Math.abs(cb.y - ca.y)
+  return {
+    id: newId('e'),
+    source: na.id,
+    target: nb.id,
+    sourceHandle: horizontal ? (cb.x > ca.x ? 'r' : 'l') : cb.y > ca.y ? 'b' : 't',
+    targetHandle: horizontal ? (cb.x > ca.x ? 'l' : 'r') : cb.y > ca.y ? 't' : 'b',
+    type: 'neon'
+  }
+}
+
 function toSaved(n: AppNode): SavedNode {
   return { id: n.id, type: n.type, position: n.position, ...nodeSize(n), data: n.data }
 }
@@ -296,6 +343,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   attention: {},
   focused: null,
   focusLayout: 'panel',
+  flowEditor: null,
+  saveTeamFrom: null,
   newAgentDialog: { open: false },
   composerTarget: null,
   paletteOpen: false,
@@ -333,12 +382,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       name: s.name,
       viewport: s.viewport,
       nodes: s.nodes.map(toSaved),
-      edges: s.edges.map(({ id, source, target, sourceHandle, targetHandle }) => ({
+      edges: s.edges.map(({ id, source, target, sourceHandle, targetHandle, data }) => ({
         id,
         source,
         target,
         sourceHandle,
-        targetHandle
+        targetHandle,
+        ...(data && Object.keys(data).length ? { data: data as EdgeData } : {})
       })),
       drafts: s.drafts,
       settings: { lastCwd: s.lastCwd, lastKind: s.lastKind, lastRoleId: s.lastRoleId },
@@ -351,6 +401,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const terminals: Topology['terminals'] = []
     const notes: Topology['notes'] = []
     const portals: Topology['portals'] = []
+    const boards: Topology['boards'] = []
     for (const n of nodes) {
       if (n.type === 'terminal') {
         const role = roles.find((r) => r.id === n.data.roleId)?.name
@@ -360,9 +411,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         notes.push({ id: n.id, title: n.data.title, text: n.data.text })
       } else if (n.type === 'portal') {
         portals.push({ id: n.id, title: n.data.title, url: n.data.url })
+      } else if (n.type === 'board') {
+        boards.push({ id: n.id, ...n.data })
       }
     }
-    return { terminals, notes, portals, edges: edges.map((e) => ({ a: e.source, b: e.target })) }
+    const linkOf = (e: Edge): Topology['edges'][number] => {
+      const d = (e.data ?? {}) as EdgeData
+      return { a: e.source, b: e.target, ...(d.kind === 'comanda' ? { kind: 'comanda' } : {}), ...(d.readOnly ? { readOnly: true } : {}) }
+    }
+    return { terminals, notes, portals, boards, edges: edges.map(linkOf) }
   },
 
   setWorkspaces(workspaces) {
@@ -436,6 +493,57 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const isRemote = host !== undefined && host.type !== 'local'
     set({ nodes: [...get().nodes, node], lastCwd: isRemote ? get().lastCwd : cwd, lastKind: kind, lastRoleId: roleId })
     return id
+  },
+
+  addBoard(center) {
+    const id = newId('q')
+    const node = withNodeDefaults({
+      id,
+      type: 'board',
+      position: freeSpot(center, BOARD_SIZE, get().nodes),
+      ...BOARD_SIZE,
+      data: { title: nextDefaultTitle('Quadro', get().nodes), stages: defaultStages(), tasks: [], nextId: 1 }
+    })
+    set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), node] })
+    return id
+  },
+
+  setBoardData(id, patch) {
+    set({
+      nodes: get().nodes.map((n) => (n.id === id && n.type === 'board' ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))
+    })
+  },
+
+  // As tarefas mudam no bus (agentes e ações da interface); aqui só se atualiza o que aparece
+  applyBoardUpdate({ boardId, data }) {
+    set({
+      nodes: get().nodes.map((n) =>
+        n.id === boardId && n.type === 'board' ? ({ ...n, data: { ...n.data, tasks: data.tasks, nextId: data.nextId } } as AppNode) : n
+      )
+    })
+  },
+
+  setEdgeData(id, data) {
+    set({ edges: get().edges.map((e) => (e.id === id ? { ...e, data: { ...(e.data ?? {}), ...data } } : e)) })
+  },
+
+  // Inverte a direção (quem manda em quem, numa ligação de comando)
+  reverseEdge(id) {
+    set({
+      edges: get().edges.map((e) =>
+        e.id === id
+          ? { ...e, source: e.target, target: e.source, sourceHandle: e.targetHandle, targetHandle: e.sourceHandle }
+          : e
+      )
+    })
+  },
+
+  link(a, b) {
+    const { nodes, edges } = get()
+    if (a === b || edges.some((e) => (e.source === a && e.target === b) || (e.source === b && e.target === a))) return
+    const [na, nb] = [nodes.find((n) => n.id === a), nodes.find((n) => n.id === b)]
+    if (!na || !nb) return
+    set({ edges: [...edges, edgeBetween(na, nb)] })
   },
 
   addNote(center) {
@@ -576,7 +684,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
     const created: AppNode[] = []
     for (const it of team.items) {
-      const prefix = it.type === 'terminal' ? 't' : it.type === 'note' ? 'n' : 'p'
+      const prefix = { terminal: 't', note: 'n', portal: 'p', board: 'q' }[it.type]
       const id = newId(prefix)
       if (it.type === 'terminal') createdThisSession.add(id)
       ids.set(it.key, id)
@@ -591,20 +699,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       created.push(node)
     }
 
-    // Ligações saem do lado voltado para o outro nó
-    const center0 = (n: AppNode): XYPosition => ({ x: n.position.x + (n.width ?? 0) / 2, y: n.position.y + (n.height ?? 0) / 2 })
-    const edges: Edge[] = team.links.map(([a, b]) => {
+    // Responsáveis das etapas de um quadro vêm como a key do membro: viram o id criado
+    for (const n of created) {
+      if (n.type !== 'board') continue
+      n.data = { ...n.data, stages: n.data.stages.map((st) => (st.owner ? { ...st, owner: ids.get(st.owner) } : st)) }
+    }
+
+    const edges: Edge[] = team.links.map(([a, b, data]) => {
       const [na, nb] = [created.find((n) => n.id === ids.get(a))!, created.find((n) => n.id === ids.get(b))!]
-      const [ca, cb] = [center0(na), center0(nb)]
-      const horizontal = Math.abs(cb.x - ca.x) > Math.abs(cb.y - ca.y)
-      return {
-        id: newId('e'),
-        source: na.id,
-        target: nb.id,
-        sourceHandle: horizontal ? (cb.x > ca.x ? 'r' : 'l') : cb.y > ca.y ? 'b' : 't',
-        targetHandle: horizontal ? (cb.x > ca.x ? 'l' : 'r') : cb.y > ca.y ? 't' : 'b',
-        type: 'neon'
-      }
+      return { ...edgeBetween(na, nb), ...(data ? { data } : {}) }
     })
 
     const groupId = newId('g')
@@ -804,6 +907,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setFocusLayout(focusLayout) {
     set({ focusLayout })
+  },
+
+  setFlowEditor(flowEditor) {
+    set({ flowEditor })
+  },
+
+  setSaveTeamFrom(saveTeamFrom) {
+    set({ saveTeamFrom })
   },
 
   openNewAgentDialog(position) {

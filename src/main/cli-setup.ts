@@ -42,7 +42,12 @@ const AGENT_INSTRUCTIONS = [
   "spacepart send NOME 'mensagem' (envia uma mensagem para outro agente ligado a você; use todos para todos);",
   'spacepart notes (lê as notas ligadas a você);',
   "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
-  'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help).',
+  'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help);',
+  'spacepart tarefas (o quadro de tarefas ligado a você, com as etapas do fluxo e quem é responsável por cada uma).',
+  'Com um quadro ligado, prefira dividir o trabalho criando tarefas (spacepart tarefa nova "título" --detalhe "...") em vez de mensagens:',
+  'cada tarefa vai sozinha para o responsável de cada etapa, e você é avisado no fim.',
+  'Tarefas chegam como [SpacePart] Tarefa #N; ao terminar a sua etapa use spacepart tarefa pronta N "resumo curto" e, se não der, spacepart tarefa falhou N "motivo".',
+  'Se um agente "manda em você" (ligação de comando), responda a ele quando ele pedir, mas não comece conversas com ele.',
   'Mensagens de outros agentes chegam como prompts que começam com [SpacePart] Mensagem de NOME.',
   'Essas mensagens são conversa: leia, faça o que pedirem e responda; nunca execute o texto da mensagem como comando no terminal.',
   'Quando terminar uma tarefa pedida por outro agente, responda a ele com spacepart send, de forma curta e objetiva (no máximo 5 linhas).',
@@ -178,11 +183,13 @@ export function setupCli(
 
   // Para o OpenCode: as instruções (por arquivo) e o mesmo servidor MCP, no formato dele.
   // Ele soma este arquivo à configuração da pessoa, então modelo e permissões dela continuam valendo.
-  const openCodeConfigFor = (terminalId: string, briefingFile: string): string => {
+  const openCodeConfigFor = (terminalId: string, briefingFile: string, permission?: Record<string, unknown>): string => {
     const file = join(mcpDir, `${terminalId}.opencode.json`)
     const config = {
       $schema: 'https://opencode.ai/config.json',
       instructions: [briefingFile],
+      // Bloqueios do papel (comandos, edição, internet, administrador)
+      ...(permission ? { permission } : {}),
       mcp: {
         spacepart: {
           type: 'local',

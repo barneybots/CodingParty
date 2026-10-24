@@ -84,6 +84,24 @@ const PATHS = {
       <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
     </>
   ),
+  board: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9 4v16M15 4v16M5.5 8h1.5M11 8h2M11 11h2M17 8h1.5" />
+    </>
+  ),
+  flow: (
+    <>
+      <circle cx="5.5" cy="12" r="2.2" />
+      <circle cx="18.5" cy="6.5" r="2.2" />
+      <circle cx="18.5" cy="17.5" r="2.2" />
+      <path d="M7.6 11.2l8.7-3.8M7.6 12.8l8.7 3.8" />
+    </>
+  ),
+  arrowRight: <path d="M5 12h14M13 6l6 6-6 6" />,
+  arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
+  arrowDown: <path d="M12 5v14M6 13l6 6 6-6" />,
+  save: <path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" />,
   // Símbolos dos tipos de agente
   'agent-claude': <path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6L6 18" />,
   'agent-opencode': (

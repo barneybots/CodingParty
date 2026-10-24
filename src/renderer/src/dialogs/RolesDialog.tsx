@@ -1,6 +1,18 @@
-import { useState } from 'react'
-import { NEON_COLORS, type Role } from '@shared/ipc'
+import { useEffect, useRef, useState } from 'react'
+import {
+  AGENT_LABELS,
+  CLAUDE_MODELS,
+  NEON_COLORS,
+  PERMISSION_LABELS,
+  type AgentKind,
+  type ClaudeModel,
+  type Role,
+  type RolePermissions
+} from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
+import { ROLE_PRESETS, type RolePreset } from './rolePresets'
+
+const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex']
 
 const slug = (name: string): string =>
   name
@@ -27,18 +39,28 @@ function RolesEditor(): React.JSX.Element {
   const update = (patch: Partial<Role>): void =>
     setDraft(roles.map((r) => (r.id === selectedId ? { ...r, ...patch } : r)))
 
-  const add = (): void => {
+  // Papel novo em branco ou a partir de um modelo pronto
+  const add = (preset?: RolePreset): void => {
     const taken = new Set(roles.map((r) => r.id))
     let id = 'novo-papel'
     for (let i = 2; taken.has(id); i++) id = `novo-papel-${i}`
+    const { summary: _, ...fromPreset } = preset ?? { summary: '' }
     const role: Role = {
       id,
       name: 'Novo papel',
       color: NEON_COLORS[roles.length % NEON_COLORS.length],
-      instructions: ''
+      instructions: '',
+      ...fromPreset
     }
     setDraft([...roles, role])
     setSelectedId(id)
+  }
+
+  const setPermission = (key: keyof RolePermissions, allowed: boolean): void => {
+    const next = { ...(selected?.permissions ?? {}) }
+    if (allowed) delete next[key]
+    else next[key] = false
+    update({ permissions: Object.keys(next).length ? next : undefined })
   }
 
   const remove = (): void => {
@@ -74,7 +96,7 @@ function RolesEditor(): React.JSX.Element {
 
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="dialog dialog--wide" onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <div className="dialog dialog--wide dialog--scroll" onKeyDown={(e) => e.key === 'Escape' && close()}>
         <h2 className="dialog__title">Papéis</h2>
         <p className="dialog__subtitle">
           Instruções reutilizáveis para os agentes. O papel entra nas instruções do agente quando ele inicia.
@@ -92,9 +114,7 @@ function RolesEditor(): React.JSX.Element {
                 {r.name || 'Sem nome'}
               </button>
             ))}
-            <button className="roles__add" onClick={add}>
-              + Novo papel
-            </button>
+            <NewRoleButton onPick={add} />
           </div>
 
           {selected ? (
@@ -125,6 +145,63 @@ function RolesEditor(): React.JSX.Element {
                   onChange={(e) => update({ instructions: e.target.value })}
                 />
               </label>
+              <div className="field">
+                <span className="field__label">Tipo e modelo sugeridos</span>
+                <div className="role-defaults">
+                  <select
+                    className="input"
+                    aria-label="Tipo sugerido"
+                    value={selected.defaultKind ?? ''}
+                    onChange={(e) => update({ defaultKind: (e.target.value || undefined) as AgentKind | undefined })}
+                  >
+                    <option value="">Qualquer tipo</option>
+                    {KINDS.map((k) => (
+                      <option key={k} value={k}>
+                        {AGENT_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="input"
+                    aria-label="Modelo sugerido"
+                    value={selected.defaultModel ?? ''}
+                    disabled={selected.defaultKind !== 'claude'}
+                    onChange={(e) => update({ defaultModel: (e.target.value || undefined) as ClaudeModel | undefined })}
+                  >
+                    {CLAUDE_MODELS.map((m) => (
+                      <option key={m.label} value={m.id ?? ''}>
+                        {m.id ? m.label : 'Modelo padrão'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <span className="field__hint">Ao escolher este papel para um agente novo ou numa equipe pronta, o tipo e o modelo já vêm assim.</span>
+              </div>
+              <div className="field">
+                <span className="field__label">O que pode fazer</span>
+                <div className="perm-grid">
+                  {PERMISSION_LABELS.map((p) => {
+                    // Quem só coordena não roda comandos (nem como administrador)
+                    const forced = selected.coordinatorOnly && (p.key === 'commands' || p.key === 'admin')
+                    const allowed = !forced && selected.permissions?.[p.key] !== false
+                    return (
+                      <label key={p.key} className={`perm${allowed ? ' is-on' : ''}${forced ? ' is-forced' : ''}`} title={p.hint}>
+                        <input
+                          type="checkbox"
+                          checked={allowed}
+                          disabled={forced}
+                          onChange={(e) => setPermission(p.key, e.target.checked)}
+                        />
+                        <span>{p.label}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+                <span className="field__hint">
+                  No Claude Code e no OpenCode vira bloqueio de verdade; no Freebuff e no Codex, vai como instrução. Vale para
+                  agentes iniciados depois da mudança.
+                </span>
+              </div>
               <label className="check">
                 <input
                   type="checkbox"
@@ -173,6 +250,46 @@ function RolesEditor(): React.JSX.Element {
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+// "+ Novo papel": em branco ou a partir de um modelo pronto
+function NewRoleButton({ onPick }: { onPick(preset?: RolePreset): void }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [open])
+  const pick = (preset?: RolePreset): void => {
+    setOpen(false)
+    onPick(preset)
+  }
+  return (
+    <div className="roles__new" ref={ref}>
+      <button className="roles__add" onClick={() => setOpen((o) => !o)}>
+        + Novo papel
+      </button>
+      {open && (
+        <div className="menu roles__presets">
+          <button className="menu__item" onClick={() => pick()}>
+            <span>Em branco</span>
+          </button>
+          <div className="menu__label">A partir de um modelo</div>
+          {ROLE_PRESETS.map((p) => (
+            <button key={p.name} className="menu__item" onClick={() => pick(p)}>
+              <span className="menu__dot" style={{ background: p.color, boxShadow: `0 0 6px ${p.color}` }} />
+              <span>{p.name}</span>
+              <span className="menu__hint">{p.summary}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

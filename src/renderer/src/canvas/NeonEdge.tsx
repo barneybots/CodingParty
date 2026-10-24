@@ -1,4 +1,6 @@
-import { getBezierPath, type EdgeProps } from '@xyflow/react'
+import { useEffect, useRef, useState } from 'react'
+import { EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@xyflow/react'
+import type { EdgeData } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 
 // Ligação com gradiente neon. Quando uma mensagem passa por ela, um cometa de luz corre do
@@ -14,16 +16,20 @@ export function NeonEdge({
   targetY,
   sourcePosition,
   targetPosition,
-  selected
+  selected,
+  data
 }: EdgeProps): React.JSX.Element {
-  const [path] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+  const meaning = (data ?? {}) as EdgeData
+  const commands = meaning.kind === 'comanda'
   const pulse = useWorkspace((s) => s.pulses[id])
   // Última coisa que passou por esta ligação, para a dica ao passar o mouse
   const last = useWorkspace((s) =>
     s.activity.find((a) => (a.from === source && a.to === target) || (a.from === target && a.to === source))
   )
   // A última mensagem por aqui ainda está sendo trabalhada por quem recebeu
-  const flowing = useWorkspace((s) => last?.kind === 'message' && s.status[last.to] === 'working')
+  const flowing = useWorkspace((s) => (last?.kind === 'message' || last?.kind === 'task') && s.status[last.to] === 'working')
+  const badge = [commands && 'comanda', meaning.readOnly && 'só lê', meaning.label].filter(Boolean).join(' · ')
   const gradientId = `edge-gradient-${id}`
   const reverse = pulse !== undefined && pulse.from !== source
   const motion = (delay: number): React.JSX.Element => (
@@ -46,9 +52,18 @@ export function NeonEdge({
           <stop offset="0" style={{ stopColor: 'var(--edge-from)' }} />
           <stop offset="1" style={{ stopColor: 'var(--edge-to)' }} />
         </linearGradient>
+        {/* Seta na ponta de quem é comandado */}
+        <marker id={`edge-arrow-${id}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" style={{ fill: 'var(--edge-to)' }} />
+        </marker>
       </defs>
       <path className="neon-edge__glow" d={path} stroke={`url(#${gradientId})`} />
-      <path className="neon-edge__line" d={path} stroke={`url(#${gradientId})`} />
+      <path
+        className={`neon-edge__line${meaning.readOnly ? ' neon-edge__line--readonly' : ''}`}
+        d={path}
+        stroke={`url(#${gradientId})`}
+        markerEnd={commands ? `url(#edge-arrow-${id})` : undefined}
+      />
       {flowing && (
         <path className={`neon-edge__flow${last?.from === source ? '' : ' neon-edge__flow--reverse'}`} d={path} />
       )}
@@ -76,6 +91,126 @@ export function NeonEdge({
           </circle>
         </g>
       )}
+      {(badge || selected) && (
+        <EdgeLabelRenderer>
+          <EdgeBadge id={id} source={source} target={target} meaning={meaning} badge={badge} x={labelX} y={labelY} />
+        </EdgeLabelRenderer>
+      )}
     </g>
+  )
+}
+
+// Etiqueta no meio da ligação: mostra o tipo/rótulo e abre o menu para mudar
+function EdgeBadge({
+  id,
+  source,
+  target,
+  meaning,
+  badge,
+  x,
+  y
+}: {
+  id: string
+  source: string
+  target: string
+  meaning: EdgeData
+  badge: string
+  x: number
+  y: number
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [labeling, setLabeling] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  // Nomes e tipos dos dois lados (texto, para o seletor devolver sempre o mesmo valor)
+  const ends = useWorkspace((s) => {
+    const n = (nid: string): string => {
+      const node = s.nodes.find((x) => x.id === nid)
+      return `${node?.type ?? ''}\u0000${node?.data.title ?? ''}`
+    }
+    return `${n(source)}\u0001${n(target)}`
+  })
+  const [[sourceType, sourceTitle], [targetType, targetTitle]] = ends.split('\u0001').map((x) => x.split('\u0000'))
+  const betweenAgents = sourceType === 'terminal' && targetType === 'terminal'
+  const { setEdgeData, reverseEdge, onEdgesChange } = useWorkspace.getState()
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) {
+        setOpen(false)
+        setLabeling(false)
+      }
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [open])
+
+  const choose = (patch: EdgeData, reverse = false): void => {
+    setEdgeData(id, patch)
+    if (reverse) reverseEdge(id)
+    setOpen(false)
+  }
+
+  return (
+    <div
+      ref={ref}
+      className="edge-badge nodrag nopan"
+      // Tamanho legível em qualquer zoom (o rótulo fica dentro do canvas, que escala)
+      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(min(calc(1 / var(--canvas-zoom)), 2.5))` }}
+    >
+      <button className={`edge-badge__pill${badge ? '' : ' edge-badge__pill--empty'}`} title="Tipo da ligação" onClick={() => setOpen((o) => !o)}>
+        {badge || 'tipo da ligação'}
+      </button>
+      {open && (
+        <div className="menu edge-badge__menu">
+          {betweenAgents ? (
+            <>
+              <button className={`menu__item${meaning.kind !== 'comanda' ? ' is-active' : ''}`} onClick={() => choose({ kind: 'conversa' })}>
+                <span>Conversa</span>
+                <span className="menu__hint">os dois falam à vontade</span>
+              </button>
+              <button className={`menu__item${meaning.kind === 'comanda' ? ' is-active' : ''}`} onClick={() => choose({ kind: 'comanda' })}>
+                <span>{sourceTitle} manda em {targetTitle}</span>
+                <span className="menu__hint">{targetTitle} só responde</span>
+              </button>
+              <button className="menu__item" onClick={() => choose({ kind: 'comanda' }, true)}>
+                <span>{targetTitle} manda em {sourceTitle}</span>
+                <span className="menu__hint">{sourceTitle} só responde</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button className={`menu__item${!meaning.readOnly ? ' is-active' : ''}`} onClick={() => choose({ readOnly: false })}>
+                <span>Lê e escreve</span>
+              </button>
+              <button className={`menu__item${meaning.readOnly ? ' is-active' : ''}`} onClick={() => choose({ readOnly: true })}>
+                <span>Só lê</span>
+                <span className="menu__hint">não escreve nem age</span>
+              </button>
+            </>
+          )}
+          <div className="menu__divider" />
+          {labeling ? (
+            <input
+              className="input edge-badge__input"
+              autoFocus
+              placeholder="ex.: revisa, pede testes"
+              defaultValue={meaning.label ?? ''}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') choose({ label: e.currentTarget.value.trim() || undefined })
+                if (e.key === 'Escape') setLabeling(false)
+              }}
+            />
+          ) : (
+            <button className="menu__item" onClick={() => setLabeling(true)}>
+              {meaning.label ? 'Mudar o rótulo' : 'Escrever um rótulo'}
+            </button>
+          )}
+          <button className="menu__item menu__item--danger" onClick={() => onEdgesChange([{ type: 'remove', id }])}>
+            Remover a ligação
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

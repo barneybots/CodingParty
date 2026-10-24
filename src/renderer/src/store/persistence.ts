@@ -1,4 +1,4 @@
-import type { FloorResult, WorkspaceMeta } from '@shared/ipc'
+import type { BoardUpdate, FloorResult, WorkspaceMeta } from '@shared/ipc'
 import { applyTheme } from '../components/theme'
 import { useWorkspace } from './workspace'
 
@@ -85,7 +85,26 @@ export async function initWorkspace(): Promise<void> {
     s.logActivity(a)
   })
   api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
+  api().bus.onBoardUpdate((u) => {
+    if (u.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyBoardUpdate(u)
+    else saveBoardInBackground(u)
+  })
   api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
+}
+
+// Tarefas mudaram num workspace que não está aberto (os agentes dele continuam trabalhando):
+// grava direto no arquivo dele, uma gravação por vez.
+let backgroundSaves: Promise<void> = Promise.resolve()
+function saveBoardInBackground(u: BoardUpdate): void {
+  backgroundSaves = backgroundSaves
+    .then(async () => {
+      const ws = await api().workspace.load(u.workspaceId)
+      const node = ws?.nodes.find((n) => n.id === u.boardId && n.type === 'board')
+      if (!ws || !node) return
+      node.data = { ...node.data, tasks: u.data.tasks, nextId: u.data.nextId }
+      await api().workspace.save(u.workspaceId, ws)
+    })
+    .catch((err: unknown) => api().log.error(`Falha ao salvar o quadro em segundo plano: ${String(err)}`))
 }
 
 async function openWorkspace(meta: WorkspaceMeta): Promise<void> {

@@ -20,6 +20,9 @@ import { Logo } from '../components/Logo'
 import { useThemeColors } from '../components/theme'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { ActivityPanel } from './ActivityPanel'
+import { BoardNode } from './BoardNode'
+import { FlowEditor } from './FlowEditor'
+import { SaveTeamDialog } from './SaveTeamDialog'
 import { CommandPalette } from './CommandPalette'
 import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
@@ -37,10 +40,10 @@ import { Toolbar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
 // "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
-const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode, portal: PortalNode, shape: ShapeNode }
+const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode, portal: PortalNode, shape: ShapeNode, board: BoardNode }
 
-// Quem pode ser ligado a quem: terminais com terminais, notas e portals
-const CONNECTABLE = new Set(['terminal-terminal', 'note-terminal', 'portal-terminal'])
+// Quem pode ser ligado a quem: terminais com terminais, notas, portals e quadros
+const CONNECTABLE = new Set(['terminal-terminal', 'note-terminal', 'portal-terminal', 'board-terminal'])
 const edgeTypes = { neon: NeonEdge }
 
 // Cor com transparência (as cores do tema vêm como #rrggbb)
@@ -172,6 +175,8 @@ function CanvasInner(): React.JSX.Element {
       <DrawTools />
       <Toolbar />
       <FocusView />
+      <FlowEditor />
+      <SaveTeamDialog />
       <Composer />
       <ActivityPanel />
       <TeamsDialog />
@@ -188,6 +193,9 @@ function CanvasInner(): React.JSX.Element {
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addPortal(p))}>
             Novo portal aqui
+          </button>
+          <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addBoard(p))}>
+            Novo quadro de tarefas aqui
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGroup(p))}>
             Novo grupo aqui
@@ -216,6 +224,8 @@ function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> })
         return colors.violet
       case 'portal':
         return colors.green
+      case 'board':
+        return colors.cyan
       default:
         return colors.dim
     }

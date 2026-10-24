@@ -104,7 +104,30 @@ export interface Role {
   coordinatorOnly?: boolean
   // Lê e registra no segundo cérebro (pasta definida nas Configurações)
   usesSecondBrain?: boolean
+  // Tipo e modelo sugeridos ao escolher o papel para um agente novo
+  defaultKind?: AgentKind
+  defaultModel?: ClaudeModel
+  // O que o agente pode fazer; false bloqueia (sem a chave, pode)
+  permissions?: RolePermissions
 }
+
+export interface RolePermissions {
+  // Rodar comandos no terminal
+  commands?: boolean
+  // Criar e editar arquivos
+  edit?: boolean
+  // Buscar e abrir páginas na internet
+  web?: boolean
+  // Rodar coisas como administrador do Windows
+  admin?: boolean
+}
+
+export const PERMISSION_LABELS: { key: keyof RolePermissions; label: string; hint: string }[] = [
+  { key: 'commands', label: 'Rodar comandos', hint: 'Terminal, scripts, instalar pacotes' },
+  { key: 'edit', label: 'Editar arquivos', hint: 'Criar, mudar e apagar arquivos' },
+  { key: 'web', label: 'Internet', hint: 'Buscar e abrir páginas' },
+  { key: 'admin', label: 'Administrador', hint: 'Rodar coisas como administrador do Windows' }
+]
 
 // ---------- Workspace salvo em disco ----------
 
@@ -158,7 +181,48 @@ export interface ShapeNodeData {
   [key: string]: unknown
 }
 
-export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape'
+// ---------- Quadro de tarefas (as colunas são as etapas do fluxo) ----------
+
+export interface FlowStage {
+  id: string
+  name: string
+  // Terminal responsável: quando uma tarefa chega aqui, o SpacePart entrega a ele.
+  // Sem responsável, a tarefa só espera na coluna (entrada, concluídas…)
+  owner?: string
+  // O que precisa estar pronto para a tarefa avançar
+  done?: string
+  // Para onde a tarefa volta se não passar (id da etapa); sem isso, volta para a anterior
+  onFail?: string
+}
+
+export interface TaskLogEntry {
+  at: number
+  // Quem fez (nome) e o que aconteceu
+  who: string
+  text: string
+}
+
+export interface BoardTask {
+  id: number
+  title: string
+  detail?: string
+  stage: string
+  // Terminal que está com ela agora, quando não é o responsável da etapa
+  assignee?: string
+  // Terminal que criou (é avisado quando a tarefa termina)
+  createdBy?: string
+  log: TaskLogEntry[]
+}
+
+export interface BoardNodeData {
+  title: string
+  stages: FlowStage[]
+  tasks: BoardTask[]
+  nextId: number
+  [key: string]: unknown
+}
+
+export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board'
 
 export interface SavedNode {
   id: string
@@ -166,7 +230,22 @@ export interface SavedNode {
   position: { x: number; y: number }
   width?: number
   height?: number
-  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData
+  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData | BoardNodeData
+}
+
+// ---------- Ligações com significado ----------
+
+// Entre dois terminais: "conversa" (os dois falam à vontade) ou "comanda" (a origem manda
+// tarefas; o destino só responde a quem o comandou). Entre um terminal e uma nota, portal ou
+// quadro: readOnly deixa o agente só ler.
+export type EdgeKind = 'conversa' | 'comanda'
+
+export interface EdgeData {
+  kind?: EdgeKind
+  readOnly?: boolean
+  // Rótulo livre mostrado na linha ("revisa", "pede testes"…)
+  label?: string
+  [key: string]: unknown
 }
 
 export interface SavedEdge {
@@ -175,6 +254,7 @@ export interface SavedEdge {
   target: string
   sourceHandle?: string | null
   targetHandle?: string | null
+  data?: EdgeData
 }
 
 export interface WorkspaceFile {
@@ -214,14 +294,59 @@ export interface Topology {
   terminals: { id: string; title: string; kind: AgentKind; role?: string; remote?: HostType }[]
   notes: { id: string; title: string; text: string }[]
   portals: { id: string; title: string; url: string }[]
-  edges: { a: string; b: string }[]
+  boards: ({ id: string } & BoardNodeData)[]
+  // a → b; kind "comanda": a manda em b. readOnly: o terminal só lê a nota/portal/quadro
+  edges: { a: string; b: string; kind?: EdgeKind; readOnly?: boolean }[]
 }
+
+// Equipe salva pela pessoa a partir de um grupo do canvas ("Salvar como equipe pronta").
+// Posições relativas ao grupo; os responsáveis das etapas de um quadro apontam para a key do membro.
+export interface SavedTeam {
+  id: string
+  name: string
+  description: string
+  members: {
+    key: string
+    title: string
+    roleId?: string
+    kind: AgentKind
+    model?: ClaudeModel
+    x: number
+    y: number
+    width: number
+    height: number
+  }[]
+  extras: {
+    key: string
+    type: 'note' | 'board'
+    x: number
+    y: number
+    width: number
+    height: number
+    data: NoteNodeData | BoardNodeData
+  }[]
+  links: { a: string; b: string; data?: EdgeData }[]
+}
+
+// Mudança num quadro feita pelo bus (agente) ou pedida pela interface
+export interface BoardUpdate {
+  workspaceId: string
+  boardId: string
+  data: BoardNodeData
+}
+
+// Ações da interface num quadro, aplicadas pelo bus (que entrega a tarefa a quem for a vez)
+export type BoardAction =
+  | { type: 'create'; title: string; detail?: string; stage?: string }
+  | { type: 'move'; taskId: number; stage: string }
+  | { type: 'assign'; taskId: number; terminalId: string | null }
+  | { type: 'remove'; taskId: number }
 
 // Eventos do bus mostrados no canvas e no painel de atividade
 export interface BusActivity {
   from: string
   to: string
-  kind: 'message' | 'note' | 'portal'
+  kind: 'message' | 'note' | 'portal' | 'task'
   // Trecho do que aconteceu (texto da mensagem, linha da nota, ação no portal)
   summary: string
 }
@@ -261,6 +386,11 @@ export const IPC = {
   topology: 'bus:topology',
   busActivity: 'bus:activity',
   noteAppend: 'bus:note-append',
+  boardUpdate: 'bus:board-update',
+  boardAction: 'bus:board-action',
+  teamsList: 'teams:list',
+  teamsSave: 'teams:save',
+  teamsRemove: 'teams:remove',
 
   focusNode: 'app:focus-node',
   saveAttachment: 'app:save-attachment',

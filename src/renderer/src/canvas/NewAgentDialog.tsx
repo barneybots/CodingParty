@@ -161,7 +161,12 @@ function NewAgentForm(): React.JSX.Element {
                   className={`role-pill${roleId === r.id ? ' is-active' : ''}`}
                   style={{ '--role-color': r.color } as React.CSSProperties}
                   title={r.instructions}
-                  onClick={() => setRoleId(r.id)}
+                  onClick={() => {
+                    setRoleId(r.id)
+                    // O papel pode sugerir o tipo e o modelo (ex.: Cérebro em Claude Code Sonnet)
+                    if (r.defaultKind) setKind(r.defaultKind)
+                    if (r.defaultModel) setModel(r.defaultModel)
+                  }}
                 >
                   {r.name}
                 </button>

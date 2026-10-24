@@ -13,6 +13,8 @@ export const DEFAULT_ROLES: Role[] = [
     color: '#ff8a4c',
     builtin: true,
     coordinatorOnly: true,
+    defaultKind: 'claude',
+    defaultModel: 'sonnet',
     usesSecondBrain: true,
     instructions:
       'Você é o cérebro da equipe: entende o pedido, planeja, decide e coordena. Quem executa são os outros agentes ' +
