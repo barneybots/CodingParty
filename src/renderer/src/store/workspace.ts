@@ -13,7 +13,8 @@ import {
 } from '@xyflow/react'
 import {
   DEFAULT_PREFS,
-  NEON_COLORS,
+  NODE_COLORS,
+  migrateColor,
   type AgentKind,
   type AgentUsage,
   type BandNodeData,
@@ -351,9 +352,12 @@ function freeSpot(
 }
 
 // Grupos ficam atrás de tudo. Desenhos arrastam por qualquer ponto; os demais, pelo cabeçalho.
+// Grupos e desenhos salvos com as cores neon antigas ganham a equivalente sóbria.
 function withNodeDefaults(n: SavedNode | AppNode): AppNode {
+  const color = (n.data as { color?: string }).color
   return {
     ...n,
+    ...(color && migrateColor(color) !== color ? { data: { ...n.data, color: migrateColor(color) } } : {}),
     ...(n.type === 'shape' ? {} : { dragHandle: '.node-drag' }),
     ...(n.type === 'frame' ? { zIndex: -1, className: 'group-wrapper' } : {})
   } as AppNode
@@ -430,7 +434,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   rolesDialogOpen: false,
   floorDialogOpen: false,
   drawTool: 'select',
-  drawColor: NEON_COLORS[0],
+  drawColor: NODE_COLORS[0],
   settingsOpen: false,
   prefs: DEFAULT_PREFS,
 
@@ -675,7 +679,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       ...GROUP_SIZE,
       data: {
         title: nextDefaultTitle('Grupo', nodes),
-        color: NEON_COLORS[nodes.filter((n) => n.type === 'frame').length % NEON_COLORS.length]
+        color: NODE_COLORS[nodes.filter((n) => n.type === 'frame').length % NODE_COLORS.length]
       }
     })
     // Grupos vão para o começo da lista para ficarem atrás dos outros nós
@@ -701,7 +705,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       height: maxY - minY + GROUP_PADDING * 2 + GROUP_HEADER,
       data: {
         title: nextDefaultTitle('Grupo', nodes),
-        color: NEON_COLORS[nodes.filter((n) => n.type === 'frame').length % NEON_COLORS.length]
+        color: NODE_COLORS[nodes.filter((n) => n.type === 'frame').length % NODE_COLORS.length]
       }
     })
     set({ nodes: [node, ...nodes.map((n) => ({ ...n, selected: false }))] })
@@ -829,7 +833,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       height: box.h + GROUP_PADDING * 2 + GROUP_HEADER,
       data: {
         title: uniqueTitle(team.name, nodes),
-        color: NEON_COLORS[nodes.filter((n) => n.type === 'frame').length % NEON_COLORS.length]
+        color: NODE_COLORS[nodes.filter((n) => n.type === 'frame').length % NODE_COLORS.length]
       }
     })
     nodes = [group, ...nodes.map((n) => ({ ...n, selected: false })), ...created]
@@ -1201,8 +1205,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   setPrefs(patch) {
-    if (patch.theme) applyTheme(patch.theme)
-    set({ prefs: { ...get().prefs, ...patch } })
+    const prefs = { ...get().prefs, ...patch }
+    if (patch.theme || patch.accent) applyTheme(prefs.theme, prefs.accent)
+    set({ prefs })
     window.spacepart.prefs.set(patch)
   },
 

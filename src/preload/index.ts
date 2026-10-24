@@ -114,6 +114,12 @@ const api = {
       ipcRenderer.invoke(IPC.saveAttachment, bytes, ext)
   },
 
+  // Botões da janela (minimizar, maximizar, fechar), desenhados pela própria barra de título
+  window: {
+    control: (action: 'minimize' | 'maximize' | 'close' | 'state'): Promise<boolean> => ipcRenderer.invoke(IPC.windowControl, action),
+    onMaximized: (cb: (maximized: boolean) => void): (() => void) => subscribe(IPC.windowMaximized, cb)
+  },
+
   portal: {
     // Liga o nó do canvas ao conteúdo da página, para os agentes poderem agir nela
     register: (nodeId: string, webContentsId: number): void =>

@@ -4,7 +4,8 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
 import type { AgentKind, ClaudeModel, TerminalHost } from '@shared/ipc'
-import { neonTerminalTheme } from './xterm-theme'
+import { useThemeKey } from '../components/theme'
+import { terminalTheme } from './xterm-theme'
 
 // Terminais abertos, para depuração e para a verificação automática (tests/e2e) lerem o texto:
 // com o renderizador WebGL, o texto do terminal não existe no HTML.
@@ -162,7 +163,7 @@ export function TerminalView({
     let disposed = false
 
     const term = new Terminal({
-      theme: neonTerminalTheme,
+      theme: terminalTheme(),
       fontFamily: fontStack(latest.current.fontFamily),
       fontSize: latest.current.fontSize,
       lineHeight: 1.2,
@@ -315,6 +316,13 @@ export function TerminalView({
     window.spacepart.pty.resize(id, term.cols, term.rows)
     latest.current.onCols?.(term.cols)
   }, [fontFamily, id])
+
+  // Tema ou destaque mudou: só troca as cores
+  const themeKey = useThemeKey()
+  useEffect(() => {
+    const term = termRef.current
+    if (term) term.options.theme = terminalTheme()
+  }, [themeKey])
 
   // nodrag/nowheel/nopan: dentro do terminal o mouse seleciona texto e a roda rola o histórico,
   // em vez de mover o nó ou o canvas.

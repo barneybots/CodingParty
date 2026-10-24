@@ -18,14 +18,16 @@ npm run dev
 | `npm run typecheck` | Checa os tipos (main, preload e renderer) |
 | `npm run icon` | Gera `build/icon.png` e `build/icon.ico` |
 | `npm run dist` | Gera o instalador e a versão portátil em `dist/` |
-| `npm run verificar` | Verificação de ponta a ponta (30 itens) no app de desenvolvimento |
+| `npm run verificar` | Verificação de ponta a ponta (60 itens) no app de desenvolvimento |
+| `node tests/e2e/prints.mjs` | Prints do visual (temas, cartões, configurações) num perfil separado, só com shells |
 
 ### Verificação automática
 
 `npm run verificar` abre o app num perfil separado (sem tocar nos seus workspaces), usa os recursos como uma pessoa
 faria e confere o resultado: AgentBus e CLI, portals, MCP, Composer, paleta, atividade, copiar/colar, fonte, grupos,
 avisos, andares em git worktree, os agentes abrindo, modo cartão, equipes, regente, desenhos, terminais remotos
-(com ssh/docker/wsl de mentira), mouse com zoom, tela de carregamento e log sem erros. Nenhuma mensagem vai para
+(com ssh/docker/wsl de mentira), mouse com zoom, temas e cor de destaque (inclusive a passagem do tema antigo para o
+novo), botões da janela, encaixe ao arrastar com e sem `Ctrl`, tela de carregamento e log sem erros. Nenhuma mensagem vai para
 agentes de IA, então não gasta limite de nenhuma conta. Para testar o app empacotado:
 
 ```bash
@@ -41,13 +43,16 @@ de carregar.
   onde roda (Windows, WSL, SSH ou Docker) e pasta.
 - **Nota:** `+ Nota`, `Ctrl+Shift+N` ou botão direito no canvas.
 - **Grupo:** `+ Grupo`, ou selecione nós e aperte `Ctrl+Shift+G`. Arrastar o título do grupo leva junto tudo que está dentro.
+- **Alinhar ao mover:** como no Obsidian Canvas, um nó arrastado (terminal, nota, grupo, banda, arquivo, portal,
+  quadro) encaixa nas bordas e nos centros dos outros quando chega perto, e uma guia na cor de destaque mostra o
+  alinhamento. Segurando `Ctrl`, o movimento fica livre, sem encaixe. Mover com as setas do teclado não encaixa.
 - **Ligar:** passe o mouse num nó e arraste um dos pontos das bordas até outro nó.
   Só terminais ligados conversam; um terminal ligado a uma nota pode ler e escrever nela.
 - **Renomear:** duplo clique no título. **Apagar:** `Fechar terminal` no menu `⋯` do cabeçalho, ou selecione e aperte `Delete`.
 - **Menu ⋯ do terminal:** abrir grande, zoom 100%, reiniciar, abrir a pasta no Explorador, copiar o caminho e fechar.
 - **Copiar e colar no terminal:** como no Windows Terminal. `Ctrl+C` com texto selecionado copia (sem seleção,
   interrompe o programa), `Ctrl+V` cola, e o botão direito copia a seleção ou cola.
-- **Configurações** (ícone de engrenagem na barra de título): tema, fonte e tamanho dos terminais, notificações,
+- **Configurações** (ícone de engrenagem na barra de título): tema, cor de destaque, fonte e tamanho dos terminais, notificações,
   continuar conversas, ferramentas do SpacePart no Claude Code e segundo cérebro. Erros ficam em `%APPDATA%\SpacePart\logs\`.
 - **Zoom 100% no nó:** duplo clique no cabeçalho ou `Ctrl+Shift+1`. O terminal fica nítido e a seleção de texto, precisa.
 
@@ -249,20 +254,28 @@ Passar o mouse numa ligação mostra a última mensagem que passou por ela.
 
 ### Visual
 
-Cada tipo de agente tem cor e símbolo próprios (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul,
-shell ciano). Com o canvas afastado (abaixo de 60%), os terminais viram cartões legíveis com nome, tipo, modelo,
+O padrão é o tema **Preto**: fundo preto de verdade, superfícies em cinza muito escuro, bordas finas e nenhum
+brilho ou gradiente. A **cor de destaque** (branco, vermelho, azul, verde, âmbar ou violeta) aparece só onde importa:
+borda do nó em foco, botões principais, ligações, etiquetas ativas e o ponto de estado dos agentes. Cada tipo de
+agente tem um símbolo com cor discreta (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul); o resto do
+nó é neutro. Com o canvas afastado (abaixo de 60%), os terminais viram cartões legíveis com nome, tipo, modelo,
 papel, estado há quanto tempo, a última mensagem e as duas últimas linhas do terminal; o cartão arrasta como o
-cabeçalho e o `Abrir` leva ao modo foco.
+cabeçalho e o `Abrir` leva ao modo foco. Nesse zoom os grupos mostram só o nome e as ligações engrossam para
+continuar visíveis.
 
-- **Agente trabalhando:** a borda respira na cor do agente.
+- **Agente trabalhando:** a borda fica na cor de destaque e o ponto de estado pulsa.
 - **Mensagens:** uma luz com rastro corre pela ligação a cada mensagem; enquanto quem recebeu está trabalhando
   no pedido, traços continuam correndo na direção dele.
-- **Minimapa:** cada agente aparece na cor do estado (ciano trabalhando, âmbar esperando você, verde apagado parado).
+- **Minimapa:** quem está trabalhando aparece na cor de destaque, quem espera você em âmbar; o resto fica em cinza.
 - **Terminal estreito:** OpenCode e Freebuff precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
   abrem com a largura certa; num terminal estreito aparece `↔ estreito` no cabeçalho, e um clique alarga.
-- **Temas:** Neon (o original), Escuro sóbrio (sem brilho, cores discretas) e Claro (os terminais continuam escuros,
-  porque os agentes desenham pensando em fundo escuro). Também dá para escolher a fonte dos terminais e o tamanho
-  de um terminal novo (compacto, normal ou grande).
+- **Temas** (em Configurações): Preto (o padrão), Grafite (cinza bem escuro, um pouco mais suave) e Claro (os
+  terminais continuam escuros, porque os agentes desenham pensando em fundo escuro), cada um com a cor de destaque
+  escolhida. Quem usava o tema Neon passa sozinho para o Preto com destaque branco, e o Escuro sóbrio vira o
+  Grafite; as cores neon guardadas em grupos, desenhos, papéis e partituras viram as equivalentes sóbrias ao abrir.
+  Também dá para escolher a fonte dos terminais e o tamanho de um terminal novo (compacto, normal ou grande).
+- **Barra de título:** minimizar, maximizar e fechar são desenhados pelo app, alinhados com os ícones de equipe,
+  atividade e configurações (duplo clique na barra também maximiza).
 
 ### Portals
 
@@ -298,12 +311,13 @@ Por SSH e Docker o agente recebe mensagens, mas não tem o comando `spacepart` (
 
 ### Desenhos
 
-A barra à esquerda tem retângulo, elipse, seta, caneta e texto, com as cores neon. Duplo clique num retângulo
+A barra à esquerda tem retângulo, elipse, seta, caneta e texto, em sete cores sóbrias. Duplo clique num retângulo
 ou elipse escreve dentro dele. `Esc` volta para a seleção.
 
 ### Avisos
 
-O ponto no cabeçalho mostra o estado do agente: ciano pulsando = trabalhando, verde = parado.
+O ponto no cabeçalho mostra o estado do agente, na cor de destaque: pulsando = trabalhando, apagado = parado,
+vazado = encerrado.
 Quando um agente trabalha e para enquanto você está olhando outra coisa, ele fica âmbar, a barra de título mostra
 "esperando você" e, se o app estiver em segundo plano, o Windows mostra uma notificação. `Ctrl+Shift+A` vai até ele.
 
@@ -405,11 +419,11 @@ src/main/          processo principal
   workspace-store  leitura e gravação dos workspaces
 src/preload/       API segura exposta ao React (window.spacepart)
 src/renderer/      interface React
-  canvas/          canvas (React Flow), nós (terminal, nota, grupo, portal, desenho), ligações neon,
-                   ferramentas de desenho, barra, paleta, atalhos
+  canvas/          canvas (React Flow), nós (terminal, nota, grupo, portal, desenho), ligações, encaixe
+                   ao arrastar (snap.ts), ferramentas de desenho, barra, paleta, atalhos
   composer/        Prompt Composer e menções
   dialogs/         gerenciador de papéis e criação de andares
-  components/      logo e seletor de workspace
+  components/      logo, botões da janela, seletor de workspace e tema
   store/           estado (Zustand), salvamento automático, troca de workspace
   terminal/        xterm.js e tema do terminal
 src/shared/        tipos e canais IPC usados pelos dois lados
@@ -417,7 +431,8 @@ resources/cli/     CLI spacepart, servidor MCP e o cliente do bus usado pelos do
 scripts/           gerador do ícone
 ```
 
-O visual sai dos tokens em `src/renderer/src/styles/theme.css`.
+O visual sai dos tokens em `src/renderer/src/styles/theme.css` (tema Preto); `themes.css` troca os tokens dos
+outros temas e das cores de destaque, e `acabamento.css` tem a palavra final sobre a aparência dos componentes.
 
 ## Roadmap
 

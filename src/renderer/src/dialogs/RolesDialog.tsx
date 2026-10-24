@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AGENT_LABELS,
   CLAUDE_MODELS,
-  NEON_COLORS,
+  NODE_COLORS,
   PERMISSION_LABELS,
   type AgentKind,
   type ClaudeModel,
@@ -48,7 +48,7 @@ function RolesEditor(): React.JSX.Element {
     const role: Role = {
       id,
       name: 'Novo papel',
-      color: NEON_COLORS[roles.length % NEON_COLORS.length],
+      color: NODE_COLORS[roles.length % NODE_COLORS.length],
       instructions: '',
       ...fromPreset
     }
@@ -110,7 +110,7 @@ function RolesEditor(): React.JSX.Element {
                 className={`roles__item${r.id === selectedId ? ' is-active' : ''}`}
                 onClick={() => setSelectedId(r.id)}
               >
-                <span className="menu__dot" style={{ background: r.color, boxShadow: `0 0 6px ${r.color}` }} />
+                <span className="menu__dot" style={{ background: r.color }} />
                 {r.name || 'Sem nome'}
               </button>
             ))}
@@ -126,7 +126,7 @@ function RolesEditor(): React.JSX.Element {
               <div className="field">
                 <span className="field__label">Cor</span>
                 <div className="swatches">
-                  {NEON_COLORS.map((c) => (
+                  {NODE_COLORS.map((c) => (
                     <button
                       key={c}
                       className={`swatch${c === selected.color ? ' is-active' : ''}`}
@@ -283,7 +283,7 @@ function NewRoleButton({ onPick }: { onPick(preset?: RolePreset): void }): React
           <div className="menu__label">A partir de um modelo</div>
           {ROLE_PRESETS.map((p) => (
             <button key={p.name} className="menu__item" onClick={() => pick(p)}>
-              <span className="menu__dot" style={{ background: p.color, boxShadow: `0 0 6px ${p.color}` }} />
+              <span className="menu__dot" style={{ background: p.color }} />
               <span>{p.name}</span>
               <span className="menu__hint">{p.summary}</span>
             </button>

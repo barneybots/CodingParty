@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app } from 'electron'
-import type { Role } from '@shared/ipc'
+import { migrateColor, type Role } from '@shared/ipc'
 
 // Papéis são globais (valem para todos os workspaces) e ficam em %APPDATA%\SpacePart\roles.json.
 
@@ -10,7 +10,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'cerebro',
     name: 'Cérebro',
-    color: '#ff8a4c',
+    color: '#e07b4f',
     builtin: true,
     coordinatorOnly: true,
     defaultKind: 'claude',
@@ -29,7 +29,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'regente',
     name: 'Regente',
-    color: '#e8e8f4',
+    color: '#d4d4d8',
     builtin: true,
     instructions:
       'Você é o regente de um grupo de agentes: todos os terminais ligados a você são a sua equipe. ' +
@@ -41,7 +41,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'lider',
     name: 'Líder',
-    color: '#ffc93d',
+    color: '#f0a33a',
     builtin: true,
     instructions:
       'Você é o líder da equipe. Entenda o objetivo, divida o trabalho em tarefas pequenas e delegue cada uma ao agente certo com spacepart send. ' +
@@ -51,7 +51,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'programador',
     name: 'Programador',
-    color: '#22e5ff',
+    color: '#a1a1aa',
     builtin: true,
     instructions:
       'Você é o programador. Implemente as tarefas que receber com código limpo e no estilo do projeto. ' +
@@ -60,7 +60,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'revisor',
     name: 'Revisor',
-    color: '#a855f7',
+    color: '#9b8afb',
     builtin: true,
     instructions:
       'Você é o revisor de código. Revise as mudanças que pedirem: procure bugs, casos não tratados, problemas de segurança e código confuso. ' +
@@ -69,7 +69,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'testador',
     name: 'Testador',
-    color: '#3dffa2',
+    color: '#3fb27f',
     builtin: true,
     instructions:
       'Você é o testador. Escreva e rode testes para o que pedirem, incluindo casos de borda. ' +
@@ -78,7 +78,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'detetive',
     name: 'Detetive de bugs',
-    color: '#ff4d7e',
+    color: '#e5484d',
     builtin: true,
     instructions:
       'Você investiga bugs. Reproduza o problema, encontre a causa raiz antes de propor qualquer correção e explique a causa em poucas frases. ' +
@@ -87,7 +87,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'git',
     name: 'Guardião do Git',
-    color: '#ff2bd6',
+    color: '#d8689f',
     builtin: true,
     instructions:
       'Você cuida do Git: branches, commits com mensagens claras, rebase e resolução de conflitos. ' +
@@ -96,7 +96,7 @@ export const DEFAULT_ROLES: Role[] = [
   {
     id: 'documentador',
     name: 'Documentador',
-    color: '#7fadff',
+    color: '#4f8cff',
     builtin: true,
     instructions:
       'Você escreve documentação: README, comentários onde ajudam e guias de uso. Seja claro e direto, com exemplos curtos.'
@@ -112,7 +112,8 @@ export function loadRoles(): Role[] {
   try {
     if (existsSync(file())) {
       const parsed = JSON.parse(readFileSync(file(), 'utf8').replace(/^﻿/, '')) as Role[]
-      if (Array.isArray(parsed)) return (cache = parsed)
+      // Cores neon das versões antigas viram as sóbrias de agora
+      if (Array.isArray(parsed)) return (cache = parsed.map((r) => ({ ...r, color: migrateColor(r.color) })))
     }
   } catch (err) {
     console.error('roles.json ilegível, usando os papéis padrão:', err)

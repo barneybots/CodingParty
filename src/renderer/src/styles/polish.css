@@ -3,7 +3,7 @@
 
 /* ---------- Identidade de cada agente ---------- */
 .term-node {
-  --agent-color: var(--neon-cyan);
+  --agent-color: var(--accent);
 }
 
 .term-node .node-header {
@@ -40,9 +40,7 @@
   gap: calc(6px / var(--canvas-zoom));
   padding: calc(14px / var(--canvas-zoom));
   text-align: center;
-  background:
-    radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--agent-color) 16%, transparent), transparent 70%),
-    var(--panel);
+  background: var(--panel);
   border-radius: var(--radius-lg);
   cursor: grab;
   animation: fade-in 160ms ease-out;
@@ -52,7 +50,6 @@
   font-size: min(calc(30px / var(--canvas-zoom)), 160px);
   line-height: 1;
   color: var(--agent-color);
-  text-shadow: 0 0 calc(18px / var(--canvas-zoom)) color-mix(in srgb, var(--agent-color) 60%, transparent);
 }
 
 .agent-card__title {
@@ -85,11 +82,11 @@
 }
 
 .agent-card--attention .agent-card__state {
-  color: var(--neon-amber);
+  color: var(--warning);
 }
 
 .agent-card--working .agent-card__state {
-  color: var(--neon-cyan);
+  color: var(--accent);
 }
 
 .agent-card__last {
@@ -143,7 +140,7 @@
 
 .check input {
   margin-top: 3px;
-  accent-color: var(--neon-cyan);
+  accent-color: var(--accent);
 }
 
 .check > span {
@@ -153,51 +150,7 @@
 }
 
 .field__hint--error {
-  color: var(--neon-pink);
-}
-
-/* ---------- Barra de título: atividade ---------- */
-.titlebar__activity {
-  position: relative;
-  margin-left: auto;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 28px;
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-
-.titlebar__activity:hover,
-.titlebar__activity.is-active {
-  color: var(--accent);
-  background: var(--bg-elevated);
-  border-color: var(--border);
-}
-
-.titlebar__badge {
-  position: absolute;
-  top: -3px;
-  right: -5px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-  color: var(--bg);
-  background: var(--neon-pink);
-  border-radius: 999px;
-  box-shadow: 0 0 8px rgb(255 43 214 / 0.6);
-}
-
-/* O botão de configurações agora vem logo depois do de atividade */
-.titlebar .titlebar__settings {
-  margin-left: 4px;
+  color: var(--danger);
 }
 
 /* ---------- Painel de atividade ---------- */
@@ -252,7 +205,7 @@
 }
 
 .activity__item {
-  --kind-color: var(--neon-cyan);
+  --kind-color: var(--accent);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -276,15 +229,15 @@
 }
 
 .activity__item--note {
-  --kind-color: var(--neon-amber);
+  --kind-color: var(--warning);
 }
 
 .activity__item--portal {
-  --kind-color: var(--neon-green);
+  --kind-color: var(--success);
 }
 
 .activity__item--composer {
-  --kind-color: var(--neon-pink);
+  --kind-color: var(--danger);
 }
 
 .activity__meta {
@@ -349,7 +302,7 @@
 
 .team-card.is-active {
   border-color: var(--accent);
-  box-shadow: var(--glow-cyan);
+  box-shadow: var(--ring);
 }
 
 .team-card__name {
@@ -421,7 +374,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--role-color);
-  box-shadow: 0 0 8px var(--role-color);
+  box-shadow: none;
 }
 
 .team-member__select {
@@ -438,14 +391,13 @@
 .team-member__warn {
   grid-column: 1 / -1;
   font-size: 11px;
-  color: var(--neon-amber);
+  color: var(--warning);
 }
 
 /* ---------- Tela inicial ---------- */
 .empty-state__logo {
   width: 64px;
   height: 64px;
-  filter: drop-shadow(0 0 18px rgb(168 85 247 / 0.45));
   animation: float 4s ease-in-out infinite;
 }
 
@@ -472,12 +424,12 @@
 
 .choice:hover {
   transform: translateY(-2px);
-  border-color: var(--accent-2);
-  box-shadow: var(--glow-violet);
+  border-color: var(--accent);
+  box-shadow: var(--ring);
 }
 
 .choice--primary {
-  border-color: rgb(34 229 255 / 0.5);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
 }
 
 .choice--primary svg {

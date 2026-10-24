@@ -141,7 +141,13 @@ workspace('ws-banda', 'Banda', [
   { id: 'b-banda', type: 'band', position: { x: 0, y: 0 }, width: 1000, height: 520, data: { title: 'Trio', members: ['t-b1', 't-b2', 't-b3'], active: 't-b1' } },
   { id: 'n-banda', type: 'note', position: { x: 1100, y: 0 }, width: 280, height: 180, data: { title: 'Combinado', text: 'regra-da-banda' } }
 ], [edge('g1', 't-fora', 'b-banda'), edge('g2', 'b-banda', 'n-banda')], { x: 900, y: 120, zoom: 0.7 })
-writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default' }))
+// Encaixe ao arrastar: B será arrastada para perto da borda esquerda de A
+workspace('ws-encaixe', 'Encaixe', [
+  { id: 'n-a', type: 'note', position: { x: 0, y: 0 }, width: 300, height: 180, data: { title: 'Caixa A', text: '' } },
+  { id: 'n-b', type: 'note', position: { x: 500, y: 320 }, width: 300, height: 180, data: { title: 'Caixa B', text: '' } }
+], [], { x: 60, y: 60, zoom: 1 })
+// Preferências de uma versão antiga (tema Neon, sem cor de destaque): devem virar o tema novo
+writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13 } }))
 
 // ---------- Verificação ----------
 const results = []
@@ -188,6 +194,40 @@ try {
     const n = await waitFor(() => store('s.nodes.length'), 10_000)
     return { ok: n === 7, detail: `${n} nós` }
   })
+  await check('tema antigo (Neon) vira o Preto com destaque branco, e as cores neon salvas viram sóbrias', async () => {
+    const prefs = await store(`s.prefs.theme + '/' + s.prefs.accent`)
+    const html = await app.evaluate(`document.documentElement.dataset.theme + '/' + document.documentElement.dataset.accent`)
+    const bg = await app.evaluate(`getComputedStyle(document.body).backgroundColor`)
+    const group = await store(`s.nodes.find(n => n.id === 'g-equipe').data.color`)
+    return {
+      ok: prefs === 'preto/branco' && html === 'preto/branco' && bg === 'rgb(0, 0, 0)' && group === '#9b8afb',
+      detail: `preferência ${prefs}, página ${html}, fundo ${bg}, grupo ${group}`
+    }
+  })
+  await check('botões da janela inteiros e alinhados com os da barra de título', async () => {
+    const r = await app.evaluate(`(() => {
+      const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, cy: (b.top + b.bottom) / 2 } }
+      const bar = box(document.querySelector('.titlebar'))
+      const settings = box(document.querySelector('.titlebar__settings'))
+      const buttons = [...document.querySelectorAll('.window-controls__button')].map(box)
+      return { bar, settings, buttons, width: innerWidth, labels: [...document.querySelectorAll('.window-controls__button')].map(b => b.title) }
+    })()`)
+    const inside = r.buttons.every((b) => b.l >= 0 && b.r <= r.width + 0.5 && b.t >= r.bar.t - 0.5 && b.b <= r.bar.b + 0.5)
+    const aligned = r.buttons.every((b) => Math.abs(b.cy - r.settings.cy) <= 1)
+    const lastAtEdge = Math.abs(r.buttons[2].r - r.width) <= 0.5
+    // Maximizar e voltar: o botão do meio troca de nome
+    await app.evaluate(`document.querySelectorAll('.window-controls__button')[1].click()`)
+    const maximized = await waitFor(() => app.evaluate(`document.querySelectorAll('.window-controls__button')[1].title === 'Restaurar'`), 5000)
+    await app.evaluate(`document.querySelectorAll('.window-controls__button')[1].click()`)
+    const restored = await waitFor(() => app.evaluate(`document.querySelectorAll('.window-controls__button')[1].title === 'Maximizar'`), 5000)
+    await sleep(600)
+    await app.screenshot(P('prints', 'barra-de-titulo.png'))
+    return {
+      ok: r.buttons.length === 3 && inside && aligned && lastAtEdge && Boolean(maximized) && Boolean(restored),
+      detail: `${r.labels.join(', ')}; dentro ${inside}, alinhados ${aligned}, no canto ${lastAtEdge}, maximiza ${Boolean(maximized)}, restaura ${Boolean(restored)}`
+    }
+  })
+
   await waitFor(async () => ((await app.text('Lead')) ?? '').includes('PS '), 15_000)
   await sleep(1500)
 
@@ -476,20 +516,44 @@ try {
     await store(`s.removeNodes(['${fileId}'])`)
     return { ok: node === 'leia.md' && Boolean(preview) && Boolean(typed) && Boolean(listed), detail: `nó ${node}, prévia ${Boolean(preview)}, caminho no terminal ${Boolean(typed)}, no list ${Boolean(listed)}` }
   })
-  await check('temas trocam as cores da interface', async () => {
+  await check('Configurações trocam o tema e a cor de destaque (e guardam a escolha)', async () => {
     const bg = () => app.evaluate(`getComputedStyle(document.body).backgroundColor`)
-    const neon = await bg()
-    await store(`s.setPrefs({ theme: 'claro' })`)
+    // Fundo do botão principal da barra de ferramentas: segue a cor de destaque
+    const accent = () => app.evaluate(`getComputedStyle(document.querySelector('.toolbar__button--primary')).backgroundColor`)
+    const pick = async (selector) => {
+      await app.evaluate(`document.querySelector('${selector}').click()`)
+      await sleep(400)
+    }
+    await store(`s.setSettingsOpen(true)`)
     await sleep(400)
+    const preto = await bg()
+    const branco = await accent()
+    await pick('[data-accent-id="vermelho"]')
+    const vermelho = await accent()
+    await shot('tema-preto-vermelho')
+    await pick('[data-theme-id="grafite"]')
+    const grafite = await bg()
+    await pick('[data-theme-id="claro"]')
     const claro = await bg()
+    const claroVermelho = await accent()
     await shot('tema-claro')
-    await store(`s.setPrefs({ theme: 'sobrio' })`)
-    await sleep(400)
-    const sobrio = await bg()
-    await store(`s.setPrefs({ theme: 'neon' })`)
-    await sleep(400)
-    const back = await bg()
-    return { ok: new Set([neon, claro, sobrio]).size === 3 && back === neon, detail: `${neon} · ${claro} · ${sobrio}` }
+    const saved = JSON.parse(read(P('perfil', 'settings.json'))).prefs
+    await pick('[data-theme-id="preto"]')
+    await pick('[data-accent-id="branco"]')
+    await store(`s.setSettingsOpen(false)`)
+    const back = (await bg()) === preto && (await accent()) === branco
+    return {
+      ok:
+        preto === 'rgb(0, 0, 0)' &&
+        branco === 'rgb(242, 242, 243)' &&
+        vermelho === 'rgb(229, 72, 77)' &&
+        new Set([preto, grafite, claro]).size === 3 &&
+        claroVermelho === 'rgb(198, 42, 47)' &&
+        saved?.theme === 'claro' &&
+        saved?.accent === 'vermelho' &&
+        back,
+      detail: `fundo ${preto} · ${grafite} · ${claro}; destaque ${branco} → ${vermelho} (claro ${claroVermelho}); salvo ${saved?.theme}/${saved?.accent}; voltou ${back}`
+    }
   })
 
   // ---------- Canvas: equipe pronta, regente, desenhos ----------
@@ -875,6 +939,41 @@ try {
       ok: got.includes('terminal remoto do SpacePart') && got.includes('[SpacePart] Mensagem de Base: oi servidor'),
       detail: got ? '' : `Base: ${((await app.text('Base')) ?? '').slice(-160)} | Servidor: ${((await app.text('Servidor')) ?? '').slice(-100)}`
     }
+  })
+
+  // ---------- Encaixe ao arrastar ----------
+  // Arrasta a nota pelo título; antes de soltar, conta as guias de alinhamento na tela.
+  // O primeiro movimento (1 px) só dá início ao arraste no React Flow: o resto vale inteiro.
+  const dragNote = async (title, dx, dy, modifiers = 0, print) => {
+    const header = await app.rect(`${app.nodeSel(title)}.querySelector('.node-title')`)
+    const from = { x: header.x + header.w / 2, y: header.y + header.h / 2 }
+    const start = { x: from.x + 1, y: from.y + 1 }
+    const to = { x: start.x + dx, y: start.y + dy }
+    const path = (t) => (t <= 1 / 16 ? start : { x: start.x + (dx * (t - 1 / 16) * 16) / 15, y: start.y + (dy * (t - 1 / 16) * 16) / 15 })
+    return app.drag(from, to, 16, path, {
+      modifiers,
+      beforeRelease: async () => {
+        await sleep(150)
+        if (print) await shot(print)
+        return app.evaluate(`document.querySelectorAll('.snap-guide').length`)
+      }
+    })
+  }
+  const notePos = (id) => store(`(({ x, y }) => ({ x, y }))(s.nodes.find(n => n.id === '${id}').position)`)
+  await check('arrastar encaixa na borda de outro nó e mostra a guia', async () => {
+    await app.switchWorkspace('Encaixe')
+    // Solta a 5 px da borda esquerda de A (zoom 100%): encaixa em x = 0
+    const guides = await dragNote('Caixa B', -495, 100, 0, 'encaixe-guias')
+    await sleep(400)
+    const b = await notePos('n-b')
+    return { ok: b.x === 0 && b.y === 420 && guides > 0, detail: `B em ${b.x},${b.y}; ${guides} guias durante o arraste` }
+  })
+  await check('com Ctrl o arraste fica livre, sem encaixe', async () => {
+    // A 4 px da borda: sem Ctrl voltaria para x = 0
+    const guides = await dragNote('Caixa B', 4, 0, 2)
+    await sleep(400)
+    const b = await notePos('n-b')
+    return { ok: Math.abs(b.x - 4) < 0.5 && b.y === 420 && guides === 0, detail: `B em ${b.x},${b.y}; ${guides} guias` }
   })
 
   // ---------- Mouse com zoom ----------

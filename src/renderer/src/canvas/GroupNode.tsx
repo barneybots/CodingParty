@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
-import { NEON_COLORS } from '@shared/ipc'
+import { NODE_COLORS } from '@shared/ipc'
 import { terminalsInside, useWorkspace, type GroupFlowNode } from '../store/workspace'
 import { ensureRole } from '../store/persistence'
 import { EditableTitle } from './EditableTitle'
@@ -45,7 +45,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected }: NodePro
           </span>
         )}
         <span className="group-node__colors nodrag">
-          {NEON_COLORS.map((c) => (
+          {NODE_COLORS.map((c) => (
             <button
               key={c}
               className={`group-node__swatch${c === data.color ? ' is-active' : ''}`}

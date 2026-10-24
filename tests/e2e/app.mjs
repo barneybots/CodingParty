@@ -108,16 +108,21 @@ export async function launch({ appDir, exe, profileDir, env = {}, port = 9333 })
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: n })
     }
   }
-  const drag = async (from, to, steps = 12, path) => {
-    const m = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y })
+  // modifiers: 2 = Ctrl (o mouse vai com a tecla segurada); beforeRelease roda com o botão
+  // ainda apertado, no fim do caminho, e o que ele devolver volta daqui
+  const drag = async (from, to, steps = 12, path, { modifiers = 0, beforeRelease } = {}) => {
+    const m = (type, x, y) =>
+      send('Input.dispatchMouseEvent', { type, x, y, modifiers, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y, modifiers })
     await m('mousePressed', from.x, from.y)
     for (let i = 1; i <= steps; i++) {
       const p = path ? path(i / steps) : { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }
       await m('mouseMoved', p.x, p.y)
       await sleep(20)
     }
+    const during = beforeRelease ? await beforeRelease() : undefined
     await m('mouseReleased', to.x, to.y)
+    return during
   }
   const rect = (selector) =>
     evaluate(`(() => { const r = (${selector}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`)

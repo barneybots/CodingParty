@@ -46,7 +46,7 @@ export async function initWorkspace(): Promise<void> {
 
   const [roles, current, prefs] = await Promise.all([api().roles.load(), api().workspace.current(), api().prefs.get()])
   useWorkspace.getState().setRoles(roles)
-  applyTheme(prefs.theme)
+  applyTheme(prefs.theme, prefs.accent)
   useWorkspace.setState({ prefs })
   await offerNewRole('cerebro')
   await refreshList()

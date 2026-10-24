@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { TERMINAL_FONTS, THEMES, type SecondBrainInfo, type TerminalSizePref } from '@shared/ipc'
+import { ACCENTS, TERMINAL_FONTS, THEMES, type SecondBrainInfo, type TerminalSizePref } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 
 // Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
@@ -82,6 +82,7 @@ function Settings(): React.JSX.Element {
   useEffect(() => dialogRef.current?.focus(), [])
   const [fonts] = useState(() => TERMINAL_FONTS.map((name) => ({ name, installed: fontInstalled(name) })))
   const theme = THEMES.find((t) => t.id === prefs.theme) ?? THEMES[0]
+  const accent = ACCENTS.find((a) => a.id === prefs.accent) ?? ACCENTS[0]
 
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -100,19 +101,42 @@ function Settings(): React.JSX.Element {
             {THEMES.map((t) => (
               <button
                 key={t.id}
+                data-theme-id={t.id}
                 className={`theme-option theme-option--${t.id}${prefs.theme === t.id ? ' is-active' : ''}`}
+                style={{ '--preview-accent': t.id === 'claro' ? accent.onLight : accent.color } as React.CSSProperties}
                 onClick={() => setPrefs({ theme: t.id })}
               >
                 <span className="theme-option__preview" aria-hidden="true">
                   <span />
                   <span />
-                  <span />
+                  <i />
                 </span>
-                {t.label}
+                <span className="theme-option__label">{t.label}</span>
               </button>
             ))}
           </div>
           <span className="field__hint">{theme.hint}</span>
+        </div>
+
+        <div className="field">
+          <span className="field__label">Cor de destaque</span>
+          <div className="accent-picker">
+            {ACCENTS.map((a) => (
+              <button
+                key={a.id}
+                data-accent-id={a.id}
+                className={`accent-option${prefs.accent === a.id ? ' is-active' : ''}`}
+                onClick={() => setPrefs({ accent: a.id })}
+              >
+                <span
+                  className="accent-option__swatch"
+                  style={{ '--swatch': prefs.theme === 'claro' ? a.onLight : a.color } as React.CSSProperties}
+                />
+                {a.label}
+              </button>
+            ))}
+          </div>
+          <span className="field__hint">Bordas em foco, botões, ligações, etiquetas e o ponto de estado dos agentes.</span>
         </div>
 
         <div className="field">

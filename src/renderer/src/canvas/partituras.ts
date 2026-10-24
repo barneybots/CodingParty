@@ -1,4 +1,4 @@
-import type { AgentKind, BoardNodeData, ClaudeModel, EdgeData, FlowStage, Partitura, Role, RolePermissions, SavedTeam } from '@shared/ipc'
+import { migrateColor, type AgentKind, type BoardNodeData, type ClaudeModel, type EdgeData, type FlowStage, type Partitura, type Role, type RolePermissions, type SavedTeam } from '@shared/ipc'
 
 // Partituras: uma equipe inteira num arquivo (.spacepart). Este módulo valida o que chega de
 // fora (o arquivo pode vir de outra pessoa), resolve os papéis que já existem aqui e traz a
@@ -47,7 +47,7 @@ function cleanRole(r: unknown): Role {
   const perms = isObj(r.permissions) ? r.permissions : {}
   const permissions: RolePermissions = {}
   for (const k of ['commands', 'edit', 'web', 'admin'] as const) if (perms[k] === false) permissions[k] = false
-  const color = typeof r.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(r.color) ? r.color : '#22e5ff'
+  const color = typeof r.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(r.color) ? migrateColor(r.color) : '#a1a1aa'
   return {
     id: need(roleId(r.id), 'papel sem id válido'),
     name: need(str(r.name, 40), 'papel sem nome'),

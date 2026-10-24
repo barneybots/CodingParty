@@ -40,7 +40,7 @@
 }
 
 .titlebar__working {
-  color: var(--neon-cyan);
+  color: var(--accent);
 }
 
 .titlebar__attention {
@@ -48,30 +48,28 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--bg);
-  background: var(--neon-amber);
+  background: var(--warning);
   border-radius: 999px;
-  box-shadow: 0 0 12px rgb(255 201 61 / 0.5);
+  box-shadow: none;
   animation: attention-blink 1.4s ease-in-out infinite;
 }
 
 /* ---------- Status dos agentes ---------- */
 .status-dot--working {
-  background: var(--neon-cyan);
-  box-shadow: 0 0 8px var(--neon-cyan);
+  background: var(--accent);
+  box-shadow: none;
   animation: working-pulse 1s ease-in-out infinite;
 }
 
 .status-dot--attention {
-  background: var(--neon-amber);
-  box-shadow: 0 0 10px var(--neon-amber);
+  background: var(--warning);
+  box-shadow: none;
   animation: attention-blink 1.4s ease-in-out infinite;
 }
 
 .term-node.needs-attention {
   border-color: transparent;
-  box-shadow:
-    0 0 0 1px rgb(255 201 61 / 0.75),
-    0 0 28px rgb(255 201 61 / 0.25);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 75%, transparent);
 }
 
 @keyframes working-pulse {
@@ -88,7 +86,7 @@
 }
 
 .icon-button--marked {
-  color: var(--neon-amber);
+  color: var(--warning);
 }
 
 /* ---------- Papéis ---------- */
@@ -98,7 +96,7 @@
 }
 
 .role-chip {
-  --role-color: var(--neon-violet);
+  --role-color: var(--accent);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -121,7 +119,7 @@
 }
 
 .role-chip__pending {
-  color: var(--neon-amber);
+  color: var(--warning);
 }
 
 .role-menu {
@@ -155,7 +153,7 @@
   color: var(--role-color);
   border-color: var(--role-color);
   background: color-mix(in srgb, var(--role-color) 12%, transparent);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--role-color) 30%, transparent);
+  box-shadow: none;
 }
 
 .role-pill.is-active:not([style]) {
@@ -287,13 +285,13 @@
 
 .button--danger-text {
   align-self: flex-start;
-  color: var(--neon-pink);
+  color: var(--danger);
   background: transparent;
   border-color: transparent;
 }
 
 .button--danger-text:hover {
-  border-color: rgb(255 43 214 / 0.5);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
   box-shadow: none;
 }
 
@@ -308,7 +306,7 @@
 }
 
 .group-node {
-  --group-color: var(--neon-violet);
+  --group-color: var(--accent);
   width: 100%;
   height: 100%;
   border: 1.5px dashed color-mix(in srgb, var(--group-color) 55%, transparent);
@@ -318,7 +316,7 @@
 
 .group-node.is-selected {
   border-style: solid;
-  box-shadow: 0 0 30px color-mix(in srgb, var(--group-color) 18%, transparent);
+  box-shadow: none;
 }
 
 .group-node__header {
@@ -374,7 +372,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
   box-shadow:
-    var(--glow-violet),
+    var(--ring),
     0 24px 60px rgb(0 0 0 / 0.55);
 }
 
@@ -464,9 +462,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow:
-    0 24px 60px rgb(0 0 0 / 0.6),
-    0 0 40px rgb(34 229 255 / 0.1);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
   overflow: hidden;
 }
 

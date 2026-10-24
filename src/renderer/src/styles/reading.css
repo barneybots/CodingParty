@@ -44,7 +44,7 @@
 
 .menu__item--danger,
 .menu__item--danger svg {
-  color: var(--neon-pink) !important;
+  color: var(--danger) !important;
 }
 
 /* ---------- Aviso de terminal estreito ---------- */
@@ -53,16 +53,16 @@
   padding: 1px 8px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--neon-amber);
-  background: color-mix(in srgb, var(--neon-amber) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--neon-amber) 45%, transparent);
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
   border-radius: 999px;
   cursor: pointer;
   animation: fade-in 200ms ease-out;
 }
 
 .narrow-chip:hover {
-  background: color-mix(in srgb, var(--neon-amber) 20%, transparent);
+  background: color-mix(in srgb, var(--warning) 20%, transparent);
 }
 
 /* ---------- Agente trabalhando: borda com brilho que respira ---------- */
@@ -77,7 +77,7 @@
     box-shadow: 0 0 0 0 transparent;
   }
   50% {
-    box-shadow: 0 0 22px color-mix(in srgb, var(--agent-color) 28%, transparent);
+    box-shadow: none;
   }
 }
 
@@ -90,9 +90,7 @@
   justify-content: center;
   gap: 10px;
   color: var(--text-muted);
-  background:
-    radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--agent-color) 12%, transparent), transparent 70%),
-    var(--term-bg);
+  background: var(--term-bg);
 }
 
 .term-node__away svg {
@@ -105,11 +103,9 @@
   display: flex;
   flex-direction: column;
   background: var(--term-bg);
-  border: 1px solid color-mix(in srgb, var(--agent-color) 50%, var(--border-strong));
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow:
-    0 24px 70px rgb(0 0 0 / 0.55),
-    0 0 40px color-mix(in srgb, var(--agent-color) 16%, transparent);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   animation: focus-in 180ms ease-out;
 }
@@ -173,7 +169,7 @@
   gap: calc(4px / var(--canvas-zoom));
   padding: calc(10px / var(--canvas-zoom));
   cursor: grab;
-  border: 1px solid color-mix(in srgb, var(--agent-color) 30%, transparent);
+  border: 1px solid var(--border);
 }
 
 .agent-card__head {
@@ -189,7 +185,6 @@
   width: min(calc(24px / var(--canvas-zoom)), 130px);
   height: min(calc(24px / var(--canvas-zoom)), 130px);
   color: var(--agent-color);
-  filter: drop-shadow(0 0 calc(10px / var(--canvas-zoom)) color-mix(in srgb, var(--agent-color) 55%, transparent));
 }
 
 .agent-card__since {
@@ -309,106 +304,6 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
-}
-
-.theme-picker {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.theme-option {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 8px 10px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
-.theme-option:hover {
-  border-color: var(--text-dim);
-}
-
-.theme-option.is-active {
-  border-color: var(--accent);
-  box-shadow: var(--glow-cyan);
-}
-
-/* Miniatura de cada tema, com as cores dele (fixas, não as do tema atual) */
-.theme-option__preview {
-  height: 46px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  gap: 4px;
-  padding: 6px;
-  border-radius: var(--radius-sm);
-}
-
-.theme-option__preview span {
-  border-radius: 3px;
-}
-
-.theme-option__preview span:first-child {
-  grid-row: span 2;
-}
-
-.theme-option--neon .theme-option__preview {
-  background: #07070d;
-}
-
-.theme-option--neon .theme-option__preview span:nth-child(1) {
-  background: #11111f;
-  box-shadow: 0 0 0 1px #22e5ff, 0 0 10px rgb(34 229 255 / 0.5);
-}
-
-.theme-option--neon .theme-option__preview span:nth-child(2) {
-  background: #a855f7;
-}
-
-.theme-option--neon .theme-option__preview span:nth-child(3) {
-  background: #ff2bd6;
-}
-
-.theme-option--sobrio .theme-option__preview {
-  background: #0e0f13;
-}
-
-.theme-option--sobrio .theme-option__preview span:nth-child(1) {
-  background: #181a21;
-  box-shadow: 0 0 0 1px #6fb6d0;
-}
-
-.theme-option--sobrio .theme-option__preview span:nth-child(2) {
-  background: #9a8fd4;
-}
-
-.theme-option--sobrio .theme-option__preview span:nth-child(3) {
-  background: #74c49b;
-}
-
-.theme-option--claro .theme-option__preview {
-  background: #eef0f5;
-}
-
-.theme-option--claro .theme-option__preview span:nth-child(1) {
-  background: #11111f;
-  box-shadow: 0 0 0 1px #c5cad6;
-}
-
-.theme-option--claro .theme-option__preview span:nth-child(2) {
-  background: #ffffff;
-  box-shadow: 0 0 0 1px #dcdfe7;
-}
-
-.theme-option--claro .theme-option__preview span:nth-child(3) {
-  background: #0a8fb0;
 }
 
 /* Com o painel de foco aberto, a barra de ferramentas vai para o meio da parte livre do canvas */

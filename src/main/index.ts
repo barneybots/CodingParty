@@ -121,15 +121,12 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 500,
     show: false,
-    backgroundColor: '#07070d',
+    backgroundColor: '#000000',
     // Empacotado, a janela usa o ícone do .exe
     icon: app.isPackaged ? undefined : join(__dirname, '../../build/icon.png'),
+    // Sem a barra do Windows: minimizar, maximizar e fechar são desenhados pela interface,
+    // alinhados com os outros botões da barra de título (o titleBarOverlay ficava cortado)
     titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#07070d',
-      symbolColor: '#8b8ba7',
-      height: 40
-    },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -175,6 +172,8 @@ function createWindow(): void {
     setTimeout(() => revealMain?.(), 10_000)
   })
   mainWindow.on('focus', () => mainWindow?.flashFrame(false))
+  for (const event of ['maximize', 'unmaximize'] as const)
+    mainWindow.on(event as 'maximize', () => mainWindow?.webContents.send(IPC.windowMaximized, mainWindow.isMaximized()))
   // Lembra tamanho e posição (sem maximizar) para a próxima vez. Salva ao mexer na janela,
   // não só ao fechar: se o app cair, a posição não se perde.
   let saveBoundsTimer: ReturnType<typeof setTimeout> | undefined
@@ -228,6 +227,17 @@ function registerIpc(): void {
     if (typeof path === 'string' && existsSync(path) && statSync(path).isDirectory()) shell.openPath(path)
   })
   ipcMain.on(IPC.appReady, () => revealMain?.())
+  // Devolve se a janela ficou maximizada (o ícone do botão do meio muda)
+  ipcMain.handle(IPC.windowControl, (e, action: 'minimize' | 'maximize' | 'close' | 'state') => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win) return false
+    if (action === 'minimize') win.minimize()
+    else if (action === 'maximize') {
+      if (win.isMaximized()) win.unmaximize()
+      else win.maximize()
+    } else if (action === 'close') win.close()
+    return win.isMaximized()
+  })
   ipcMain.handle(IPC.secondBrainCheck, (_e, dir: string) => inspectSecondBrain(dir))
   // Painel do segundo cérebro: só a pasta configurada nas Configurações
   ipcMain.handle(IPC.brainRecent, () => recentNotes(getPrefs().secondBrainPath))

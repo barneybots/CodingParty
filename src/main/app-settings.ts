@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { DEFAULT_PREFS, type Prefs } from '@shared/ipc'
+import { normalizePrefs, type Prefs } from '@shared/ipc'
 
 // Configurações do app em %APPDATA%\SpacePart\settings.json:
 // workspace aberto por último, posição da janela e preferências.
@@ -47,7 +47,7 @@ export const setCurrentWorkspaceId = (id: string): void => update({ currentWorks
 export const getWindowState = (): WindowState | undefined => read().window
 export const setWindowState = (window: WindowState): void => update({ window })
 
-export const getPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read().prefs })
+export const getPrefs = (): Prefs => normalizePrefs(read().prefs)
 export function setPrefs(patch: Partial<Prefs>): Prefs {
   const prefs = { ...getPrefs(), ...patch }
   update({ prefs })

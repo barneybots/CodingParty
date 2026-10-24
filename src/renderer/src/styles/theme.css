@@ -1,62 +1,74 @@
-/* Tokens do visual SpacePart: escuro + neon.
-   Toda cor da interface sai daqui; mudar o tema = mudar estes valores. */
+/* Tokens do visual SpacePart. O padrão é o tema Preto com destaque branco; os outros temas
+   (Grafite, Claro) e as cores de destaque ficam em themes.css e só trocam estes valores.
+   Toda cor da interface sai daqui. */
 :root {
-  --bg: #07070d;
-  --bg-elevated: #0d0d18;
-  --panel: #11111f;
-  --panel-header: #151527;
-  --border: #23233d;
-  --border-strong: #34345a;
+  color-scheme: dark;
 
-  --text: #e8e8f4;
-  --text-muted: #8b8ba7;
-  --text-dim: #5a5a78;
+  /* Fundo preto de verdade; superfícies em cinza muito escuro, um degrau por camada */
+  --bg: #000000;
+  --bg-elevated: #0c0c0d;
+  --panel: #0e0e0f;
+  --panel-header: #131314;
+  --hover: #1a1a1c;
+  --border: #1f1f22;
+  --border-strong: #2b2b2f;
 
-  --neon-cyan: #22e5ff;
-  --neon-violet: #a855f7;
-  --neon-pink: #ff2bd6;
-  --neon-green: #3dffa2;
-  --neon-amber: #ffc93d;
+  --text: #ededef;
+  --text-muted: #a1a1a9;
+  --text-dim: #6a6a72;
 
-  --accent: var(--neon-cyan);
-  --accent-2: var(--neon-violet);
-  --glow-cyan: 0 0 0 1px rgb(34 229 255 / 0.55), 0 0 24px rgb(34 229 255 / 0.25);
-  --glow-violet: 0 0 0 1px rgb(168 85 247 / 0.5), 0 0 24px rgb(168 85 247 / 0.22);
+  /* Destaque: bordas em foco, botões, ligações, etiquetas e o ponto de estado.
+     Cada cor tem a versão para fundo escuro e a para fundo claro (ver themes.css). */
+  --accent-on-dark: #f2f2f3;
+  --accent-on-light: #18181b;
+  --accent-contrast-on-dark: #000000;
+  --accent-contrast-on-light: #ffffff;
+  --accent: var(--accent-on-dark);
+  --accent-contrast: var(--accent-contrast-on-dark);
+  --ring: 0 0 0 1px var(--accent);
 
-  --grid-dot: rgb(139 139 167 / 0.22);
+  /* Cores com significado (não mudam com o destaque) */
+  --danger: #e5484d;
+  --success: #3fb27f;
+  --warning: #f0a33a;
 
-  /* Fundo do canvas, vidro das barras flutuantes e véu atrás dos diálogos */
-  --space-glow-1: rgb(168 85 247 / 0.08);
-  --space-glow-2: rgb(34 229 255 / 0.07);
-  --backdrop: rgb(3 3 8 / 0.6);
-  --minimap-mask: rgb(7 7 13 / 0.7);
+  --grid-dot: rgb(255 255 255 / 0.08);
+  --backdrop: rgb(0 0 0 / 0.62);
+  --minimap-mask: rgb(0 0 0 / 0.62);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.7);
 
   /* Terminais são sempre escuros (os agentes desenham pensando em fundo escuro) */
-  --term-bg: #11111f;
+  --term-bg: #0a0a0b;
+  --term-text: #e4e4e7;
+  --term-cursor: var(--accent-on-dark);
 
   /* Notas */
-  --note-bg: #16140f;
-  --note-header: #1d1a12;
-  --note-text: #f3ead2;
+  --note-bg: #0f0f0e;
+  --note-header: #141412;
+  --note-text: #e9e6dc;
 
-  --error-text: #ffd1e0;
+  --error-text: #ffb4b6;
 
-  /* Ligações */
-  --edge-from: var(--neon-cyan);
-  --edge-to: var(--neon-violet);
-  --edge-pulse: #ffffff;
-  --edge-flow: #7ff0ff;
+  /* Ligações: no destaque, sem gradiente */
+  --edge-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  --edge-from: var(--edge-color);
+  --edge-to: var(--edge-color);
+  --edge-pulse: var(--accent);
+  --edge-flow: var(--accent);
 
-  /* Cor de cada tipo de agente */
-  --agent-claude: #ff8a4c;
-  --agent-codex: #7fadff;
-  --agent-opencode: #c9c9de;
-  --agent-freebuff: #3dffa2;
-  --agent-shell: #22e5ff;
+  /* Cor de cada tipo de agente: só no símbolo do tipo, nunca no fundo */
+  --agent-claude: #d97757;
+  --agent-codex: #8fa3cf;
+  --agent-opencode: #b4b4bb;
+  --agent-freebuff: #6cbf8f;
+  --agent-shell: #a1a1a9;
 
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 10px;
 
   --titlebar-h: 40px;
 

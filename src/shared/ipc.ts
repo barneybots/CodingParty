@@ -40,17 +40,30 @@ export interface Prefs {
   securityGuard: boolean
   // Aparência
   theme: ThemeId
+  accent: AccentId
   terminalFont: string
   terminalSize: TerminalSizePref
 }
 
-export type ThemeId = 'neon' | 'sobrio' | 'claro'
+export type ThemeId = 'preto' | 'grafite' | 'claro'
+export type AccentId = 'branco' | 'vermelho' | 'azul' | 'verde' | 'ambar' | 'violeta'
 export type TerminalSizePref = 'compacto' | 'normal' | 'grande'
 
 export const THEMES: { id: ThemeId; label: string; hint: string }[] = [
-  { id: 'neon', label: 'Neon', hint: 'Escuro com brilho neon (o original)' },
-  { id: 'sobrio', label: 'Escuro sóbrio', hint: 'Escuro, sem brilho, cores discretas' },
+  { id: 'preto', label: 'Preto', hint: 'Fundo preto de verdade e superfícies em cinza muito escuro' },
+  { id: 'grafite', label: 'Grafite', hint: 'Cinza bem escuro, um pouco mais suave que o preto' },
   { id: 'claro', label: 'Claro', hint: 'Fundo claro; os terminais continuam escuros' }
+]
+
+// Cor de destaque: bordas em foco, botões, ligações, etiquetas e o ponto de estado.
+// Amostras das Configurações: a cor no fundo escuro e no claro (as mesmas de styles/themes.css).
+export const ACCENTS: { id: AccentId; label: string; color: string; onLight: string }[] = [
+  { id: 'branco', label: 'Branco', color: '#f2f2f3', onLight: '#18181b' },
+  { id: 'vermelho', label: 'Vermelho', color: '#e5484d', onLight: '#c62a2f' },
+  { id: 'azul', label: 'Azul', color: '#4f8cff', onLight: '#2160d8' },
+  { id: 'verde', label: 'Verde', color: '#3fb27f', onLight: '#15803d' },
+  { id: 'ambar', label: 'Âmbar', color: '#f0a33a', onLight: '#b45309' },
+  { id: 'violeta', label: 'Violeta', color: '#9b8afb', onLight: '#6d4ae0' }
 ]
 
 // Fontes mono comuns no Windows; as que não estiverem instaladas caem na próxima da lista
@@ -63,9 +76,22 @@ export const DEFAULT_PREFS: Prefs = {
   autoAllowSpacepartTools: true,
   secondBrainPath: '',
   securityGuard: true,
-  theme: 'neon',
+  theme: 'preto',
+  accent: 'branco',
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal'
+}
+
+// Temas das versões antigas passam para os novos: Neon vira Preto, Escuro sóbrio vira Grafite.
+// Valor que não existe mais cai no padrão, para nada quebrar ao abrir.
+const LEGACY_THEMES: Record<string, ThemeId> = { neon: 'preto', sobrio: 'grafite' }
+
+export function normalizePrefs(saved: Partial<Record<keyof Prefs, unknown>> = {}): Prefs {
+  const prefs = { ...DEFAULT_PREFS, ...saved } as Prefs
+  const theme = String(prefs.theme)
+  prefs.theme = THEMES.some((t) => t.id === theme) ? (theme as ThemeId) : (LEGACY_THEMES[theme] ?? DEFAULT_PREFS.theme)
+  if (!ACCENTS.some((a) => a.id === prefs.accent)) prefs.accent = DEFAULT_PREFS.accent
+  return prefs
 }
 
 // Nota do segundo cérebro listada no painel (caminho relativo à pasta)
@@ -510,6 +536,8 @@ export const IPC = {
   prefsSet: 'prefs:set',
   logError: 'log:error',
   appReady: 'app:ready',
+  windowControl: 'window:control',
+  windowMaximized: 'window:maximized',
   secondBrainCheck: 'brain:check',
   brainRecent: 'brain:recent',
   brainRead: 'brain:read',
@@ -533,5 +561,23 @@ export const HOST_LABELS: Record<HostType, string> = {
   docker: 'Docker'
 }
 
-// Cores neon usadas em papéis, grupos e desenhos
-export const NEON_COLORS = ['#22e5ff', '#a855f7', '#ff2bd6', '#3dffa2', '#ffc93d', '#ff4d7e'] as const
+// Cores de papéis, grupos e desenhos: sóbrias, legíveis no fundo preto e no claro
+export const NODE_COLORS = ['#a1a1aa', '#e5484d', '#f0a33a', '#3fb27f', '#4f8cff', '#9b8afb', '#d8689f'] as const
+
+// Cores neon das versões antigas (guardadas em workspaces, papéis e partituras) e a
+// equivalente sóbria de cada uma. Convertidas ao abrir.
+const LEGACY_COLORS: Record<string, string> = {
+  '#22e5ff': '#a1a1aa',
+  '#a855f7': '#9b8afb',
+  '#ff2bd6': '#d8689f',
+  '#3dffa2': '#3fb27f',
+  '#ffc93d': '#f0a33a',
+  '#ff4d7e': '#e5484d',
+  '#ff8a4c': '#e07b4f',
+  '#7fadff': '#4f8cff',
+  '#e8e8f4': '#d4d4d8'
+}
+
+export function migrateColor<T extends string | undefined>(color: T): T {
+  return ((color && LEGACY_COLORS[color.toLowerCase()]) || color) as T
+}

@@ -52,7 +52,7 @@ export function RoleChip({ roleId, onChange, pendingRestart }: Props): React.JSX
               className={`menu__item${r.id === roleId ? ' is-active' : ''}`}
               onClick={() => pick(r.id)}
             >
-              <span className="menu__dot" style={{ background: r.color, boxShadow: `0 0 6px ${r.color}` }} />
+              <span className="menu__dot" style={{ background: r.color }} />
               {r.name}
             </button>
           ))}

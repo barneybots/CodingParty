@@ -10,15 +10,18 @@ import {
   type Connection,
   type Edge,
   type IsValidConnection,
+  type NodePositionChange,
+  type OnNodesChange,
   type OnNodeDrag,
   type XYPosition,
-  useOnViewportChange
+  useOnViewportChange,
+  ViewportPortal
 } from '@xyflow/react'
 import { Composer } from '../composer/Composer'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
 import { useThemeColors } from '../components/theme'
-import { useWorkspace, type AppNode } from '../store/workspace'
+import { nodeSize, useWorkspace, type AppNode } from '../store/workspace'
 import { ActivityPanel } from './ActivityPanel'
 import { BandNode } from './BandNode'
 import { BoardNode } from './BoardNode'
@@ -37,6 +40,7 @@ import { GuardPrompt } from './GuardPrompt'
 import { PartituraExportDialog, PartituraImportDialog, startImport } from './PartituraDialogs'
 import { PortalNode } from './PortalNode'
 import { ShapeNode } from './ShapeNode'
+import { snapBox, unionBox, type Guide } from './snap'
 import { confirmRemove, focusTerminal, nodesInsideGroup } from './actions'
 import { GroupNode } from './GroupNode'
 import { NeonEdge } from './NeonEdge'
@@ -75,6 +79,9 @@ const CONNECTABLE = new Set([
 ])
 const edgeTypes = { neon: NeonEdge }
 
+// Distância (em pixels na tela) em que um nó arrastado encaixa no alinhamento de outro
+const SNAP_DISTANCE = 8
+
 // Cor com transparência (as cores do tema vêm como #rrggbb)
 const alpha = (hex: string, a: number): string => `color-mix(in srgb, ${hex} ${Math.round(a * 100)}%, transparent)`
 
@@ -101,7 +108,7 @@ export function Canvas(): React.JSX.Element {
 function CanvasInner(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
   const { nodes, edges, viewport, onNodesChange, onEdgesChange, onConnect, setViewport, setPositions } = useWorkspace()
-  const colors = useThemeColors(useWorkspace((s) => s.prefs.theme))
+  const colors = useThemeColors()
 
   // Membros de uma banda ficam escondidos: as ligações deles são desenhadas a partir da banda
   // (mesmo id, então selecionar e apagar continuam valendo); as de dentro da banda não aparecem.
@@ -124,6 +131,8 @@ function CanvasInner(): React.JSX.Element {
   // agentes no zoom baixo) se dividem por ele.
   const setZoomVar = useCallback((zoom: number) => {
     spaceRef.current?.style.setProperty('--canvas-zoom', String(zoom))
+    // Abaixo de 60% os terminais viram cartões (ver TerminalNode): o resto do canvas se ajusta junto
+    spaceRef.current?.classList.toggle('is-far', zoom < 0.6)
   }, [])
   useEffect(() => setZoomVar(viewport.zoom), [setZoomVar]) // eslint-disable-line react-hooks/exhaustive-deps
   useOnViewportChange({ onChange: (vp) => setZoomVar(vp.zoom) })
@@ -145,8 +154,57 @@ function CanvasInner(): React.JSX.Element {
     return CONNECTABLE.has(pair)
   }, [])
 
+  // Encaixe ao arrastar (ver snap.ts). Segurando Ctrl o movimento fica livre: o estado do Ctrl
+  // vem do próprio evento do mouse e do teclado.
+  const ctrlHeld = useRef(false)
+  const dragging = useRef(false)
+  const [guides, setGuides] = useState<Guide[]>([])
+  useEffect(() => {
+    const track = (e: KeyboardEvent | MouseEvent): void => {
+      ctrlHeld.current = e.ctrlKey
+    }
+    const types = ['keydown', 'keyup', 'pointerdown', 'pointermove', 'mousemove'] as const
+    for (const type of types) window.addEventListener(type, track, true)
+    return () => {
+      for (const type of types) window.removeEventListener(type, track, true)
+    }
+  }, [])
+
+  // Só durante um arraste com o mouse (mover com as setas não encaixa). O React Flow manda
+  // a posição de novo ao soltar, sem o encaixe: ela passa por aqui também.
+  const handleNodesChange: OnNodesChange<AppNode> = useCallback(
+    (changes) => {
+      const moves = changes.filter((c): c is NodePositionChange => c.type === 'position' && Boolean(c.position))
+      if (!dragging.current || !moves.length) return onNodesChange(changes)
+      const all = useWorkspace.getState().nodes
+      const byId = new Map(all.map((n) => [n.id, n]))
+      const moving = new Set([...moves.map((c) => c.id), ...(groupDrag.current?.children.keys() ?? [])])
+      const boxes = moves.flatMap((c) => {
+        const n = byId.get(c.id)
+        return n ? [{ ...c.position!, ...nodeSize(n) }] : []
+      })
+      const others = all
+        .filter((n) => !moving.has(n.id) && !n.hidden && n.type !== 'shape')
+        .map((n) => ({ ...n.position, ...nodeSize(n) }))
+        .filter((b) => b.width > 0 && b.height > 0)
+      if (ctrlHeld.current || !boxes.length || !others.length) {
+        setGuides((g) => (g.length ? [] : g))
+        return onNodesChange(changes)
+      }
+      const snap = snapBox(unionBox(boxes), others, SNAP_DISTANCE / rf.getViewport().zoom)
+      setGuides((g) => (JSON.stringify(g) === JSON.stringify(snap.guides) ? g : snap.guides))
+      onNodesChange(
+        changes.map((c) =>
+          c.type === 'position' && c.position ? { ...c, position: { x: c.position.x + snap.dx, y: c.position.y + snap.dy } } : c
+        )
+      )
+    },
+    [onNodesChange, rf]
+  )
+
   const onNodeDragStart: OnNodeDrag<AppNode> = useCallback((_e, node) => {
-    if (node.type !== 'frame') return
+    dragging.current = true
+    if (node?.type !== 'frame') return
     const all = useWorkspace.getState().nodes
     // Nós selecionados já são arrastados pelo React Flow
     const inside = nodesInsideGroup(node, all).filter((n) => !n.selected)
@@ -157,12 +215,20 @@ function CanvasInner(): React.JSX.Element {
     }
   }, [])
 
+  const onDragStop = useCallback(() => {
+    dragging.current = false
+    groupDrag.current = null
+    setGuides([])
+  }, [])
+
   const onNodeDrag: OnNodeDrag<AppNode> = useCallback(
     (_e, node) => {
       const drag = groupDrag.current
       if (!drag || drag.groupId !== node.id) return
-      const dx = node.position.x - drag.origin.x
-      const dy = node.position.y - drag.origin.y
+      // Posição já encaixada (a que o React Flow passa aqui ainda é a de antes do encaixe)
+      const position = useWorkspace.getState().nodes.find((n) => n.id === node.id)?.position ?? node.position
+      const dx = position.x - drag.origin.x
+      const dy = position.y - drag.origin.y
       const moved = new Map<string, XYPosition>()
       for (const [id, p] of drag.children) moved.set(id, { x: p.x + dx, y: p.y + dy })
       setPositions(moved)
@@ -225,12 +291,14 @@ function CanvasInner(): React.JSX.Element {
         edges={displayEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
+        onNodesChange={handleNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
-        onNodeDragStop={() => (groupDrag.current = null)}
+        onNodeDragStop={onDragStop}
+        onSelectionDragStart={() => (dragging.current = true)}
+        onSelectionDragStop={onDragStop}
         onBeforeDelete={async ({ nodes: doomed }) => confirmRemove(doomed.map((n) => n.id))}
         isValidConnection={isValidConnection}
         connectionMode={ConnectionMode.Loose}
@@ -248,6 +316,7 @@ function CanvasInner(): React.JSX.Element {
       >
         <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color={colors.grid} />
         <StateMiniMap colors={colors} />
+        <SnapGuides guides={guides} />
       </ReactFlow>
 
       <DrawLayer />
@@ -296,36 +365,20 @@ function CanvasInner(): React.JSX.Element {
   )
 }
 
-// Minimapa colorido pelo estado de cada agente: trabalhando, esperando você ou parado
+// Minimapa colorido pelo estado de cada agente: quem trabalha aparece no destaque, quem espera
+// você em âmbar; o resto fica em cinza.
 function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> }): React.JSX.Element {
   const status = useWorkspace((s) => s.status)
   const attention = useWorkspace((s) => s.attention)
   const colorOf = (n: AppNode): string => {
-    switch (n.type) {
-      case 'terminal':
-        return attention[n.id] ? colors.amber : status[n.id] === 'working' ? colors.cyan : colors.green
-      case 'note':
-        return colors.amber
-      case 'frame':
-        return colors.violet
-      case 'portal':
-        return colors.green
-      case 'board':
-        return colors.cyan
-      case 'band':
-        return colors.violet
-      case 'file':
-        return colors.dim
-      default:
-        return colors.dim
-    }
+    if (n.type === 'terminal') return attention[n.id] ? colors.warning : status[n.id] === 'working' ? colors.accent : colors.muted
+    return colors.dim
   }
   const fill = (n: AppNode): string => {
-    if (n.type === 'frame') return alpha(colors.violet, 0.08)
-    if (n.type === 'shape') return alpha(colors.dim, 0.15)
-    // Parado fica apagado; quem trabalha ou espera você aparece forte
+    if (n.type === 'frame' || n.type === 'band') return alpha(colors.dim, 0.08)
+    if (n.type === 'shape') return alpha(colors.dim, 0.12)
     const strong = n.type === 'terminal' && (attention[n.id] || status[n.id] === 'working')
-    return alpha(colorOf(n), strong ? 0.75 : 0.3)
+    return alpha(colorOf(n), strong ? 0.7 : 0.22)
   }
   return (
     <MiniMap
@@ -333,11 +386,32 @@ function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> })
       zoomable
       className="minimap"
       nodeColor={fill}
-      nodeStrokeColor={(n) => (n.type === 'frame' ? alpha(colors.violet, 0.5) : colorOf(n))}
+      nodeStrokeColor={(n) => (n.type === 'frame' || n.type === 'band' ? alpha(colors.dim, 0.5) : alpha(colorOf(n), 0.8))}
       nodeStrokeWidth={2}
-      nodeBorderRadius={8}
+      nodeBorderRadius={6}
       maskColor={colors.mask}
+      ariaLabel="Minimapa"
     />
+  )
+}
+
+// Guias de alinhamento enquanto um nó é arrastado (em coordenadas do canvas)
+function SnapGuides({ guides }: { guides: Guide[] }): React.JSX.Element | null {
+  if (!guides.length) return null
+  return (
+    <ViewportPortal>
+      {guides.map((g) => (
+        <div
+          key={`${g.axis}${g.pos}`}
+          className={`snap-guide snap-guide--${g.axis}`}
+          style={
+            g.axis === 'x'
+              ? { left: g.pos, top: g.from, height: g.to - g.from, transform: 'translateX(-50%)' }
+              : { top: g.pos, left: g.from, width: g.to - g.from, transform: 'translateY(-50%)' }
+          }
+        />
+      ))}
+    </ViewportPortal>
   )
 }
 

@@ -13,33 +13,29 @@ const splashHtml = (version: string): string => `<!doctype html>
   body { display: grid; place-items: center; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
   .card {
     position: relative;
-    width: 400px; height: 280px; box-sizing: border-box; border-radius: 22px;
+    width: 400px; height: 280px; box-sizing: border-box; border-radius: 14px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-    background:
-      radial-gradient(circle at 50% 28%, rgba(168, 85, 247, 0.22), transparent 60%),
-      radial-gradient(circle at 80% 100%, rgba(34, 229, 255, 0.12), transparent 55%),
-      #0b0b16;
-    border: 1px solid rgba(168, 85, 247, 0.35);
-    box-shadow: 0 0 0 1px rgba(34, 229, 255, 0.08) inset;
+    background: #0c0c0d;
+    border: 1px solid #2b2b2f;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
     animation: in 380ms cubic-bezier(.2,.9,.3,1.2);
     transition: opacity ${FADE_MS}ms ease, transform ${FADE_MS}ms ease;
   }
   body.saindo .card { opacity: 0; transform: scale(0.97); }
-  svg { width: 104px; height: 104px; filter: drop-shadow(0 0 16px rgba(168, 85, 247, 0.55)); }
+  svg { width: 88px; height: 88px; }
   .planet { animation: pulse 2.4s ease-in-out infinite; transform-origin: 32px 32px; }
   h1 {
-    margin: 4px 0 0; font-size: 26px; font-weight: 700; letter-spacing: 0.02em;
-    background: linear-gradient(90deg, #22e5ff, #a855f7, #ff2bd6); -webkit-background-clip: text; color: transparent;
+    margin: 4px 0 0; font-size: 24px; font-weight: 600; letter-spacing: 0.01em; color: #ededef;
   }
-  .sub { color: #8b8ba7; font-size: 12.5px; }
-  .bar { position: relative; width: 220px; height: 3px; margin-top: 12px; border-radius: 3px; background: #1b1b2e; overflow: hidden; }
+  .sub { color: #a1a1a9; font-size: 12.5px; }
+  .bar { position: relative; width: 220px; height: 3px; margin-top: 12px; border-radius: 3px; background: #1f1f22; overflow: hidden; }
   .bar::after {
     content: ''; position: absolute; inset: 0; width: 40%; border-radius: 3px;
-    background: linear-gradient(90deg, transparent, #22e5ff, #a855f7, transparent);
+    background: linear-gradient(90deg, transparent, #ededef, transparent);
     animation: sweep 1.15s ease-in-out infinite;
   }
-  .status { min-height: 16px; color: #c9c9de; font-size: 12px; }
-  .version { position: absolute; right: 16px; bottom: 12px; color: #5a5a78; font-size: 10.5px; font-family: 'Cascadia Mono', Consolas, monospace; }
+  .status { min-height: 16px; color: #a1a1a9; font-size: 12px; }
+  .version { position: absolute; right: 16px; bottom: 12px; color: #6a6a72; font-size: 10.5px; font-family: 'Cascadia Mono', Consolas, monospace; }
   @keyframes sweep { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
   @keyframes pulse { 50% { transform: scale(1.05); } }
   @keyframes in { from { opacity: 0; transform: scale(0.94); } }
@@ -48,17 +44,13 @@ const splashHtml = (version: string): string => `<!doctype html>
 <body>
   <div class="card">
     <svg viewBox="0 0 64 64" aria-hidden="true">
-      <defs>
-        <linearGradient id="p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22e5ff"/><stop offset="1" stop-color="#a855f7"/></linearGradient>
-        <linearGradient id="r" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2bd6"/><stop offset="1" stop-color="#22e5ff"/></linearGradient>
-      </defs>
-      <g transform="rotate(-25 32 32)"><path d="M8 32a24 7.5 0 0 1 48 0" fill="none" stroke="url(#r)" stroke-width="3"/></g>
-      <circle class="planet" cx="32" cy="32" r="14" fill="url(#p)"/>
+      <g transform="rotate(-25 32 32)"><path d="M8 32a24 7.5 0 0 1 48 0" fill="none" stroke="#6a6a72" stroke-width="3"/></g>
+      <circle class="planet" cx="32" cy="32" r="14" fill="#ededef"/>
       <g transform="rotate(-25 32 32)">
-        <path d="M56 32a24 7.5 0 0 1-48 0" fill="none" stroke="url(#r)" stroke-width="3"/>
+        <path d="M56 32a24 7.5 0 0 1-48 0" fill="none" stroke="#a1a1a9" stroke-width="3"/>
         <!-- satélites orbitando o anel -->
-        <circle r="3.2" fill="#ff2bd6"><animateMotion dur="3.2s" repeatCount="indefinite" path="M8 32a24 7.5 0 1 0 48 0a24 7.5 0 1 0-48 0"/></circle>
-        <circle r="3.2" fill="#22e5ff"><animateMotion dur="3.2s" begin="-1.6s" repeatCount="indefinite" path="M8 32a24 7.5 0 1 0 48 0a24 7.5 0 1 0-48 0"/></circle>
+        <circle r="3.2" fill="#ededef"><animateMotion dur="3.2s" repeatCount="indefinite" path="M8 32a24 7.5 0 1 0 48 0a24 7.5 0 1 0-48 0"/></circle>
+        <circle r="3.2" fill="#ededef"><animateMotion dur="3.2s" begin="-1.6s" repeatCount="indefinite" path="M8 32a24 7.5 0 1 0 48 0a24 7.5 0 1 0-48 0"/></circle>
       </g>
     </svg>
     <h1>SpacePart</h1>

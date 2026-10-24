@@ -1,32 +1,38 @@
 import { useMemo } from 'react'
-import type { ThemeId } from '@shared/ipc'
+import type { AccentId, ThemeId } from '@shared/ipc'
+import { useWorkspace } from '../store/workspace'
 
-// Aplica o tema na página (os tokens de cor mudam em styles/themes.css). Chamado antes de
-// o estado mudar, para quem lê as cores logo em seguida já pegar as novas.
-export function applyTheme(theme: ThemeId): void {
+// Aplica o tema e a cor de destaque na página (os tokens de cor mudam em styles/themes.css).
+// Chamado antes de o estado mudar, para quem lê as cores logo em seguida já pegar as novas.
+export function applyTheme(theme: ThemeId, accent: AccentId): void {
   document.documentElement.dataset.theme = theme
+  document.documentElement.dataset.accent = accent
 }
 
-const token = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+export const token = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+// Muda quando o tema ou o destaque mudam (para quem lê cores por código se atualizar)
+export const useThemeKey = (): string => useWorkspace((s) => `${s.prefs.theme}/${s.prefs.accent}`)
 
 // Cores do tema para quem desenha por código (minimapa, pontos do fundo, linha de ligação),
 // onde var(--...) não funciona.
-export function useThemeColors(theme: ThemeId): Record<
-  'grid' | 'mask' | 'cyan' | 'violet' | 'green' | 'amber' | 'dim' | 'line',
+export function useThemeColors(): Record<
+  'grid' | 'mask' | 'accent' | 'success' | 'warning' | 'dim' | 'muted' | 'line',
   string
 > & { light: boolean } {
+  const key = useThemeKey()
   return useMemo(
     () => ({
-      light: theme === 'claro',
+      light: key.startsWith('claro/'),
       grid: token('--grid-dot'),
       mask: token('--minimap-mask'),
-      cyan: token('--neon-cyan'),
-      violet: token('--neon-violet'),
-      green: token('--neon-green'),
-      amber: token('--neon-amber'),
+      accent: token('--accent'),
+      success: token('--success'),
+      warning: token('--warning'),
       dim: token('--text-dim'),
-      line: token('--edge-from')
+      muted: token('--text-muted'),
+      line: token('--edge-color')
     }),
-    [theme]
+    [key]
   )
 }

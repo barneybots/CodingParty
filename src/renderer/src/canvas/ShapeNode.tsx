@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
-import { NEON_COLORS } from '@shared/ipc'
+import { NODE_COLORS } from '@shared/ipc'
 import { useWorkspace, type ShapeFlowNode } from '../store/workspace'
 import { Icon } from '../components/Icon'
 
@@ -39,7 +39,7 @@ export const ShapeNode = memo(function ShapeNode({ id, data, selected, width, he
 
       {selected && (
         <div className="shape-node__tools nodrag">
-          {NEON_COLORS.map((c) => (
+          {NODE_COLORS.map((c) => (
             <button
               key={c}
               className={`group-node__swatch${c === data.color ? ' is-active' : ''}`}

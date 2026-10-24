@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NEON_COLORS } from '@shared/ipc'
+import { NODE_COLORS } from '@shared/ipc'
 import { Icon, type IconName } from '../components/Icon'
 import { useWorkspace, type DrawTool } from '../store/workspace'
 
@@ -44,7 +44,7 @@ export function DrawTools(): React.JSX.Element {
         </button>
       ))}
       <span className="draw-tools__divider" />
-      {NEON_COLORS.map((c) => (
+      {NODE_COLORS.map((c) => (
         <button
           key={c}
           className={`draw-tools__color${c === color ? ' is-active' : ''}`}

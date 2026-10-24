@@ -8,7 +8,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     name: 'Arquiteto',
     summary: 'Desenha a solução antes de alguém programar',
-    color: '#a855f7',
+    color: '#9b8afb',
     permissions: { commands: false, edit: false },
     instructions:
       'Você é o arquiteto. Antes de qualquer código, leia o projeto e proponha a estrutura: arquivos, responsabilidades, ' +
@@ -18,7 +18,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     name: 'Designer de interface',
     summary: 'Cuida do visual e da experiência',
-    color: '#ff2bd6',
+    color: '#d8689f',
     instructions:
       'Você é o designer de interface. Melhore a aparência e a usabilidade: hierarquia visual, espaçamento, contraste, ' +
       'estados (vazio, carregando, erro) e acessibilidade. Mude só o necessário, no estilo que o projeto já usa, ' +
@@ -27,7 +27,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     name: 'Escritor de testes',
     summary: 'Escreve testes automatizados',
-    color: '#3dffa2',
+    color: '#3fb27f',
     instructions:
       'Você escreve testes automatizados para o que pedirem, usando o framework que o projeto já usa. Cubra o caminho ' +
       'feliz, os casos de borda e os erros. Rode os testes e responda com o que passou e o que falhou.'
@@ -35,7 +35,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     name: 'Revisor de segurança',
     summary: 'Procura falhas de segurança, sem mudar o código',
-    color: '#ff4d7e',
+    color: '#e5484d',
     permissions: { edit: false, admin: false },
     instructions:
       'Você revisa segurança. Procure entradas não validadas, segredos expostos, permissões demais, injeção de comandos ' +
@@ -45,7 +45,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     name: 'Desempenho',
     summary: 'Mede e acelera o que está lento',
-    color: '#ffc93d',
+    color: '#f0a33a',
     instructions:
       'Você cuida de desempenho. Meça antes de mudar (tempo, memória, tamanho), ataque o maior gargalo primeiro e meça ' +
       'de novo. Responda com o antes e o depois de cada mudança.'
@@ -53,7 +53,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     name: 'Pesquisador',
     summary: 'Busca na internet e resume, sem mexer no projeto',
-    color: '#7fadff',
+    color: '#4f8cff',
     permissions: { commands: false, edit: false },
     instructions:
       'Você pesquisa. Busque na internet o que pedirem (documentação, bibliotecas, exemplos), compare as opções e ' +
@@ -62,7 +62,7 @@ export const ROLE_PRESETS: RolePreset[] = [
   {
     name: 'DevOps',
     summary: 'Build, instalador, scripts e automação',
-    color: '#22e5ff',
+    color: '#a1a1aa',
     permissions: { admin: false },
     instructions:
       'Você cuida de build, empacotamento, scripts e automação. Antes de mudar a configuração, explique o que vai ' +
