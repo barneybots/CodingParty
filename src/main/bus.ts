@@ -5,6 +5,7 @@ import {
   type BoardAction,
   type BoardNodeData,
   type BoardTask,
+  type BandRequest,
   type BoardUpdate,
   type BusActivity,
   type FlowStage,
@@ -44,6 +45,7 @@ interface BusEvents {
   activity(a: BusActivity): void
   noteAppend(n: NoteAppend): void
   boardUpdate(u: BoardUpdate): void
+  bandRequest(r: BandRequest): void
 }
 
 type TerminalInfo = Topology['terminals'][number]
@@ -202,6 +204,9 @@ export class AgentBus {
       case 'tarefa':
       case 'task':
         return this.task(me, topology, args)
+      case 'banda':
+      case 'band':
+        return this.band(me, topology, args)
       default:
         return fail(`Comando desconhecido: ${req.cmd}. Use "spacepart help".`)
     }
@@ -369,6 +374,27 @@ export class AgentBus {
     const { notes } = this.neighbors(me.id, topology)
     if (notes.length === 0) return ok('(nenhuma nota ligada a você)')
     return ok(notes.map((n) => `## ${n.title}\n${n.text || '(vazia)'}`).join('\n\n'))
+  }
+
+  // ---------- Banda ----------
+
+  // Junta agentes ligados a você num nó só no canvas (a interface cria a banda)
+  private band(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+    const [title, ...names] = args
+    if (!title || names.length < 2) return fail('Uso: spacepart banda "<nome>" <agente> <agente> [...]   (agentes ligados a você)')
+    const { terminals } = this.neighbors(me.id, topology)
+    const pool = [me, ...terminals]
+    const members: TerminalInfo[] = []
+    for (const name of names) {
+      const t = this.findByName(pool, name)
+      if (!t) return fail(`"${name}" não está ligado a você. Use "spacepart list".`)
+      if (!members.includes(t)) members.push(t)
+    }
+    if (members.length < 2) return fail('Uma banda precisa de pelo menos dois agentes.')
+    const workspaceId = [...this.topologies].find(([, t]) => t === topology)?.[0]
+    if (!workspaceId) return fail('Workspace não encontrado.')
+    this.events.bandRequest({ workspaceId, title, members: members.map((m) => m.id) })
+    return ok(`Banda ${title} criada com ${members.map((m) => m.title).join(', ')}.`)
   }
 
   // ---------- Quadro de tarefas ----------

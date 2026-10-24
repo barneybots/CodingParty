@@ -39,6 +39,14 @@ function Palette(): React.JSX.Element {
       { id: 'group-sel', group: 'Criar', label: 'Agrupar seleção', hint: 'Ctrl+Shift+G', run: () => ws.groupSelection() },
       { id: 'new-portal', group: 'Criar', label: 'Novo portal (página web)', run: () => ws.addPortal(viewportCenter(rf)) },
       { id: 'new-board', group: 'Criar', label: 'Novo quadro de tarefas (fluxo)', run: () => ws.addBoard(viewportCenter(rf)) },
+      {
+        id: 'new-band',
+        group: 'Criar',
+        label: 'Juntar os terminais selecionados numa banda',
+        hint: 'Ctrl+Shift+B',
+        run: () => ws.createBand(useWorkspace.getState().nodes.filter((n) => n.selected && n.type === 'terminal').map((n) => n.id))
+      },
+      { id: 'team-panel', group: 'Ver', label: 'Equipe: todos os agentes do workspace', hint: 'Ctrl+Shift+E', run: () => ws.setTeamPanelOpen(true) },
       { id: 'draw-rect', group: 'Desenhar', label: 'Retângulo', run: () => ws.setDrawTool('rect') },
       { id: 'draw-ellipse', group: 'Desenhar', label: 'Elipse', run: () => ws.setDrawTool('ellipse') },
       { id: 'draw-arrow', group: 'Desenhar', label: 'Seta', run: () => ws.setDrawTool('arrow') },
@@ -83,7 +91,7 @@ function Palette(): React.JSX.Element {
       } else if (n.type !== 'shape') {
         list.push({
           id: `go-${n.id}`,
-          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros' }[n.type],
+          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros', band: 'Bandas' }[n.type],
           label: `Ir para ${n.data.title}`,
           run: () => focusNode(rf, n.id)
         })

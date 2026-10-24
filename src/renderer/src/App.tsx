@@ -14,6 +14,7 @@ export function App(): React.JSX.Element {
   const waiting = useWorkspace((s) => s.nodes.filter((n) => s.attention[n.id]).length)
   const working = useWorkspace((s) => s.nodes.filter((n) => s.status[n.id] === 'working').length)
   const activityOpen = useWorkspace((s) => s.activityOpen)
+  const teamOpen = useWorkspace((s) => s.teamPanelOpen)
   const unread = useWorkspace((s) => s.activityUnread)
 
   return (
@@ -31,6 +32,13 @@ export function App(): React.JSX.Element {
             {waiting} esperando você
           </span>
         )}
+        <button
+          className={`titlebar__activity${teamOpen ? ' is-active' : ''}`}
+          title="Equipe: todos os agentes · Ctrl+Shift+E"
+          onClick={() => useWorkspace.getState().setTeamPanelOpen(!teamOpen)}
+        >
+          <Icon name="team" size={16} />
+        </button>
         <button
           className={`titlebar__activity${activityOpen ? ' is-active' : ''}`}
           title="Atividade entre os agentes · Ctrl+Shift+L"

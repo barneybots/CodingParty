@@ -66,6 +66,15 @@ export function useShortcuts(): void {
           }
           break
         }
+        case 'KeyB': {
+          // Junta os terminais selecionados numa banda
+          const ids = ws.nodes.filter((n) => n.selected && n.type === 'terminal').map((n) => n.id)
+          if (ids.length) ws.createBand(ids)
+          break
+        }
+        case 'KeyE':
+          ws.setTeamPanelOpen(!ws.teamPanelOpen)
+          break
         case 'Digit0':
           fitAll(rf)
           break

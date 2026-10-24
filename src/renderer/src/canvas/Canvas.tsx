@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -20,10 +20,12 @@ import { Logo } from '../components/Logo'
 import { useThemeColors } from '../components/theme'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { ActivityPanel } from './ActivityPanel'
+import { BandNode } from './BandNode'
 import { BoardNode } from './BoardNode'
 import { FlowEditor } from './FlowEditor'
 import { SaveTeamDialog } from './SaveTeamDialog'
 import { CommandPalette } from './CommandPalette'
+import { TeamPanel } from './TeamPanel'
 import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
@@ -40,10 +42,20 @@ import { Toolbar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
 // "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
-const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode, portal: PortalNode, shape: ShapeNode, board: BoardNode }
+const nodeTypes = { terminal: TerminalNode, note: NoteNode, frame: GroupNode, portal: PortalNode, shape: ShapeNode, board: BoardNode, band: BandNode }
 
 // Quem pode ser ligado a quem: terminais com terminais, notas, portals e quadros
-const CONNECTABLE = new Set(['terminal-terminal', 'note-terminal', 'portal-terminal', 'board-terminal'])
+const CONNECTABLE = new Set([
+  'terminal-terminal',
+  'note-terminal',
+  'portal-terminal',
+  'board-terminal',
+  // Banda: ligar a ela é ligar a todos os membros
+  'band-terminal',
+  'band-note',
+  'band-portal',
+  'band-board'
+])
 const edgeTypes = { neon: NeonEdge }
 
 // Cor com transparência (as cores do tema vêm como #rrggbb)
@@ -73,6 +85,20 @@ function CanvasInner(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
   const { nodes, edges, viewport, onNodesChange, onEdgesChange, onConnect, setViewport, setPositions } = useWorkspace()
   const colors = useThemeColors(useWorkspace((s) => s.prefs.theme))
+
+  // Membros de uma banda ficam escondidos: as ligações deles são desenhadas a partir da banda
+  // (mesmo id, então selecionar e apagar continuam valendo); as de dentro da banda não aparecem.
+  const displayEdges = useMemo(() => {
+    const bandOfMember = new Map<string, string>()
+    for (const n of nodes) if (n.type === 'band') for (const m of n.data.members) bandOfMember.set(m, n.id)
+    if (bandOfMember.size === 0) return edges
+    return edges.flatMap((e) => {
+      const source = bandOfMember.get(e.source) ?? e.source
+      const target = bandOfMember.get(e.target) ?? e.target
+      if (source === target) return []
+      return source === e.source && target === e.target ? [e] : [{ ...e, source, target }]
+    })
+  }, [nodes, edges])
   const [menu, setMenu] = useState<PaneMenu | null>(null)
   const groupDrag = useRef<GroupDrag | null>(null)
   const spaceRef = useRef<HTMLDivElement>(null)
@@ -142,7 +168,7 @@ function CanvasInner(): React.JSX.Element {
     <div className="space" ref={spaceRef}>
       <ReactFlow<AppNode>
         nodes={nodes}
-        edges={edges}
+        edges={displayEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
@@ -179,6 +205,7 @@ function CanvasInner(): React.JSX.Element {
       <SaveTeamDialog />
       <Composer />
       <ActivityPanel />
+      <TeamPanel />
       <TeamsDialog />
       <NewAgentDialog />
       <CommandPalette />
@@ -226,6 +253,8 @@ function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> })
         return colors.green
       case 'board':
         return colors.cyan
+      case 'band':
+        return colors.violet
       default:
         return colors.dim
     }

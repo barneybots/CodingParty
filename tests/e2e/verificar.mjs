@@ -132,6 +132,15 @@ workspace('ws-fluxo', 'Fluxo', [
   edge('f4', 'q-quadro', 't-rev', 't', 'b'),
   { ...edge('f5', 't-rev', 'n-regras', 'b', 't'), data: { readOnly: true } }
 ], { x: 20, y: 20, zoom: 0.7 })
+// Banda salva com três shells; "Fora" e a nota estão ligados à banda (vale para todos)
+workspace('ws-banda', 'Banda', [
+  term('t-b1', 'B1', 0, 0),
+  term('t-b2', 'B2', 700, 0),
+  term('t-b3', 'B3', 1400, 0),
+  term('t-fora', 'Fora', -800, 0),
+  { id: 'b-banda', type: 'band', position: { x: 0, y: 0 }, width: 1000, height: 520, data: { title: 'Trio', members: ['t-b1', 't-b2', 't-b3'], active: 't-b1' } },
+  { id: 'n-banda', type: 'note', position: { x: 1100, y: 0 }, width: 280, height: 180, data: { title: 'Combinado', text: 'regra-da-banda' } }
+], [edge('g1', 't-fora', 'b-banda'), edge('g2', 'b-banda', 'n-banda')], { x: 900, y: 120, zoom: 0.7 })
 writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default' }))
 
 // ---------- Verificação ----------
@@ -581,6 +590,61 @@ try {
       return { boards: boards.length, dono: s.nodes.find(n => n.id === owner)?.data.title, comandas: s.edges.filter(e => e.data?.kind === 'comanda').length, tarefas: nb?.data.tasks.length }
     })()`)
     return { ok: r.boards === 2 && r.dono === 'Prog 2' && r.comandas === 2 && r.tarefas === 0, detail: JSON.stringify(r) }
+  })
+
+  // ---------- Bandas ----------
+  const showInBand = async (id) => {
+    await store(`s.setBandActive('b-banda', '${id}')`)
+    await waitFor(() => app.evaluate(`!!document.querySelector('.band-node [data-terminal-id="${id}"] .xterm-helper-textarea')`), 5000)
+    await sleep(600)
+  }
+  const typeInBand = async (id, line) => {
+    await app.evaluate(`document.querySelector('.band-node [data-terminal-id="${id}"] .xterm-helper-textarea').focus()`)
+    await app.type(line)
+    await app.enter()
+  }
+  await check('banda abre com os membros dentro e mostra o ativo', async () => {
+    await app.switchWorkspace('Banda')
+    const hidden = await store(`s.nodes.filter(n => n.hidden).map(n => n.id).sort().join(',')`)
+    const shown = await waitFor(() => app.evaluate(`!!document.querySelector('.band-node [data-terminal-id="t-b1"] .xterm')`), 8000)
+    const list = await app.evaluate(`[...document.querySelectorAll('.band-member__name')].map(e => e.textContent).join(',')`)
+    await shot('banda')
+    return { ok: hidden === 't-b1,t-b2,t-b3' && Boolean(shown) && list === 'B1,B2,B3', detail: `escondidos ${hidden}; lista ${list}` }
+  })
+  await check('membro que não está à vista recebe mensagem (o processo dele roda)', async () => {
+    await waitFor(async () => ((await app.text('Fora')) ?? '').includes('PS '), 15_000)
+    await app.typeIn('Fora', 'spacepart send B3 "# chegou-no-b3"')
+    await app.waitText('Fora', 'Mensagem enviada para B3', 8000)
+    await sleep(1500)
+    await showInBand('t-b3')
+    return app.waitText('B3', 'chegou-no-b3', 8000)
+  })
+  await check('ligação com a banda vale para todos os membros', async () => {
+    await showInBand('t-b2')
+    await typeInBand('t-b2', 'spacepart notes')
+    return app.waitText('B2', 'regra-da-banda', 8000)
+  })
+  await check('painel da equipe lista os agentes por banda', async () => {
+    await app.shortcut('E', 'KeyE', 69)
+    await sleep(500)
+    const names = await app.evaluate(`[...document.querySelectorAll('.team-panel__name')].map(e => e.textContent).join(',')`)
+    await shot('painel-equipe')
+    await app.shortcut('E', 'KeyE', 69)
+    return { ok: names === 'B1,B2,B3,Fora', detail: names }
+  })
+  await check('spacepart banda: um agente cria uma banda', async () => {
+    await app.typeIn('Fora', 'spacepart banda "Dupla" B1 B2')
+    const bands = await waitFor(
+      () => store(`s.nodes.filter(n => n.type === 'band').map(b => b.data.title + ':' + b.data.members.length).sort().join(',')`).then((r) => (r === 'Dupla:2,Trio:1' ? r : '')),
+      8000
+    )
+    return { ok: Boolean(bands), detail: bands || (await store(`s.nodes.filter(n => n.type === 'band').map(b => b.data.title + ':' + b.data.members.length).join(',')`)) }
+  })
+  await check('desfazer a banda devolve os terminais ao canvas', async () => {
+    for (const id of await store(`s.nodes.filter(n => n.type === 'band').map(n => n.id)`)) await store(`s.dissolveBand('${id}')`)
+    await sleep(800)
+    const r = await store(`[s.nodes.filter(n => n.type === 'band').length, s.nodes.filter(n => n.hidden).length, document.querySelectorAll('.react-flow__node-terminal').length].join(',')`)
+    return { ok: r === '0,0,4', detail: `bandas, escondidos, terminais à vista = ${r}` }
   })
 
   // ---------- Remotos ----------

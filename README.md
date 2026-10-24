@@ -129,6 +129,26 @@ Ao criar um Claude Code, escolha o modelo: Padrão (o da sua conta), Opus, Sonne
 cabeçalho do terminal troca depois; reinicie o agente (↻) para valer. Uma boa combinação para economizar: o
 Cérebro em Sonnet e os executores em OpenCode ou Freebuff.
 
+### Bandas
+
+Vários agentes num nó só: selecione os terminais e aperte `Ctrl+Shift+B` (ou *Juntar os terminais selecionados
+numa banda* na paleta). A banda mostra um terminal de cada vez e, ao lado, a lista de todos com o estado (trabalhando,
+esperando você, parado), o papel e o modelo; quem coordena (Cérebro, Líder, Regente) fica no topo. Clicar num nome
+troca o terminal mostrado; duplo clique abre grande.
+
+- Cada membro continua sendo um agente de verdade, com o próprio processo: mesmo sem aparecer, recebe mensagens e
+  tarefas.
+- **Uma ligação vale para todos:** ligar a banda a uma nota, portal, quadro ou agente liga cada membro a ele.
+- O menu `⋯` da banda põe outros agentes nela, tira o que está à vista e desfaz a banda (os terminais voltam ao
+  canvas). Apagar a banda também só a desfaz.
+- Com o canvas afastado, a banda vira a lista grande de quem está nela.
+- Um agente pode criar bandas: `spacepart banda "Front" Ana Bia` (ou a ferramenta `spacepart_band`).
+
+### Painel da equipe
+
+O ícone de equipe na barra de título (ou `Ctrl+Shift+E`) abre a lista de todos os agentes do workspace, por banda e
+por grupo, com quantos estão trabalhando, esperando você ou parados. Clicar leva até o agente; duplo clique abre grande.
+
 ### Prompt Composer
 
 `Ctrl+Shift+Espaço` ou o botão ✎ do terminal. Um editor maior para escrever prompts:
@@ -233,6 +253,8 @@ Quando um agente trabalha e para enquanto você está olhando outra coisa, ele f
 | `Ctrl+Shift+0` | Visão geral |
 | `Ctrl+Shift+1` | Zoom 100% no nó atual |
 | `Ctrl+Shift+F` | Abrir o terminal atual grande (modo foco) / voltar ao canvas |
+| `Ctrl+Shift+B` | Juntar os terminais selecionados numa banda |
+| `Ctrl+Shift+E` | Painel da equipe |
 
 Os workspaces ficam em `%APPDATA%\SpacePart\workspaces\` e os papéis em `%APPDATA%\SpacePart\roles.json`.
 
@@ -262,6 +284,7 @@ spacepart tarefa falhou <nº> "<motivo>"    não passou: volta, com o motivo
 spacepart tarefa mover <nº> <etapa>
 spacepart tarefa passar <nº> <agente>
 spacepart tarefa ver <nº>              detalhes e histórico
+spacepart banda "<nome>" <agente> <agente>   junta agentes ligados a você numa banda
 ```
 
 ### Ferramentas MCP
@@ -269,7 +292,7 @@ spacepart tarefa ver <nº>              detalhes e histórico
 O Claude Code e o OpenCode abrem com o servidor MCP `spacepart` configurado, com as mesmas ações como ferramentas
 nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note`,
 `spacepart_portal`, `spacepart_tasks`, `spacepart_task_create`, `spacepart_task_done`, `spacepart_task_failed` e
-`spacepart_task_move`.
+`spacepart_task_move` e `spacepart_band`.
 
 ### Como cada agente recebe as instruções
 

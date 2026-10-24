@@ -514,3 +514,298 @@
 .team-card-wrap > .team-card {
   flex: 1;
 }
+
+/* ---------- Banda: vários terminais num nó só ---------- */
+.band-node {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--neon-violet) 40%, var(--border-strong));
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.band-node.is-selected {
+  border-color: transparent;
+  box-shadow: var(--glow-violet);
+}
+
+.band-node .node-header {
+  box-shadow: inset 3px 0 0 var(--neon-violet);
+}
+
+.band-node__icon {
+  flex: none;
+  color: var(--neon-violet);
+}
+
+.band-node__summary {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.band-node__working {
+  color: var(--neon-cyan);
+}
+
+.band-node__waiting {
+  color: var(--neon-amber);
+}
+
+.band-node__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.band-list {
+  flex: none;
+  width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border);
+  cursor: default;
+}
+
+.band-member {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.band-member:hover {
+  background: var(--panel);
+}
+
+.band-member.is-active {
+  background: var(--panel);
+  border-color: color-mix(in srgb, var(--agent-color) 50%, transparent);
+  box-shadow: inset 3px 0 0 var(--agent-color);
+}
+
+.band-member--attention .band-member__name {
+  color: var(--neon-amber);
+}
+
+.band-member__glyph {
+  flex: none;
+  color: var(--agent-color);
+}
+
+.band-member__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.band-member__name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.band-member__meta {
+  overflow: hidden;
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
+
+.band-node__stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--term-bg);
+}
+
+.band-node__bar {
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 10px;
+  background: var(--panel-header);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Com o canvas afastado, a banda vira a lista grande de quem está nela */
+.band-card {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px / var(--canvas-zoom));
+  padding: calc(14px / var(--canvas-zoom));
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 20%, color-mix(in srgb, var(--neon-violet) 14%, transparent), transparent 70%),
+    var(--panel);
+  border-radius: var(--radius-lg);
+  cursor: grab;
+}
+
+.band-card__title {
+  font-size: min(calc(20px / var(--canvas-zoom)), 110px);
+  font-weight: 700;
+  text-align: center;
+}
+
+.band-card__list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(5px / var(--canvas-zoom));
+}
+
+.band-card__member {
+  display: flex;
+  align-items: center;
+  gap: calc(8px / var(--canvas-zoom));
+  font-size: min(calc(14px / var(--canvas-zoom)), 72px);
+}
+
+.band-card__member .status-dot {
+  width: calc(9px / var(--canvas-zoom));
+  height: calc(9px / var(--canvas-zoom));
+}
+
+.band-card__glyph {
+  width: min(calc(16px / var(--canvas-zoom)), 80px);
+  height: min(calc(16px / var(--canvas-zoom)), 80px);
+  color: var(--agent-color);
+}
+
+.band-card__name {
+  font-weight: 700;
+}
+
+.band-card__state {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.band-member--working .band-card__state {
+  color: var(--neon-cyan);
+}
+
+.band-member--attention .band-card__state {
+  color: var(--neon-amber);
+}
+
+/* ---------- Painel da equipe ---------- */
+.team-panel__totals {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.team-panel__total {
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.team-panel__total--working {
+  color: var(--neon-cyan);
+}
+
+.team-panel__total--attention {
+  color: var(--neon-amber);
+}
+
+.team-panel__section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.team-panel__heading {
+  margin: 4px 4px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.team-panel__agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.team-panel__agent:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.team-panel__agent--attention .team-panel__name {
+  color: var(--neon-amber);
+}
+
+.team-panel__glyph {
+  flex: none;
+  color: var(--agent-color);
+}
+
+.team-panel__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.team-panel__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.team-panel__meta {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* Equipe e Atividade lado a lado na barra de título (só o primeiro empurra para a direita) */
+.titlebar__activity + .titlebar__activity {
+  margin-left: 2px;
+}
+
+.team-panel__tag {
+  margin-left: 6px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-dim);
+  opacity: 0.8;
+}

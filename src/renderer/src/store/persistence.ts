@@ -85,6 +85,9 @@ export async function initWorkspace(): Promise<void> {
     s.logActivity(a)
   })
   api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
+  api().bus.onBandRequest((r) => {
+    if (r.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().createBand(r.members, r.title)
+  })
   api().bus.onBoardUpdate((u) => {
     if (u.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyBoardUpdate(u)
     else saveBoardInBackground(u)

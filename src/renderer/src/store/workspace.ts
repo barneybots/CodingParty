@@ -15,6 +15,7 @@ import {
   DEFAULT_PREFS,
   NEON_COLORS,
   type AgentKind,
+  type BandNodeData,
   type BoardNodeData,
   type BoardUpdate,
   type ClaudeModel,
@@ -44,7 +45,8 @@ export type GroupFlowNode = Node<GroupNodeData, 'frame'>
 export type PortalFlowNode = Node<PortalNodeData, 'portal'>
 export type ShapeFlowNode = Node<ShapeNodeData, 'shape'>
 export type BoardFlowNode = Node<BoardNodeData, 'board'>
-export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode | PortalFlowNode | ShapeFlowNode | BoardFlowNode
+export type BandFlowNode = Node<BandNodeData, 'band'>
+export type AppNode = TerminalFlowNode | NoteFlowNode | GroupFlowNode | PortalFlowNode | ShapeFlowNode | BoardFlowNode | BandFlowNode
 
 export type DrawTool = 'select' | ShapeKind
 
@@ -52,6 +54,30 @@ export const NOTE_SIZE = { width: 280, height: 220 }
 export const GROUP_SIZE = { width: 760, height: 520 }
 export const PORTAL_SIZE = { width: 900, height: 600 }
 export const BOARD_SIZE = { width: 1060, height: 460 }
+export const BAND_SIZE = { width: 1000, height: 560 }
+
+// Banda de que o terminal faz parte (se fizer)
+export function bandOf(nodes: AppNode[], terminalId: string): BandFlowNode | undefined {
+  return nodes.find((n): n is BandFlowNode => n.type === 'band' && n.data.members.includes(terminalId))
+}
+
+// Membros de uma banda ficam escondidos no canvas (a banda os mostra); os demais terminais, visíveis
+function withBandVisibility(nodes: AppNode[]): AppNode[] {
+  const inBand = new Set(nodes.flatMap((n) => (n.type === 'band' ? n.data.members : [])))
+  return nodes.map((n) => {
+    if (n.type !== 'terminal') return n
+    const hidden = inBand.has(n.id)
+    return Boolean(n.hidden) === hidden ? n : { ...n, hidden, selected: false }
+  })
+}
+
+// Quem coordena aparece primeiro na lista da banda
+const MAESTRO_ROLES = new Set(['cerebro', 'lider', 'regente'])
+export function bandOrder(members: TerminalFlowNode[], roles: Role[]): TerminalFlowNode[] {
+  const isMaestro = (t: TerminalFlowNode): boolean =>
+    MAESTRO_ROLES.has(t.data.roleId ?? '') || Boolean(roles.find((r) => r.id === t.data.roleId)?.coordinatorOnly)
+  return [...members.filter(isMaestro), ...members.filter((t) => !isMaestro(t))]
+}
 
 // Fluxo padrão de um quadro novo: entrada, três etapas com responsável a escolher, e o fim
 export function defaultStages(): FlowStage[] {
@@ -131,6 +157,8 @@ interface WorkspaceState {
   flowEditor: string | null
   // Grupo sendo salvo como equipe pronta
   saveTeamFrom: string | null
+  // Painel lateral com todos os agentes do workspace
+  teamPanelOpen: boolean
   newAgentDialog: DialogState
   composerTarget: string | null
   paletteOpen: boolean
@@ -200,6 +228,12 @@ interface WorkspaceState {
   setFocusLayout(layout: FocusLayout): void
   setFlowEditor(boardId: string | null): void
   setSaveTeamFrom(groupId: string | null): void
+  setTeamPanelOpen(open: boolean): void
+  createBand(memberIds: string[], title?: string): string | null
+  setBandActive(bandId: string, memberId: string): void
+  addToBand(bandId: string, terminalId: string): void
+  removeFromBand(bandId: string, terminalId: string): void
+  dissolveBand(bandId: string): void
 
   openNewAgentDialog(position?: XYPosition): void
   closeNewAgentDialog(): void
@@ -345,6 +379,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   focusLayout: 'panel',
   flowEditor: null,
   saveTeamFrom: null,
+  teamPanelOpen: false,
   newAgentDialog: { open: false },
   composerTarget: null,
   paletteOpen: false,
@@ -367,7 +402,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       lastCwd: ws?.settings.lastCwd,
       lastKind: ws?.settings.lastKind ?? 'claude',
       lastRoleId: ws?.settings.lastRoleId,
-      nodes: (ws?.nodes ?? []).map(withNodeDefaults),
+      nodes: withBandVisibility((ws?.nodes ?? []).map(withNodeDefaults)),
       edges: (ws?.edges ?? []).map((e) => ({ ...e, type: 'neon' })),
       drafts: ws?.drafts ?? {},
       composerTarget: null,
@@ -419,7 +454,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const d = (e.data ?? {}) as EdgeData
       return { a: e.source, b: e.target, ...(d.kind === 'comanda' ? { kind: 'comanda' } : {}), ...(d.readOnly ? { readOnly: true } : {}) }
     }
-    return { terminals, notes, portals, boards, edges: edges.map(linkOf) }
+    const membersOf = new Map(nodes.flatMap((n) => (n.type === 'band' ? [[n.id, n.data.members] as const] : [])))
+    const expand = (id: string): string[] => membersOf.get(id) ?? [id]
+    const links = edges.flatMap((e) => {
+      const link = linkOf(e)
+      return expand(e.source).flatMap((a) => expand(e.target).filter((b) => b !== a).map((b) => ({ ...link, a, b })))
+    })
+    return { terminals, notes, portals, boards, edges: links }
   },
 
   setWorkspaces(workspaces) {
@@ -773,6 +814,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   removeNodes(ids) {
+    // Apagar uma banda não apaga os agentes: eles voltam ao canvas
+    for (const id of ids) if (get().nodes.some((n) => n.id === id && n.type === 'band')) get().dissolveBand(id)
     const gone = new Set(ids)
     const drafts = { ...get().drafts }
     for (const n of get().nodes) {
@@ -780,8 +823,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       window.spacepart.pty.kill(n.id)
       delete drafts[n.id]
     }
+    const remaining = get()
+      .nodes.filter((n) => !gone.has(n.id))
+      .map((n) => {
+        if (n.type !== 'band' || !n.data.members.some((m) => gone.has(m))) return n
+        const members = n.data.members.filter((m) => !gone.has(m))
+        return { ...n, data: { ...n.data, members, active: gone.has(n.data.active ?? '') ? members[0] : n.data.active } } as AppNode
+      })
+      .filter((n) => n.type !== 'band' || n.data.members.length > 0)
     set({
-      nodes: get().nodes.filter((n) => !gone.has(n.id)),
+      nodes: remaining,
       edges: get().edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
       drafts,
       focused: gone.has(get().focused ?? '') ? null : get().focused,
@@ -863,7 +914,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   setActivityOpen(activityOpen) {
-    set({ activityOpen, ...(activityOpen ? { activityUnread: 0 } : {}) })
+    set({ activityOpen, ...(activityOpen ? { activityUnread: 0, teamPanelOpen: false } : {}) })
   },
 
   setTeamsDialogOpen(teamsDialogOpen) {
@@ -915,6 +966,102 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setSaveTeamFrom(saveTeamFrom) {
     set({ saveTeamFrom })
+  },
+
+  // Painel da equipe e painel de atividade ocupam o mesmo lado: um fecha o outro
+  setTeamPanelOpen(teamPanelOpen) {
+    set({ teamPanelOpen, ...(teamPanelOpen ? { activityOpen: false } : {}) })
+  },
+
+  createBand(memberIds, title) {
+    const nodes = get().nodes
+    const terminals = memberIds
+      .map((id) => nodes.find((n): n is TerminalFlowNode => n.id === id && n.type === 'terminal'))
+      .filter((t): t is TerminalFlowNode => Boolean(t))
+    if (terminals.length === 0) return null
+    const ids = terminals.map((t) => t.id)
+    // Quem já estava noutra banda sai dela
+    const cleaned = nodes
+      .map((n) => (n.type === 'band' ? ({ ...n, data: { ...n.data, members: n.data.members.filter((m) => !ids.includes(m)) } } as AppNode) : n))
+      .filter((n) => n.type !== 'band' || n.data.members.length > 0)
+    const x = Math.min(...terminals.map((t) => t.position.x))
+    const y = Math.min(...terminals.map((t) => t.position.y))
+    const ordered = bandOrder(terminals, get().roles)
+    const id = newId('b')
+    const band = withNodeDefaults({
+      id,
+      type: 'band',
+      position: { x, y },
+      ...BAND_SIZE,
+      data: { title: uniqueTitle(title ?? nextDefaultTitle('Banda', nodes), nodes), members: ordered.map((t) => t.id), active: ordered[0].id }
+    })
+    set({
+      nodes: withBandVisibility([...cleaned.map((n) => ({ ...n, selected: false })), band]),
+      focused: ids.includes(get().focused ?? '') ? null : get().focused
+    })
+    return id
+  },
+
+  setBandActive(bandId, memberId) {
+    set({
+      nodes: get().nodes.map((n) =>
+        n.id === bandId && n.type === 'band' && n.data.members.includes(memberId) ? ({ ...n, data: { ...n.data, active: memberId } } as AppNode) : n
+      )
+    })
+    get().clearAttention(memberId)
+  },
+
+  addToBand(bandId, terminalId) {
+    const nodes = get().nodes
+    if (!nodes.some((n) => n.id === terminalId && n.type === 'terminal')) return
+    const updated = nodes
+      .map((n) => {
+        if (n.type !== 'band') return n
+        const members = n.data.members.filter((m) => m !== terminalId)
+        return { ...n, data: { ...n.data, members: n.id === bandId ? [...members, terminalId] : members } } as AppNode
+      })
+      .filter((n) => n.type !== 'band' || n.data.members.length > 0)
+    set({ nodes: withBandVisibility(updated) })
+  },
+
+  // Sai da banda e volta a ser um terminal no canvas, ao lado dela
+  removeFromBand(bandId, terminalId) {
+    const nodes = get().nodes
+    const band = nodes.find((n): n is BandFlowNode => n.id === bandId && n.type === 'band')
+    if (!band) return
+    const members = band.data.members.filter((m) => m !== terminalId)
+    if (members.length === 0) return get().dissolveBand(bandId)
+    const term = nodes.find((n) => n.id === terminalId)
+    const spot = term ? freeSpot({ x: band.position.x + nodeSize(band).width + 400, y: band.position.y + 200 }, nodeSize(term), nodes) : undefined
+    set({
+      nodes: withBandVisibility(
+        nodes.map((n) => {
+          if (n.id === bandId) return { ...n, data: { ...band.data, members, active: band.data.active === terminalId ? members[0] : band.data.active } } as AppNode
+          if (n.id === terminalId && spot) return { ...n, position: spot }
+          return n
+        })
+      )
+    })
+  },
+
+  // Desfaz a banda: os terminais voltam ao canvas, lado a lado onde ela estava
+  dissolveBand(bandId) {
+    const nodes = get().nodes
+    const band = nodes.find((n): n is BandFlowNode => n.id === bandId && n.type === 'band')
+    if (!band) return
+    let x = band.position.x
+    const places = new Map<string, XYPosition>()
+    for (const id of band.data.members) {
+      const t = nodes.find((n) => n.id === id)
+      if (!t) continue
+      places.set(id, { x, y: band.position.y })
+      x += nodeSize(t).width + GAP
+    }
+    set({
+      nodes: withBandVisibility(
+        nodes.filter((n) => n.id !== bandId).map((n) => (places.has(n.id) ? { ...n, position: places.get(n.id)! } : n))
+      )
+    })
   },
 
   openNewAgentDialog(position) {

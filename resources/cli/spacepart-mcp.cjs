@@ -82,6 +82,21 @@ const TOOLS = [
     }
   },
   {
+    name: 'spacepart_band',
+    description:
+      'Junta agentes ligados a você numa banda: um nó só no canvas, com a lista de quem está trabalhando. ' +
+      'Útil para organizar uma equipe grande em grupos (ex.: "Front", "Testes").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Nome da banda.' },
+        members: { type: 'array', items: { type: 'string' }, description: 'Nomes dos agentes (pelo menos dois).' }
+      },
+      required: ['name', 'members']
+    },
+    run: ({ name, members }) => request('banda', [String(name), ...(Array.isArray(members) ? members.map(String) : [])])
+  },
+  {
     name: 'spacepart_tasks',
     description:
       'Mostra o quadro de tarefas ligado a você: as etapas do fluxo (com o responsável de cada uma) e as tarefas em cada etapa.',

@@ -56,7 +56,8 @@ const send = (channel: string, ...args: unknown[]): void => {
 const bus = new AgentBus({
   activity: (a) => send(IPC.busActivity, a),
   noteAppend: (n) => send(IPC.noteAppend, n),
-  boardUpdate: (u) => send(IPC.boardUpdate, u)
+  boardUpdate: (u) => send(IPC.boardUpdate, u),
+  bandRequest: (r) => send(IPC.bandRequest, r)
 })
 
 let ptys: PtyManager

@@ -1,5 +1,5 @@
 import type { ReactFlowInstance, XYPosition } from '@xyflow/react'
-import { nodeSize, useWorkspace, type AppNode } from '../store/workspace'
+import { bandOf, nodeSize, useWorkspace, type AppNode } from '../store/workspace'
 
 const ZOOM_DURATION_MS = 300
 
@@ -12,6 +12,11 @@ export function viewportCenter(rf: ReactFlowInstance<AppNode>): XYPosition {
 
 // Aproxima a câmera para o nó em 100%, onde o terminal fica nítido e a seleção de texto é precisa.
 export function focusNode(rf: ReactFlowInstance<AppNode>, id: string): void {
+  const band = bandOf(useWorkspace.getState().nodes, id)
+  if (band) {
+    useWorkspace.getState().setBandActive(band.id, id)
+    id = band.id
+  }
   const node = rf.getNode(id)
   if (!node) return
   const w = node.width ?? node.measured?.width ?? 0
@@ -31,9 +36,7 @@ export function focusTerminal(rf: ReactFlowInstance<AppNode>, id: string): void 
     // Se nesse meio-tempo a pessoa abriu a paleta, um diálogo ou outro campo, não rouba o foco
     const active = document.activeElement
     if (active && active !== document.body && !active.closest('.react-flow__node')) return
-    document
-      .querySelector<HTMLTextAreaElement>(`.react-flow__node[data-id="${id}"] .xterm-helper-textarea`)
-      ?.focus()
+    document.querySelector<HTMLTextAreaElement>(`[data-terminal-id="${id}"] .xterm-helper-textarea`)?.focus()
   }, ZOOM_DURATION_MS + 20)
 }
 

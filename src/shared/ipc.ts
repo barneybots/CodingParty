@@ -222,7 +222,19 @@ export interface BoardNodeData {
   [key: string]: unknown
 }
 
-export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board'
+// ---------- Banda: vários terminais num nó só ----------
+
+// Os terminais da banda continuam sendo nós (escondidos no canvas); a banda mostra um de cada vez
+// e a lista de todos. Uma ligação com a banda vale para todos os membros.
+export interface BandNodeData {
+  title: string
+  members: string[]
+  // Membro mostrado agora
+  active?: string
+  [key: string]: unknown
+}
+
+export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band'
 
 export interface SavedNode {
   id: string
@@ -230,7 +242,7 @@ export interface SavedNode {
   position: { x: number; y: number }
   width?: number
   height?: number
-  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData | BoardNodeData
+  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData | BoardNodeData | BandNodeData
 }
 
 // ---------- Ligações com significado ----------
@@ -329,6 +341,13 @@ export interface SavedTeam {
 }
 
 // Mudança num quadro feita pelo bus (agente) ou pedida pela interface
+// Um agente pediu uma banda (spacepart banda): a interface cria
+export interface BandRequest {
+  workspaceId: string
+  title: string
+  members: string[]
+}
+
 export interface BoardUpdate {
   workspaceId: string
   boardId: string
@@ -388,6 +407,7 @@ export const IPC = {
   noteAppend: 'bus:note-append',
   boardUpdate: 'bus:board-update',
   boardAction: 'bus:board-action',
+  bandRequest: 'bus:band-request',
   teamsList: 'teams:list',
   teamsSave: 'teams:save',
   teamsRemove: 'teams:remove',

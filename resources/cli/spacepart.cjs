@@ -32,6 +32,8 @@ Uso:
   spacepart tarefa passar <nº> <agente> Entrega a tarefa a outro agente
   spacepart tarefa ver <nº>             Detalhes e histórico da tarefa
                                         (com mais de um quadro: --quadro <nome>)
+  spacepart banda "<nome>" <agente> <agente> [...]
+                                        Junta agentes ligados a você num nó só no canvas
   spacepart help                        Mostra esta ajuda
 
 Só terminais, notas, portals e quadros ligados no canvas podem ser usados.`

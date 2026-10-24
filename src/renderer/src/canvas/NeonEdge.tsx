@@ -130,7 +130,9 @@ function EdgeBadge({
     return `${n(source)}\u0001${n(target)}`
   })
   const [[sourceType, sourceTitle], [targetType, targetTitle]] = ends.split('\u0001').map((x) => x.split('\u0000'))
-  const betweenAgents = sourceType === 'terminal' && targetType === 'terminal'
+  // Banda conta como agente (a ligação vale para cada membro)
+  const isAgent = (type: string): boolean => type === 'terminal' || type === 'band'
+  const betweenAgents = isAgent(sourceType) && isAgent(targetType)
   const { setEdgeData, reverseEdge, onEdgesChange } = useWorkspace.getState()
 
   useEffect(() => {

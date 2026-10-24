@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC,
+  type BandRequest,
   type BoardAction,
   type BoardUpdate,
   type BusActivity,
@@ -80,6 +81,8 @@ const api = {
     onNoteAppend: (cb: (n: NoteAppend) => void): (() => void) => subscribe(IPC.noteAppend, cb),
     // Quadros de tarefas: as mudanças passam pelo bus, que entrega a tarefa a quem for a vez
     onBoardUpdate: (cb: (u: BoardUpdate) => void): (() => void) => subscribe(IPC.boardUpdate, cb),
+    // Um agente pediu uma banda (spacepart banda)
+    onBandRequest: (cb: (r: BandRequest) => void): (() => void) => subscribe(IPC.bandRequest, cb),
     boardAction: (workspaceId: string, boardId: string, action: BoardAction): void =>
       ipcRenderer.send(IPC.boardAction, workspaceId, boardId, action)
   },
