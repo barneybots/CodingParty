@@ -386,6 +386,61 @@
   border-color: var(--border-strong);
 }
 
+/* Diálogo que pode passar da altura da janela: rola por dentro */
+.dialog--scroll {
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+/* Tipo e modelo de cada membro da equipe */
+.team-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.team-member {
+  display: grid;
+  grid-template-columns: 1fr 180px 130px;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-member__name {
+  --role-color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.team-member__name::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--role-color);
+  box-shadow: 0 0 8px var(--role-color);
+}
+
+.team-member__select {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.team-member__select option {
+  background: var(--bg-elevated);
+}
+
+.team-member__warn {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: var(--neon-amber);
+}
+
 /* ---------- Tela inicial ---------- */
 .empty-state__logo {
   width: 64px;

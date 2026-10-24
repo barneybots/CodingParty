@@ -94,9 +94,13 @@ você está em outro, e ao voltar o terminal mostra tudo o que aconteceu.
 ### Equipes prontas
 
 Na tela inicial, no ícone de equipe da barra de baixo ou na paleta: Cérebro e executores, Dupla, Equipe de código,
-Caça ao bug ou App web. Em *Cérebro e executores*, o Cérebro é sempre um Claude Code (Sonnet) e os outros são do
-tipo que você escolher. Os agentes já vêm com papéis, ligados ao líder e dentro de um grupo, com nota de plano ou portal quando o modelo
-pede. Você escolhe o tipo de agente (Claude Code, OpenCode, Freebuff ou Codex) e a pasta do projeto.
+Caça ao bug ou App web. Os agentes já vêm com papéis, ligados ao líder e dentro de um grupo, com nota de plano ou
+portal quando o modelo pede.
+
+Você escolhe o tipo de cada agente (Claude Code, OpenCode, Freebuff ou Codex) e, nos Claude Code, o modelo. A fileira
+de tipos no alto troca todos de uma vez; depois dá para ajustar cada um, por exemplo o Líder em Claude Code e o
+Programador e o Testador em OpenCode. Em *Cérebro e executores*, o Cérebro já começa como Claude Code (Sonnet), porque
+a trava de "só coordena" só funciona no Claude Code.
 
 ### Atividade
 

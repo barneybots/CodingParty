@@ -353,11 +353,21 @@ try {
     await app.evaluate(`document.querySelector('.choice--primary').click()`)
     await sleep(400)
     await app.evaluate(`[...document.querySelectorAll('.team-card')].find(c => c.textContent.startsWith('Dupla')).click()`)
+    // Todos como Codex, depois só o Programador como OpenCode
     await app.evaluate(`[...document.querySelectorAll('.dialog .segmented__option')].find(b => b.textContent.includes('Codex')).click()`)
+    await sleep(200)
+    await app.evaluate(`(() => {
+      const s = document.querySelector('select[aria-label="Tipo de Programador"]')
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'opencode')
+      s.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await sleep(200)
+    await shot('equipe-por-agente')
     await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
     await sleep(1500)
     const counts = await store(`[s.nodes.filter(n => n.type === 'frame').length, s.nodes.filter(n => n.type === 'terminal').length, s.edges.length].join(',')`)
-    return { ok: counts === '1,2,1', detail: `grupos, terminais, ligações = ${counts}` }
+    const kinds = await store(`s.nodes.filter(n => n.type === 'terminal').map(n => n.data.title + ':' + n.data.kind).join(',')`)
+    return { ok: counts === '1,2,1' && kinds === 'Líder:codex,Programador:opencode', detail: `grupos, terminais, ligações = ${counts}; ${kinds}` }
   })
   await check('regente entra ligado a todos do grupo', async () => {
     await app.evaluate(`document.querySelector('.group-node__action').click()`)

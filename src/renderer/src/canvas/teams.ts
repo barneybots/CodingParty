@@ -6,7 +6,7 @@ export interface TeamTemplate {
   id: string
   name: string
   description: string
-  // kind/model fixam o tipo de um membro; sem eles, vale o tipo escolhido no diálogo
+  // kind/model: escolha inicial do membro no diálogo; sem eles, vale o tipo padrão
   members: { title: string; roleId: string; kind?: AgentKind; model?: ClaudeModel }[]
   // Nota ligada ao primeiro membro (o líder), com um ponto de partida
   note?: { title: string; text: string }
@@ -18,7 +18,7 @@ export const TEAMS: TeamTemplate[] = [
   {
     id: 'cerebro',
     name: 'Cérebro e executores',
-    description: 'Um Claude Code (Sonnet) só pensa e delega; os executores, do tipo escolhido, fazem o trabalho.',
+    description: 'Um Claude Code (Sonnet) só pensa e delega; os executores fazem o trabalho.',
     members: [
       { title: 'Cérebro', roleId: 'cerebro', kind: 'claude', model: 'sonnet' },
       { title: 'Programador', roleId: 'programador' },
@@ -92,22 +92,25 @@ const TERMINAL = { width: 640, height: 400 }
 const GAP = 60
 const COLUMNS = 2
 
+// Tipo (e modelo, no Claude Code) escolhido para cada membro, na ordem do modelo de equipe
+export interface MemberChoice {
+  kind: AgentKind
+  model?: ClaudeModel
+}
+
 // Monta as posições relativas: membros em grade (o líder primeiro), nota e portal embaixo.
-export function buildTeam(template: TeamTemplate, kind: AgentKind, cwd: string): TeamBlueprint {
-  const items: TeamItem[] = template.members.map((m, i) => ({
-    key: `m${i}`,
-    type: 'terminal',
-    x: (i % COLUMNS) * (TERMINAL.width + GAP),
-    y: Math.floor(i / COLUMNS) * (TERMINAL.height + GAP),
-    ...TERMINAL,
-    data: {
-      title: m.title,
-      kind: m.kind ?? kind,
-      cwd,
-      roleId: m.roleId,
-      ...((m.kind ?? kind) === 'claude' && m.model ? { model: m.model } : {})
+export function buildTeam(template: TeamTemplate, choices: MemberChoice[], cwd: string): TeamBlueprint {
+  const items: TeamItem[] = template.members.map((m, i) => {
+    const { kind, model } = choices[i] ?? { kind: m.kind ?? 'claude', model: m.model }
+    return {
+      key: `m${i}`,
+      type: 'terminal',
+      x: (i % COLUMNS) * (TERMINAL.width + GAP),
+      y: Math.floor(i / COLUMNS) * (TERMINAL.height + GAP),
+      ...TERMINAL,
+      data: { title: m.title, kind, cwd, roleId: m.roleId, ...(kind === 'claude' && model ? { model } : {}) }
     }
-  }))
+  })
   const links: [string, string][] = items.slice(1).map((m) => ['m0', m.key])
 
   let bottom = Math.ceil(template.members.length / COLUMNS) * (TERMINAL.height + GAP)
