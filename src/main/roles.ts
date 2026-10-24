@@ -118,9 +118,12 @@ export function loadRoles(): Role[] {
   return (cache = DEFAULT_ROLES)
 }
 
+// Temporário próprio por gravação (duas gravações seguidas não disputam o mesmo arquivo)
+let saveSeq = 0
+
 export async function saveRoles(roles: Role[]): Promise<void> {
   cache = roles
-  const tmp = file() + '.tmp'
+  const tmp = `${file()}.${++saveSeq}.tmp`
   await writeFile(tmp, JSON.stringify(roles, null, 2), 'utf8')
   await rename(tmp, file())
 }

@@ -56,10 +56,13 @@ export function peekWorkspace(id: string): WorkspaceFile | null {
 }
 
 // Escreve num arquivo temporário e renomeia: se o app fechar no meio, o arquivo antigo fica inteiro.
+// Cada gravação usa o próprio temporário: duas ao mesmo tempo não disputam o mesmo arquivo.
+let saveSeq = 0
+
 export async function saveWorkspace(id: string, ws: WorkspaceFile): Promise<void> {
   assertId(id)
   await mkdir(dir(), { recursive: true })
-  const tmp = fileFor(id) + '.tmp'
+  const tmp = `${fileFor(id)}.${++saveSeq}.tmp`
   await writeFile(tmp, JSON.stringify(ws, null, 2), 'utf8')
   await rename(tmp, fileFor(id))
 }
@@ -67,7 +70,7 @@ export async function saveWorkspace(id: string, ws: WorkspaceFile): Promise<void
 export function saveWorkspaceSync(id: string, ws: WorkspaceFile): void {
   assertId(id)
   mkdirSync(dir(), { recursive: true })
-  const tmp = fileFor(id) + '.tmp'
+  const tmp = `${fileFor(id)}.${++saveSeq}.tmp`
   writeFileSync(tmp, JSON.stringify(ws, null, 2), 'utf8')
   renameSync(tmp, fileFor(id))
 }

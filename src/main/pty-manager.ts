@@ -37,6 +37,8 @@ export interface SpawnContext {
   mcpConfigFor(terminalId: string): string
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
+  // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
+  openCodeConfigFor(terminalId: string, briefingFile: string): string
   // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
   claudeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
   // Caminho do executável (.exe/.cmd) no PATH dos terminais, ou null se não estiver instalado
@@ -162,6 +164,9 @@ interface LocalAgent {
   // false quando o agente não está instalado (aí não há a quem mandar o briefing)
   running: boolean
   resumed: boolean
+  // O agente já abre com as instruções (não precisam ir com a primeira mensagem)
+  briefed: boolean
+  env?: Record<string, string>
 }
 
 // Comando que cada tipo de agente executa dentro do PowerShell local.
@@ -176,7 +181,7 @@ function localAgentCommand(
   ctx: SpawnContext
 ): LocalAgent {
   const bin = AGENT_BINARIES[kind]
-  if (!bin) return { command: null, running: false, resumed: false }
+  if (!bin) return { command: null, running: false, resumed: false, briefed: false }
 
   // Chama o .exe/.cmd direto: o atalho .ps1 do npm é bloqueado pela política padrão do PowerShell
   const exe = ctx.findExecutable(bin)
@@ -187,7 +192,7 @@ function localAgentCommand(
       'Depois clique em ↻ no cabeçalho para reiniciar este terminal.'
     ]
     const command = lines.map((l) => `Write-Host ${psQuote(l)} -ForegroundColor Yellow`).join('; ')
-    return { command, running: false, resumed: false }
+    return { command, running: false, resumed: false, briefed: false }
   }
 
   const parts = [`& ${psQuote(exe)}`]
@@ -222,8 +227,17 @@ function localAgentCommand(
       parts.push('--allowedTools', psQuote('mcp__spacepart'), psQuote('Bash(spacepart:*)'))
     }
     parts.push('--mcp-config', psQuote(ctx.mcpConfigFor(id)))
+    return { command: parts.join(' '), running: true, resumed, briefed: true }
   }
-  return { command: parts.join(' '), running: true, resumed }
+  // O OpenCode lê uma configuração extra (OPENCODE_CONFIG), somada à da pessoa: instruções e o
+  // servidor MCP do SpacePart chegam já na abertura, mesmo que a pessoa digite direto no terminal.
+  // Se a pessoa já usa OPENCODE_CONFIG, não mexe: as instruções vão com a primeira mensagem.
+  if (kind === 'opencode' && !Object.keys(ctx.baseEnv).some((k) => k.toUpperCase() === 'OPENCODE_CONFIG')) {
+    const briefing = ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role, ctx))
+    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing) }
+    return { command: parts.join(' '), running: true, resumed, briefed: true, env }
+  }
+  return { command: parts.join(' '), running: true, resumed, briefed: false }
 }
 
 interface Launch {
@@ -233,6 +247,8 @@ interface Launch {
   // Agente iniciado de fato e se continuou uma conversa (decide se vai o briefing digitado)
   agentRunning: boolean
   resumed: boolean
+  // Instruções já entregues na abertura
+  briefed?: boolean
 }
 
 const MISSING_REMOTE_TOOL: Record<string, string[]> = {
@@ -291,8 +307,10 @@ function launchFor(
       return {
         file: resolveShell(),
         args: ['-NoLogo', '-NoExit', '-Command', local.command ? `${UTF8_INIT}; ${local.command}` : UTF8_INIT],
+        env: local.env,
         agentRunning: local.running,
-        resumed: local.resumed
+        resumed: local.resumed,
+        briefed: local.briefed
       }
     }
     case 'wsl': {
@@ -377,12 +395,11 @@ export class PtyManager {
     )
     this.sessions.set(id, s)
 
-    // Sem flag de instruções (Codex, OpenCode, Freebuff e qualquer agente remoto), o briefing vai
-    // junto com a primeira mensagem que o agente receber pelo SpacePart. Nada é digitado às cegas:
+    // Sem instruções na abertura (Codex, Freebuff e qualquer agente remoto), o briefing vai junto
+    // com a primeira mensagem que o agente receber pelo SpacePart. Nada é digitado às cegas:
     // o agente pode estar numa tela de login ou de boas-vindas, onde um Enter faria outra coisa.
     // Não há briefing se o agente não abriu nem se a conversa foi retomada (ele já recebeu).
-    const needsBriefing =
-      kind !== 'shell' && launch.agentRunning && !launch.resumed && (kind !== 'claude' || where.type !== 'local')
+    const needsBriefing = kind !== 'shell' && launch.agentRunning && !launch.resumed && !launch.briefed
     if (needsBriefing) {
       const base = where.type === 'ssh' || where.type === 'docker' ? this.ctx.remoteInstructions : this.ctx.agentInstructions
       s.pendingBriefing = agentBriefing(base, role, this.ctx)

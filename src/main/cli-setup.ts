@@ -176,11 +176,37 @@ export function setupCli(
     return file
   }
 
+  // Para o OpenCode: as instruções (por arquivo) e o mesmo servidor MCP, no formato dele.
+  // Ele soma este arquivo à configuração da pessoa, então modelo e permissões dela continuam valendo.
+  const openCodeConfigFor = (terminalId: string, briefingFile: string): string => {
+    const file = join(mcpDir, `${terminalId}.opencode.json`)
+    const config = {
+      $schema: 'https://opencode.ai/config.json',
+      instructions: [briefingFile],
+      mcp: {
+        spacepart: {
+          type: 'local',
+          command: [process.execPath, cliScript('spacepart-mcp.cjs')],
+          environment: {
+            ELECTRON_RUN_AS_NODE: '1',
+            SPACEPART_BUS: bus.pipePath,
+            SPACEPART_TOKEN: bus.token,
+            SPACEPART_TERMINAL_ID: terminalId
+          },
+          enabled: true
+        }
+      }
+    }
+    writeFileSync(file, JSON.stringify(config, null, 2))
+    return file
+  }
+
   return {
     binDir,
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
     mcpConfigFor,
+    openCodeConfigFor,
     briefingFileFor,
     claudeSessions,
     findExecutable,

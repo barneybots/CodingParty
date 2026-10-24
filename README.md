@@ -201,7 +201,10 @@ O Claude Code abre com o servidor MCP `spacepart` configurado, com as mesmas aç
 
 - **Claude Code no Windows:** instruções do SpacePart e do papel via `--append-system-prompt-file`, MCP via
   `--mcp-config`. Com a opção ligada nas Configurações, `spacepart` e as ferramentas `spacepart_*` ficam liberadas.
-- **Codex, OpenCode, Freebuff e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
+- **OpenCode no Windows:** abre com uma configuração extra (`OPENCODE_CONFIG`), somada à sua, com as instruções
+  do SpacePart e do papel e o servidor MCP `spacepart`. Funciona mesmo se você digitar direto no terminal dele.
+  Se você já usa `OPENCODE_CONFIG`, o app não mexe e as instruções vão com a primeira mensagem.
+- **Codex, Freebuff e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
   recebe pelo SpacePart (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
   login, onde um Enter faria outra coisa.
 - **Agente não instalado:** o terminal mostra como instalar. O SpacePart chama o executável do agente direto

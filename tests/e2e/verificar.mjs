@@ -319,6 +319,24 @@ try {
       detail: `abriram: ${opened.join(', ') || 'nenhum'}; Codex ${missing('Codex') ? 'mostra instalação' : 'sem aviso'}`
     }
   })
+  await check('OpenCode abre com as instruções e o MCP do SpacePart', async () => {
+    const file = P('perfil', 'mcp', 't-opencode.opencode.json')
+    if (!existsSync(file)) return { ok: false, detail: 'sem configuração do OpenCode' }
+    const config = JSON.parse(read(file))
+    const briefing = read(config.instructions?.[0] ?? '')
+    // O mesmo comando que o OpenCode usa para ligar o servidor MCP, falando com o app de verdade
+    const list = execFileSync('cmd.exe', ['/d', '/c', 'opencode', 'mcp', 'list'], {
+      cwd: P('proj'),
+      env: { ...process.env, OPENCODE_CONFIG: file },
+      encoding: 'utf8',
+      timeout: 60_000
+    }).replace(/\x1b\[[0-9;]*m/g, '')
+    const connected = /spacepart\s+connected/.test(list)
+    return {
+      ok: briefing.includes('Você está rodando dentro do SpacePart') && connected,
+      detail: `instruções ${briefing ? 'ok' : 'faltando'}; MCP ${connected ? 'conectado' : 'falhou'}`
+    }
+  })
   await check('modo cartão com o canvas afastado', async () => {
     const cards = await app.evaluate(`document.querySelectorAll('.agent-card').length`)
     await shot('agentes-cartoes')
