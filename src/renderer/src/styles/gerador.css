@@ -1,0 +1,321 @@
+/* Gerador de imagens (ComfyUI): prévia grande, galeria, prompt e receita */
+
+.gen-node {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.gen-node.is-selected,
+.gen-node:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--ring), var(--shadow-md);
+}
+
+.gen-node.is-busy:not(.is-selected):not(:focus-within) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+}
+
+.gen-node__icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* Estado do ComfyUI no cabeçalho; clicar confere de novo */
+.gen-node__comfy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.gen-node__comfy:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.gen-node__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.gen-node__comfy.is-ok .gen-node__dot {
+  background: var(--success);
+}
+
+.gen-node__comfy.is-off {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.gen-node__comfy.is-off .gen-node__dot {
+  background: var(--danger);
+}
+
+.gen-node__preview {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 10px 10px 0;
+  border-radius: var(--radius-sm);
+  background: var(--term-bg);
+  overflow: hidden;
+}
+
+.gen-node__image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+
+.gen-node__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 300px;
+  padding: 16px;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.gen-node__empty--help strong {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.gen-node__empty--help span {
+  color: var(--text-muted);
+}
+
+/* Andamento por cima da prévia */
+.gen-node__progress {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.gen-node__progress > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gen-node__spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: gen-spin 0.8s linear infinite;
+}
+
+@keyframes gen-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.gen-node__cancel {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.gen-node__error {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 14%, var(--bg-elevated));
+  color: var(--error-text);
+  font-size: 12px;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.gen-node__error > span {
+  flex: 1;
+}
+
+/* Galeria: as imagens mais novas primeiro */
+.gen-node__strip {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  margin: 8px 10px 0;
+  overflow-x: auto;
+}
+
+.gen-node__thumb,
+.gen-node__more-images {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--term-bg);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.gen-node__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gen-node__thumb.is-active {
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+
+.gen-node__more-images {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.gen-node__form {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.gen-node__prompt {
+  height: 68px;
+  padding: 8px 10px;
+  resize: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.gen-node__prompt:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.gen-node__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gen-node__select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.gen-node__select--size {
+  flex: 0 1 150px;
+}
+
+.gen-node__more {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.gen-node__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.gen-node__field--wide {
+  grid-column: 1 / -1;
+}
+
+.gen-node__field .input {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.gen-node__field textarea.input {
+  height: auto;
+  padding: 6px 8px;
+  resize: none;
+  font: inherit;
+  font-size: 12px;
+}
+
+.gen-node__go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+}
+
+/* Configurações: estado da conexão com o ComfyUI */
+.comfy-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.comfy-status--ok {
+  color: var(--success);
+}
+
+.comfy-status--off {
+  color: var(--danger);
+}

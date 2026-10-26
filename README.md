@@ -25,7 +25,8 @@ npm run dev
 
 `npm run verificar` abre o app num perfil separado (sem tocar nos seus workspaces), usa os recursos como uma pessoa
 faria e confere o resultado: AgentBus e CLI, portals, MCP, Composer, paleta, atividade, copiar/colar, fonte, grupos,
-avisos, andares em git worktree, os agentes abrindo, modo cartão, equipes, regente, desenhos, terminais remotos
+avisos, andares em git worktree, os agentes abrindo, modo cartão, equipes, regente, desenhos, gerador de imagens
+(com um ComfyUI de mentira: receita, imagem salva, `spacepart gerar` e o aviso de ComfyUI fora do ar), terminais remotos
 (com ssh/docker/wsl de mentira), mouse com zoom, temas e cor de destaque (inclusive a passagem do tema antigo para o
 novo), botões da janela, encaixe ao arrastar com e sem `Ctrl`, tela de carregamento e log sem erros. Nenhuma mensagem vai para
 agentes de IA, então não gasta limite de nenhuma conta. Para testar o app empacotado:
@@ -285,6 +286,32 @@ mostra o texto e os elementos interativos numerados (`[3] botão "Entrar"`), e d
 `tecla`, `abrir` e `print` agem nela com cliques e teclas de verdade. Pelo MCP, a ferramenta é `spacepart_portal`.
 Cada portal roda isolado, sem acesso ao app nem ao computador.
 
+### Gerador de imagens (ComfyUI)
+
+O botão de imagem na barra (ou *Novo gerador de imagens* na paleta e no botão direito do canvas) cria um nó que gera
+imagens no [ComfyUI](https://github.com/Comfy-Org/ComfyUI) rodando no seu computador. O SpacePart só conversa com ele
+pela API HTTP (padrão `http://127.0.0.1:8188`, muda nas Configurações → Imagens); nenhum código do ComfyUI roda dentro
+do app.
+
+- **No nó:** escreva o prompt (em inglês funciona melhor), escolha o modelo (os `.safetensors` da pasta
+  `ComfyUI/models/checkpoints`) e o tamanho, e clique em **Gerar** (ou `Ctrl+Enter`). No ⚙ ficam o que evitar
+  (prompt negativo), passos, CFG e seed. A imagem nova aparece grande, com a galeria das anteriores embaixo; duplo
+  clique abre no visualizador do Windows. O menu `⋯` mostra na pasta, copia o caminho, põe a imagem no canvas como
+  arquivo ou tira da galeria (o arquivo continua no disco).
+- **Agentes:** ligue um agente ao gerador e ele gera com `spacepart gerar <gerador> "<prompt>"` (ou a ferramenta
+  MCP `spacepart_generate_image`). O pedido entra na fila na hora; quando a imagem fica pronta, o caminho chega ao
+  agente como mensagem `[SpacePart]`, e um Claude Code consegue abrir o arquivo e conferir o resultado antes de
+  pedir outra versão. Numa ligação só leitura, o agente vê as imagens no `spacepart list`, mas não gera.
+- **Fila:** cada gerador gera uma imagem por vez; dá para pedir mais enquanto uma está rodando, e **Cancelar** para o
+  que estiver rodando e esvazia a fila. Apagar o nó também cancela.
+- **Onde ficam:** em `Imagens\SpacePart`, com o nome do gerador, a data e a seed no nome do arquivo.
+- **O estado do ComfyUI** aparece no cabeçalho do nó (clique para conferir de novo) e nas Configurações, com a placa
+  de vídeo, a memória e quantos modelos ele tem.
+
+Por enquanto a receita é a de texto para imagem padrão (modelo → prompt → KSampler `dpmpp_2m` / `karras` → imagem),
+que serve para modelos SD 1.5 e SDXL. Em placas com 6 GB ou menos, SD 1.5 em 512 × 512 é o mais rápido.
+Geradores ainda não entram nas equipes salvas nem nas partituras.
+
 ### Grupos como equipe
 
 Um grupo com terminais dentro ganha dois botões no título:
@@ -368,6 +395,8 @@ spacepart tarefa mover <nº> <etapa>
 spacepart tarefa passar <nº> <agente>
 spacepart tarefa ver <nº>              detalhes e histórico
 spacepart banda "<nome>" <agente> <agente>   junta agentes ligados a você numa banda
+spacepart gerar <gerador> "<prompt>" [--negativo "<texto>"] [--tamanho 512x768] [--seed <nº>] [--passos <nº>]
+                                       gera uma imagem; o caminho chega numa mensagem quando ficar pronta
 ```
 
 ### Ferramentas MCP
@@ -375,7 +404,7 @@ spacepart banda "<nome>" <agente> <agente>   junta agentes ligados a você numa 
 O Claude Code e o OpenCode abrem com o servidor MCP `spacepart` configurado, com as mesmas ações como ferramentas
 nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note`,
 `spacepart_portal`, `spacepart_tasks`, `spacepart_task_create`, `spacepart_task_done`, `spacepart_task_failed` e
-`spacepart_task_move` e `spacepart_band`.
+`spacepart_task_move`, `spacepart_band` e `spacepart_generate_image`.
 
 ### Como cada agente recebe as instruções
 
@@ -413,13 +442,15 @@ src/main/          processo principal
   pty-manager      um processo de terminal (node-pty) por nó, local ou remoto, histórico e detecção de trabalho
   bus              AgentBus: servidor local (named pipe) que roteia as mensagens
   portals          ações dos agentes dentro das páginas (ler, clicar, digitar, print)
+  comfy            cliente HTTP do ComfyUI (estado, receita de texto para imagem, fila, download)
+  generators       fila de cada gerador de imagens e as imagens salvas em Imagens\SpacePart
   floors           andares: cópias do workspace em git worktrees
   cli-setup        instala o comando spacepart e a configuração MCP
   roles            papéis padrão e roles.json
   workspace-store  leitura e gravação dos workspaces
 src/preload/       API segura exposta ao React (window.spacepart)
 src/renderer/      interface React
-  canvas/          canvas (React Flow), nós (terminal, nota, grupo, portal, desenho), ligações, encaixe
+  canvas/          canvas (React Flow), nós (terminal, nota, grupo, portal, gerador, desenho), ligações, encaixe
                    ao arrastar (snap.ts), ferramentas de desenho, barra, paleta, atalhos
   composer/        Prompt Composer e menções
   dialogs/         gerenciador de papéis e criação de andares

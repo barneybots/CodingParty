@@ -8,8 +8,11 @@ import {
   type ChatEntry,
   type BoardUpdate,
   type BusActivity,
+  type ComfyStatus,
   type FileInfo,
   type FloorResult,
+  type GeneratorEvent,
+  type GeneratorRun,
   type GuardRequest,
   type NoteAppend,
   type Prefs,
@@ -176,6 +179,19 @@ const api = {
     info: (path: string): Promise<FileInfo> => ipcRenderer.invoke(IPC.fileInfo, path),
     reveal: (path: string): void => ipcRenderer.send(IPC.fileReveal, path),
     open: (path: string): void => ipcRenderer.send(IPC.fileOpen, path)
+  },
+
+  // Geradores de imagem: falam com o ComfyUI pelo processo main
+  generator: {
+    // Sem endereço, usa o das Configurações
+    status: (url?: string): Promise<ComfyStatus> => ipcRenderer.invoke(IPC.comfyStatus, url),
+    // Devolve quantos pedidos há na frente na fila do nó
+    run: (run: GeneratorRun): Promise<number> => ipcRenderer.invoke(IPC.generatorRun, run),
+    cancel: (nodeId: string): void => ipcRenderer.send(IPC.generatorCancel, nodeId),
+    // Imagem reduzida (data URL) para mostrar no nó
+    image: (path: string, maxWidth: number): Promise<string | null> => ipcRenderer.invoke(IPC.generatorImage, path, maxWidth),
+    openFolder: (): void => ipcRenderer.send(IPC.generatorFolder),
+    onUpdate: (cb: (e: GeneratorEvent) => void): (() => void) => subscribe(IPC.generatorUpdate, cb)
   },
 
   // Abre uma pasta do computador no Explorador de Arquivos

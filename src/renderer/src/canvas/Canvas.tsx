@@ -36,6 +36,7 @@ import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
 import { FileNode } from './FileNode'
 import { FocusView } from './FocusView'
+import { GeneratorNode } from './GeneratorNode'
 import { GuardPrompt } from './GuardPrompt'
 import { PartituraExportDialog, PartituraImportDialog, startImport } from './PartituraDialogs'
 import { PortalNode } from './PortalNode'
@@ -59,7 +60,8 @@ const nodeTypes = {
   shape: ShapeNode,
   board: BoardNode,
   band: BandNode,
-  file: FileNode
+  file: FileNode,
+  generator: GeneratorNode
 }
 
 // Quem pode ser ligado a quem: terminais com terminais, notas, portals e quadros
@@ -75,7 +77,10 @@ const CONNECTABLE = new Set([
   'band-board',
   // Arquivo: o agente ligado vê o caminho no spacepart list
   'file-terminal',
-  'band-file'
+  'band-file',
+  // Gerador de imagens: o agente ligado gera com spacepart gerar
+  'generator-terminal',
+  'band-generator'
 ])
 const edgeTypes = { neon: NeonEdge }
 
@@ -351,6 +356,9 @@ function CanvasInner(): React.JSX.Element {
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addBoard(p))}>
             Novo quadro de tarefas aqui
+          </button>
+          <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGenerator(p))}>
+            Novo gerador de imagens aqui
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGroup(p))}>
             Novo grupo aqui

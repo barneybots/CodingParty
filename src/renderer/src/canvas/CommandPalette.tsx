@@ -40,6 +40,8 @@ function Palette(): React.JSX.Element {
       { id: 'group-sel', group: 'Criar', label: 'Agrupar seleção', hint: 'Ctrl+Shift+G', run: () => ws.groupSelection() },
       { id: 'new-portal', group: 'Criar', label: 'Novo portal (página web)', run: () => ws.addPortal(viewportCenter(rf)) },
       { id: 'new-board', group: 'Criar', label: 'Novo quadro de tarefas (fluxo)', run: () => ws.addBoard(viewportCenter(rf)) },
+      { id: 'new-generator', group: 'Criar', label: 'Novo gerador de imagens (ComfyUI)', run: () => ws.addGenerator(viewportCenter(rf)) },
+      { id: 'images-folder', group: 'Ver', label: 'Abrir a pasta das imagens geradas', run: () => window.spacepart.generator.openFolder() },
       {
         id: 'new-band',
         group: 'Criar',
@@ -96,7 +98,7 @@ function Palette(): React.JSX.Element {
       } else if (n.type !== 'shape') {
         list.push({
           id: `go-${n.id}`,
-          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros', band: 'Bandas', file: 'Arquivos' }[n.type],
+          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros', band: 'Bandas', file: 'Arquivos', generator: 'Geradores' }[n.type],
           label: `Ir para ${n.data.title}`,
           run: () => focusNode(rf, n.id)
         })

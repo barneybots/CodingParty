@@ -43,6 +43,8 @@ export interface Prefs {
   accent: AccentId
   terminalFont: string
   terminalSize: TerminalSizePref
+  // Endereço do ComfyUI que os geradores de imagem usam
+  comfyUrl: string
 }
 
 export type ThemeId = 'preto' | 'grafite' | 'claro'
@@ -79,7 +81,8 @@ export const DEFAULT_PREFS: Prefs = {
   theme: 'preto',
   accent: 'branco',
   terminalFont: 'Cascadia Code',
-  terminalSize: 'normal'
+  terminalSize: 'normal',
+  comfyUrl: 'http://127.0.0.1:8188'
 }
 
 // Temas das versões antigas passam para os novos: Neon vira Preto, Escuro sóbrio vira Grafite.
@@ -290,7 +293,87 @@ export interface FileInfo {
   image?: string
 }
 
-export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band' | 'file'
+// ---------- Gerador de imagens (ComfyUI) ----------
+
+// Receita de texto para imagem: o que vai para o ComfyUI a cada geração
+export interface GeneratorSettings {
+  prompt: string
+  negative: string
+  // Arquivo do modelo na pasta models/checkpoints do ComfyUI; vazio = o primeiro que houver
+  checkpoint: string
+  width: number
+  height: number
+  steps: number
+  cfg: number
+  // -1 = aleatória a cada geração
+  seed: number
+}
+
+export interface GeneratorNodeData extends GeneratorSettings {
+  title: string
+  // Imagens geradas (caminhos no disco), a mais nova primeiro
+  images: string[]
+  [key: string]: unknown
+}
+
+export const DEFAULT_GENERATOR: GeneratorSettings = {
+  prompt: '',
+  negative: 'text, watermark, signature, blurry, lowres, deformed, bad anatomy',
+  checkpoint: '',
+  width: 512,
+  height: 512,
+  steps: 20,
+  cfg: 7,
+  seed: -1
+}
+
+// Tamanhos oferecidos no nó: os de 512 são o certo para modelos SD 1.5; os maiores, para SDXL
+export const IMAGE_SIZES: { width: number; height: number; label: string }[] = [
+  { width: 512, height: 512, label: '512 × 512 (quadrada)' },
+  { width: 512, height: 768, label: '512 × 768 (retrato)' },
+  { width: 768, height: 512, label: '768 × 512 (paisagem)' },
+  { width: 768, height: 768, label: '768 × 768' },
+  { width: 1024, height: 1024, label: '1024 × 1024 (SDXL)' },
+  { width: 832, height: 1216, label: '832 × 1216 (SDXL retrato)' },
+  { width: 1216, height: 832, label: '1216 × 832 (SDXL paisagem)' }
+]
+
+// O que o app sabe do ComfyUI (Configurações e o nó Gerador)
+export interface ComfyStatus {
+  ok: boolean
+  url: string
+  checkpoints: string[]
+  // Placa de vídeo e memória dela (MB), quando o ComfyUI informa
+  device?: string
+  vramMB?: number
+  error?: string
+}
+
+// Pedido de geração: da interface (botão Gerar) ou de um agente (spacepart gerar)
+export interface GeneratorRun {
+  workspaceId: string
+  nodeId: string
+  title: string
+  settings: GeneratorSettings
+  // Nome do agente que pediu (sem isso, foi a pessoa)
+  by?: string
+}
+
+// Andamento de um gerador. pending: pedidos ainda não terminados (inclui o que está rodando).
+export interface GeneratorEvent {
+  workspaceId: string
+  nodeId: string
+  state: 'queued' | 'running' | 'done' | 'error' | 'canceled'
+  pending: number
+  startedAt?: number
+  images?: string[]
+  error?: string
+  // Pedido de um agente: o prompt dele aparece no nó
+  prompt?: string
+  by?: string
+}
+
+export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band' | 'file' | 'generator'
 
 export interface SavedNode {
   id: string
@@ -298,7 +381,16 @@ export interface SavedNode {
   position: { x: number; y: number }
   width?: number
   height?: number
-  data: TerminalNodeData | NoteNodeData | GroupNodeData | PortalNodeData | ShapeNodeData | BoardNodeData | BandNodeData | FileNodeData
+  data:
+    | TerminalNodeData
+    | NoteNodeData
+    | GroupNodeData
+    | PortalNodeData
+    | ShapeNodeData
+    | BoardNodeData
+    | BandNodeData
+    | FileNodeData
+    | GeneratorNodeData
 }
 
 // ---------- Ligações com significado ----------
@@ -364,6 +456,7 @@ export interface Topology {
   portals: { id: string; title: string; url: string }[]
   boards: ({ id: string } & BoardNodeData)[]
   files?: { id: string; title: string; path: string }[]
+  generators?: { id: string; title: string; settings: GeneratorSettings; images: string[] }[]
   // a → b; kind "comanda": a manda em b. readOnly: o terminal só lê a nota/portal/quadro
   edges: { a: string; b: string; kind?: EdgeKind; readOnly?: boolean }[]
 }
@@ -469,7 +562,7 @@ export type BoardAction =
 export interface BusActivity {
   from: string
   to: string
-  kind: 'message' | 'note' | 'portal' | 'task'
+  kind: 'message' | 'note' | 'portal' | 'task' | 'image'
   // Trecho do que aconteceu (texto da mensagem, linha da nota, ação no portal)
   summary: string
 }
@@ -542,6 +635,12 @@ export const IPC = {
   brainRecent: 'brain:recent',
   brainRead: 'brain:read',
   brainOpen: 'brain:open',
+  comfyStatus: 'gen:comfy-status',
+  generatorRun: 'gen:run',
+  generatorCancel: 'gen:cancel',
+  generatorUpdate: 'gen:update',
+  generatorImage: 'gen:image',
+  generatorFolder: 'gen:open-folder',
   openLogs: 'log:open-folder',
   openFolder: 'shell:open-folder'
 } as const

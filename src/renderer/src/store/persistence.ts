@@ -1,4 +1,4 @@
-import type { BoardUpdate, FloorResult, WorkspaceMeta } from '@shared/ipc'
+import type { FloorResult, SavedNode, WorkspaceMeta } from '@shared/ipc'
 import { applyTheme } from '../components/theme'
 import { useWorkspace } from './workspace'
 
@@ -96,25 +96,40 @@ export async function initWorkspace(): Promise<void> {
   })
   api().bus.onBoardUpdate((u) => {
     if (u.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyBoardUpdate(u)
-    else saveBoardInBackground(u)
+    else patchInBackground(u.workspaceId, u.boardId, 'board', (data) => ({ ...data, tasks: u.data.tasks, nextId: u.data.nextId }))
+  })
+  // Imagens prontas num workspace que não está aberto também entram na galeria do gerador
+  api().generator.onUpdate((e) => {
+    if (e.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyGeneratorEvent(e)
+    else if (e.state === 'done' && e.images?.length) {
+      patchInBackground(e.workspaceId, e.nodeId, 'generator', (data) => ({
+        ...data,
+        images: [...e.images!, ...((data as { images?: string[] }).images ?? [])].slice(0, 60)
+      }))
+    }
   })
   api().pty.onUsage((report) => useWorkspace.getState().setUsage(report))
   api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
 }
 
-// Tarefas mudaram num workspace que não está aberto (os agentes dele continuam trabalhando):
-// grava direto no arquivo dele, uma gravação por vez.
+// Um nó mudou num workspace que não está aberto (tarefas de um quadro, imagens de um gerador:
+// os agentes dele continuam trabalhando). Grava direto no arquivo dele, uma gravação por vez.
 let backgroundSaves: Promise<void> = Promise.resolve()
-function saveBoardInBackground(u: BoardUpdate): void {
+function patchInBackground(
+  workspaceId: string,
+  nodeId: string,
+  type: SavedNode['type'],
+  patch: (data: SavedNode['data']) => SavedNode['data']
+): void {
   backgroundSaves = backgroundSaves
     .then(async () => {
-      const ws = await api().workspace.load(u.workspaceId)
-      const node = ws?.nodes.find((n) => n.id === u.boardId && n.type === 'board')
+      const ws = await api().workspace.load(workspaceId)
+      const node = ws?.nodes.find((n) => n.id === nodeId && n.type === type)
       if (!ws || !node) return
-      node.data = { ...node.data, tasks: u.data.tasks, nextId: u.data.nextId }
-      await api().workspace.save(u.workspaceId, ws)
+      node.data = patch(node.data)
+      await api().workspace.save(workspaceId, ws)
     })
-    .catch((err: unknown) => api().log.error(`Falha ao salvar o quadro em segundo plano: ${String(err)}`))
+    .catch((err: unknown) => api().log.error(`Falha ao salvar em segundo plano: ${String(err)}`))
 }
 
 async function openWorkspace(meta: WorkspaceMeta): Promise<void> {

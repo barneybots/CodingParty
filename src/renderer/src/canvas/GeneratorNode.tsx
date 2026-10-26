@@ -1,0 +1,310 @@
+import { memo, useEffect, useRef, useState } from 'react'
+import { NodeResizer, type NodeProps } from '@xyflow/react'
+import { IMAGE_SIZES, type GeneratorNodeData, type GeneratorSettings } from '@shared/ipc'
+import { Icon } from '../components/Icon'
+import { nodeSize, useWorkspace, type GeneratorFlowNode } from '../store/workspace'
+import { EditableTitle } from './EditableTitle'
+import { NodeHandles } from './NodeHandles'
+import { NodeMenu } from './NodeMenu'
+
+const STRIP_MAX = 12
+
+// Imagens reduzidas já carregadas (caminho e largura → data URL)
+const imageCache = new Map<string, string | null>()
+
+function useImage(path: string | undefined, width: number): string | null {
+  const key = path ? `${width}|${path}` : ''
+  const [src, setSrc] = useState<string | null>(() => imageCache.get(key) ?? null)
+  useEffect(() => {
+    if (!path) return setSrc(null)
+    if (imageCache.has(key)) return setSrc(imageCache.get(key)!)
+    let alive = true
+    window.spacepart.generator.image(path, width).then((url) => {
+      if (imageCache.size > 200) imageCache.clear()
+      imageCache.set(key, url)
+      if (alive) setSrc(url)
+    })
+    return () => {
+      alive = false
+    }
+  }, [key, path, width])
+  return src
+}
+
+const settingsOf = (d: GeneratorNodeData): GeneratorSettings => ({
+  prompt: d.prompt,
+  negative: d.negative,
+  checkpoint: d.checkpoint,
+  width: d.width,
+  height: d.height,
+  steps: d.steps,
+  cfg: d.cfg,
+  seed: d.seed
+})
+
+const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
+
+// Gerador de imagens: um prompt e uma receita (modelo, tamanho, passos) que vão para o ComfyUI.
+// A pessoa gera pelo botão; agentes ligados geram com spacepart gerar e recebem o caminho.
+export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }: NodeProps<GeneratorFlowNode>): React.JSX.Element {
+  const { renameNode, removeNodes, setGeneratorData, refreshComfy } = useWorkspace.getState()
+  const job = useWorkspace((s) => s.generating[id])
+  const comfy = useWorkspace((s) => s.comfy)
+  const [shown, setShown] = useState(0)
+  const [more, setMore] = useState(false)
+  const [dismissed, setDismissed] = useState<typeof job>()
+  const promptRef = useRef<HTMLTextAreaElement>(null)
+  const set = (patch: Partial<GeneratorNodeData>): void => setGeneratorData(id, patch)
+
+  useEffect(() => {
+    void refreshComfy()
+  }, [refreshComfy])
+
+  // Imagem nova: mostra ela
+  useEffect(() => setShown(0), [data.images[0]]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const busy = job?.state === 'queued' || job?.state === 'running'
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (job?.state !== 'running') return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [job?.state])
+  const seconds = job?.startedAt ? Math.max(0, Math.round((now - job.startedAt) / 1000)) : 0
+
+  const current = data.images[Math.min(shown, data.images.length - 1)]
+  const preview = useImage(current, 1024)
+
+  const generate = (): void => {
+    if (!data.prompt.trim()) {
+      promptRef.current?.focus()
+      return
+    }
+    const { workspaceId } = useWorkspace.getState()
+    void window.spacepart.generator.run({ workspaceId, nodeId: id, title: data.title, settings: settingsOf(data) })
+  }
+
+  // Imagem como nó de arquivo, ao lado do gerador
+  const toCanvas = (path: string): void => {
+    const ws = useWorkspace.getState()
+    const me = ws.nodes.find((n) => n.id === id)
+    if (!me) return
+    ws.addFiles([path], { x: me.position.x + nodeSize(me).width + 60, y: me.position.y })
+  }
+
+  const sizeKey = `${data.width}x${data.height}`
+  const sizes = IMAGE_SIZES.some((s) => `${s.width}x${s.height}` === sizeKey)
+    ? IMAGE_SIZES
+    : [...IMAGE_SIZES, { width: data.width, height: data.height, label: `${data.width} × ${data.height}` }]
+  const checkpoints = comfy?.checkpoints ?? []
+  const models = data.checkpoint && !checkpoints.includes(data.checkpoint) ? [data.checkpoint, ...checkpoints] : checkpoints
+  const failure = job?.state === 'error' && job !== dismissed ? job.error : undefined
+
+  return (
+    <div className={`gen-node${selected ? ' is-selected' : ''}${busy ? ' is-busy' : ''}`}>
+      <NodeResizer minWidth={320} minHeight={420} isVisible={selected} lineClassName="node-resize-line" handleClassName="node-resize-handle" />
+      <NodeHandles />
+      <header className="node-header node-drag">
+        <Icon name="image" size={15} className="gen-node__icon" />
+        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <span className="node-spacer" />
+        <button
+          className={`gen-node__comfy nodrag${comfy ? (comfy.ok ? ' is-ok' : ' is-off') : ''}`}
+          title={comfy?.ok ? `ComfyUI em ${comfy.url}${comfy.device ? ` · ${comfy.device}` : ''}` : (comfy?.error ?? 'Conferindo o ComfyUI…')}
+          onClick={() => void refreshComfy(true)}
+        >
+          <span className="gen-node__dot" />
+          {comfy ? (comfy.ok ? 'ComfyUI' : 'ComfyUI desligado') : 'Conferindo…'}
+        </button>
+        <NodeMenu
+          items={[
+            ...(current
+              ? [
+                  { label: 'Abrir a imagem', icon: 'expand' as const, onClick: () => window.spacepart.files.open(current) },
+                  { label: 'Mostrar na pasta', icon: 'folder' as const, onClick: () => window.spacepart.files.reveal(current) },
+                  { label: 'Pôr no canvas como arquivo', icon: 'file' as const, onClick: () => toCanvas(current) },
+                  { label: 'Copiar o caminho', icon: 'copy' as const, onClick: () => window.spacepart.clipboard.writeText(current) },
+                  {
+                    label: 'Tirar da galeria (o arquivo fica)',
+                    icon: 'minus' as const,
+                    onClick: () => set({ images: data.images.filter((p) => p !== current) })
+                  },
+                  null
+                ]
+              : []),
+            { label: 'Abrir a pasta das imagens', icon: 'folder', onClick: () => window.spacepart.generator.openFolder() },
+            null,
+            { label: 'Tirar do canvas', icon: 'close', danger: true, onClick: () => removeNodes([id]) }
+          ]}
+        />
+      </header>
+
+      <div className="gen-node__preview nodrag nowheel" onDoubleClick={() => current && window.spacepart.files.open(current)}>
+        {preview ? (
+          <img className="gen-node__image" src={preview} alt={fileName(current!)} title={current} draggable={false} />
+        ) : current ? (
+          <div className="gen-node__empty">Carregando…</div>
+        ) : comfy && !comfy.ok ? (
+          <div className="gen-node__empty gen-node__empty--help">
+            <strong>O ComfyUI não respondeu</strong>
+            <span>
+              Abra o ComfyUI e deixe rodando (o endereço fica nas Configurações: {comfy.url}). Depois clique em
+              “ComfyUI desligado”, no topo deste nó, para conferir de novo.
+            </span>
+          </div>
+        ) : (
+          <div className="gen-node__empty">
+            <Icon name="image" size={34} />
+            <span>Escreva o que a imagem deve mostrar e clique em Gerar. Agentes ligados a este nó também podem gerar.</span>
+          </div>
+        )}
+        {busy && (
+          <div className="gen-node__progress">
+            <span className="gen-node__spinner" />
+            <span>
+              {job.state === 'running' ? `Gerando… ${seconds}s` : 'Na fila…'}
+              {job.pending > 1 ? ` · mais ${job.pending - 1} na fila` : ''}
+              {job.by ? ` · pedido de ${job.by}` : ''}
+            </span>
+            <button className="button gen-node__cancel" onClick={() => window.spacepart.generator.cancel(id)}>
+              Cancelar
+            </button>
+          </div>
+        )}
+        {failure && (
+          <div className="gen-node__error" role="alert">
+            <span>{failure}</span>
+            <button className="icon-button" title="Fechar" onClick={() => setDismissed(job)}>
+              <Icon name="close" size={13} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {data.images.length > 1 && (
+        <div className="gen-node__strip nodrag nowheel">
+          {data.images.slice(0, STRIP_MAX).map((path, i) => (
+            <Thumb key={path} path={path} active={path === current} onClick={() => setShown(i)} />
+          ))}
+          {data.images.length > STRIP_MAX && (
+            <button className="gen-node__more-images" title="Ver todas na pasta" onClick={() => window.spacepart.generator.openFolder()}>
+              +{data.images.length - STRIP_MAX}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="gen-node__form nodrag">
+        <textarea
+          ref={promptRef}
+          className="gen-node__prompt nowheel"
+          value={data.prompt}
+          placeholder="O que a imagem deve mostrar? Em inglês funciona melhor. Ctrl+Enter gera."
+          spellCheck={false}
+          onChange={(e) => set({ prompt: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.ctrlKey) {
+              e.preventDefault()
+              generate()
+            }
+          }}
+        />
+        <div className="gen-node__row">
+          <select
+            className="input gen-node__select"
+            title="Modelo (checkpoint) do ComfyUI"
+            value={data.checkpoint}
+            onChange={(e) => set({ checkpoint: e.target.value })}
+          >
+            <option value="">{checkpoints[0] ? `Padrão (${checkpoints[0]})` : 'Primeiro modelo do ComfyUI'}</option>
+            {models.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input gen-node__select gen-node__select--size"
+            title="Tamanho da imagem"
+            value={sizeKey}
+            onChange={(e) => {
+              const [width, height] = e.target.value.split('x').map(Number)
+              set({ width, height })
+            }}
+          >
+            {sizes.map((s) => (
+              <option key={`${s.width}x${s.height}`} value={`${s.width}x${s.height}`}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <button
+            className={`icon-button${more ? ' is-open' : ''}`}
+            title="Mais ajustes: o que evitar, passos, CFG e seed"
+            aria-label="Mais ajustes"
+            onClick={() => setMore((m) => !m)}
+          >
+            <Icon name="settings" size={15} />
+          </button>
+        </div>
+        {more && (
+          <div className="gen-node__more">
+            <label className="gen-node__field gen-node__field--wide">
+              <span>O que evitar</span>
+              <textarea className="input nowheel" rows={2} value={data.negative} spellCheck={false} onChange={(e) => set({ negative: e.target.value })} />
+            </label>
+            <label className="gen-node__field" title="Mais passos: mais detalhe e mais tempo. 20 a 30 costuma bastar.">
+              <span>Passos</span>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={100}
+                value={data.steps}
+                onChange={(e) => set({ steps: Math.min(100, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+              />
+            </label>
+            <label className="gen-node__field" title="O quanto a imagem segue o prompt. 5 a 8 costuma ficar bom.">
+              <span>CFG</span>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={30}
+                step={0.5}
+                value={data.cfg}
+                onChange={(e) => set({ cfg: Math.min(30, Math.max(1, Number(e.target.value) || 1)) })}
+              />
+            </label>
+            <label className="gen-node__field" title="Vazio: cada imagem sai diferente. Com um número, dá para repetir a mesma imagem.">
+              <span>Seed</span>
+              <input
+                className="input"
+                inputMode="numeric"
+                placeholder="aleatória"
+                value={data.seed >= 0 ? String(data.seed) : ''}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 15)
+                  set({ seed: digits ? Number(digits) : -1 })
+                }}
+              />
+            </label>
+          </div>
+        )}
+        <button className="button button--primary gen-node__go" disabled={!data.prompt.trim()} onClick={generate}>
+          <Icon name="sparkles" size={15} />
+          {busy ? 'Gerar mais uma' : 'Gerar'}
+        </button>
+      </div>
+    </div>
+  )
+})
+
+function Thumb({ path, active, onClick }: { path: string; active: boolean; onClick(): void }): React.JSX.Element {
+  const src = useImage(path, 160)
+  return (
+    <button className={`gen-node__thumb${active ? ' is-active' : ''}`} title={fileName(path)} onClick={onClick}>
+      {src ? <img src={src} alt="" draggable={false} /> : <span />}
+    </button>
+  )
+}

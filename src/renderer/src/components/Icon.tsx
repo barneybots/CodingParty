@@ -124,6 +124,13 @@ const PATHS = {
     </>
   ),
   file: <path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20zM14 3.5V8h4" />,
+  image: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="M5 17.5l4.5-4.5 3 3 2.5-2.5 4 4" />
+    </>
+  ),
   share: (
     <>
       <circle cx="6" cy="12" r="2.4" />

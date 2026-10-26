@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ACCENTS, TERMINAL_FONTS, THEMES, type SecondBrainInfo, type TerminalSizePref } from '@shared/ipc'
+import { ACCENTS, DEFAULT_PREFS, TERMINAL_FONTS, THEMES, type SecondBrainInfo, type TerminalSizePref } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 
 // Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
@@ -47,7 +47,72 @@ function SecondBrainField({ path, onChange }: { path: string; onChange(path: str
   )
 }
 
-// A fonte está instalada? Mede o texto com ela e com duas fontes genéricas: se bater com as
+// Endereço do ComfyUI que os geradores de imagem usam, com o estado da conexão.
+// O endereço é salvo ao sair do campo (ou com Enter), e aí o app confere de novo.
+function ComfyField({ url, onChange }: { url: string; onChange(url: string): void }): React.JSX.Element {
+  const comfy = useWorkspace((s) => s.comfy)
+  const [draft, setDraft] = useState(url)
+  const [checking, setChecking] = useState(false)
+
+  const check = async (): Promise<void> => {
+    setChecking(true)
+    await useWorkspace.getState().refreshComfy(true)
+    setChecking(false)
+  }
+  useEffect(() => {
+    void check()
+  }, [url])
+
+  const save = (): void => {
+    const clean = draft.trim() || DEFAULT_PREFS.comfyUrl
+    setDraft(clean)
+    if (clean !== url) onChange(clean)
+    else void check()
+  }
+
+  return (
+    <div className="field">
+      <span className="field__label">ComfyUI (geradores de imagem)</span>
+      <div className="input-row">
+        <input
+          className="input"
+          value={draft}
+          spellCheck={false}
+          placeholder={DEFAULT_PREFS.comfyUrl}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === 'Enter' && save()}
+        />
+        <button className="button" disabled={checking} onClick={save}>
+          {checking ? 'Conferindo…' : 'Conferir'}
+        </button>
+        {comfy?.ok && (
+          <button className="button" title="Abre a interface do ComfyUI no navegador" onClick={() => window.open(comfy.url)}>
+            Abrir
+          </button>
+        )}
+      </div>
+      <span className={`comfy-status${comfy ? (comfy.ok ? ' comfy-status--ok' : ' comfy-status--off') : ''}`}>
+        {!comfy
+          ? 'Conferindo o ComfyUI…'
+          : comfy.ok
+            ? `Conectado${comfy.device ? ` · ${comfy.device}` : ''}${comfy.vramMB ? ` · ${(comfy.vramMB / 1024).toFixed(1)} GB` : ''} · ${
+                comfy.checkpoints.length === 1 ? '1 modelo' : `${comfy.checkpoints.length} modelos`
+              }`
+            : 'Não conectado'}
+      </span>
+      <span className="field__hint">
+        {comfy && !comfy.ok
+          ? 'Instale o ComfyUI (a versão portátil para Windows ou o ComfyUI Desktop), abra e deixe rodando; o endereço aparece na janela dele. Os modelos (.safetensors) vão na pasta ComfyUI/models/checkpoints.'
+          : comfy?.ok && comfy.checkpoints.length === 0
+            ? 'O ComfyUI está aberto, mas sem modelos: coloque um arquivo .safetensors na pasta ComfyUI/models/checkpoints e confira de novo.'
+            : 'As imagens geradas vão para Imagens\\SpacePart. Em placas de vídeo com 6 GB ou menos, modelos SD 1.5 em 512 × 512 são os mais rápidos.'}
+      </span>
+    </div>
+  )
+}
+
+// A fonte está instalada?Mede o texto com ela e com duas fontes genéricas: se bater com as
 // duas, o navegador caiu na genérica e a fonte não existe neste computador.
 function fontInstalled(name: string): boolean {
   const ctx = document.createElement('canvas').getContext('2d')
@@ -222,6 +287,9 @@ function Settings(): React.JSX.Element {
 
         <h3 className="settings__section">Notas</h3>
         <SecondBrainField path={prefs.secondBrainPath} onChange={(secondBrainPath) => setPrefs({ secondBrainPath })} />
+
+        <h3 className="settings__section">Imagens</h3>
+        <ComfyField url={prefs.comfyUrl} onChange={(comfyUrl) => setPrefs({ comfyUrl })} />
 
         <div className="dialog__actions">
           <button className="button button--left" onClick={() => window.spacepart.log.openFolder()}>

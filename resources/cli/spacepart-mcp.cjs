@@ -82,6 +82,32 @@ const TOOLS = [
     }
   },
   {
+    name: 'spacepart_generate_image',
+    description:
+      'Gera uma imagem num gerador (ComfyUI) ligado a você no canvas. Responde na hora; quando a imagem ficar pronta ' +
+      '(pode levar minutos), o caminho do arquivo chega como uma mensagem [SpacePart]. Abra o arquivo para ver o resultado ' +
+      'e, se precisar, peça outra versão ajustando o prompt. Escreva o prompt em inglês: os modelos entendem melhor.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        generator: { type: 'string', description: 'Nome do gerador, como aparece em spacepart_list.' },
+        prompt: { type: 'string', description: 'O que a imagem deve mostrar (em inglês, com estilo, luz e composição).' },
+        negative: { type: 'string', description: 'O que evitar na imagem (opcional; o gerador já tem um padrão).' },
+        width: { type: 'number', description: 'Largura em pixels (opcional; 512 para modelos SD 1.5, 1024 para SDXL).' },
+        height: { type: 'number', description: 'Altura em pixels (opcional).' },
+        seed: { type: 'number', description: 'Semente fixa, para repetir uma imagem com pequenas mudanças (opcional).' }
+      },
+      required: ['generator', 'prompt']
+    },
+    run: ({ generator, prompt, negative, width, height, seed }) => {
+      const args = [String(generator), String(prompt)]
+      if (negative !== undefined) args.push('--negativo', String(negative))
+      if (width && height) args.push('--tamanho', `${Number(width)}x${Number(height)}`)
+      if (seed !== undefined) args.push('--seed', String(seed))
+      return request('gerar', args)
+    }
+  },
+  {
     name: 'spacepart_band',
     description:
       'Junta agentes ligados a você numa banda: um nó só no canvas, com a lista de quem está trabalhando. ' +

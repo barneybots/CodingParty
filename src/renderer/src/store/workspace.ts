@@ -12,6 +12,7 @@ import {
   type XYPosition
 } from '@xyflow/react'
 import {
+  DEFAULT_GENERATOR,
   DEFAULT_PREFS,
   NODE_COLORS,
   migrateColor,
@@ -21,9 +22,12 @@ import {
   type BoardNodeData,
   type BoardUpdate,
   type ClaudeModel,
+  type ComfyStatus,
   type EdgeData,
   type FileNodeData,
   type FlowStage,
+  type GeneratorEvent,
+  type GeneratorNodeData,
   type GuardRequest,
   type Partitura,
   type Prefs,
@@ -52,6 +56,7 @@ export type ShapeFlowNode = Node<ShapeNodeData, 'shape'>
 export type BoardFlowNode = Node<BoardNodeData, 'board'>
 export type BandFlowNode = Node<BandNodeData, 'band'>
 export type FileFlowNode = Node<FileNodeData, 'file'>
+export type GeneratorFlowNode = Node<GeneratorNodeData, 'generator'>
 export type AppNode =
   | TerminalFlowNode
   | NoteFlowNode
@@ -61,6 +66,7 @@ export type AppNode =
   | BoardFlowNode
   | BandFlowNode
   | FileFlowNode
+  | GeneratorFlowNode
 
 export type DrawTool = 'select' | ShapeKind
 
@@ -70,6 +76,12 @@ export const PORTAL_SIZE = { width: 900, height: 600 }
 export const BOARD_SIZE = { width: 1060, height: 460 }
 export const BAND_SIZE = { width: 1000, height: 560 }
 export const FILE_SIZE = { width: 340, height: 260 }
+export const GENERATOR_SIZE = { width: 440, height: 620 }
+// Caminhos guardados no nó (as imagens continuam na pasta mesmo saindo da lista)
+const MAX_GENERATOR_IMAGES = 60
+// O estado do ComfyUI é conferido de novo depois disso
+const COMFY_STALE_MS = 30_000
+let comfyRequest: Promise<ComfyStatus> | null = null
 
 // Banda de que o terminal faz parte (se fizer)
 export function bandOf(nodes: AppNode[], terminalId: string): BandFlowNode | undefined {
@@ -119,7 +131,7 @@ export interface ActivityEntry {
   to: string
   fromTitle: string
   toTitle: string
-  kind: 'message' | 'note' | 'portal' | 'task' | 'composer'
+  kind: 'message' | 'note' | 'portal' | 'task' | 'image' | 'composer'
   summary: string
 }
 
@@ -182,6 +194,10 @@ interface WorkspaceState {
   usage: Record<string, AgentUsage>
   // Pedidos da trava de segurança esperando resposta
   guardQueue: GuardRequest[]
+  // Andamento de cada gerador de imagens (o último evento) e o estado do ComfyUI
+  generating: Record<string, GeneratorEvent>
+  comfy: ComfyStatus | null
+  comfyCheckedAt: number
   // Partitura sendo exportada (de um grupo ou do workspace) ou aberta
   partituraExport: { groupId?: string } | null
   partituraImport: { partitura: Partitura; path?: string } | null
@@ -225,6 +241,11 @@ interface WorkspaceState {
   // Arquivos soltos no canvas, um ao lado do outro a partir do ponto
   addFiles(paths: string[], at: XYPosition): string[]
   setBoardData(id: string, patch: Partial<BoardNodeData>): void
+  addGenerator(center: XYPosition): string
+  setGeneratorData(id: string, patch: Partial<GeneratorNodeData>): void
+  applyGeneratorEvent(e: GeneratorEvent): void
+  // Confere o ComfyUI (sem force, só se a última conferência for antiga)
+  refreshComfy(force?: boolean): Promise<ComfyStatus>
   applyBoardUpdate(u: BoardUpdate): void
   setEdgeData(id: string, data: EdgeData): void
   reverseEdge(id: string): void
@@ -426,6 +447,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   sidePanel: null,
   usage: {},
   guardQueue: [],
+  generating: {},
+  comfy: null,
+  comfyCheckedAt: 0,
   partituraExport: null,
   partituraImport: null,
   newAgentDialog: { open: false },
@@ -486,6 +510,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const portals: Topology['portals'] = []
     const boards: Topology['boards'] = []
     const files: NonNullable<Topology['files']> = []
+    const generators: NonNullable<Topology['generators']> = []
     for (const n of nodes) {
       if (n.type === 'terminal') {
         const role = roles.find((r) => r.id === n.data.roleId)?.name
@@ -499,6 +524,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         boards.push({ id: n.id, ...n.data })
       } else if (n.type === 'file') {
         files.push({ id: n.id, title: n.data.title, path: n.data.path })
+      } else if (n.type === 'generator') {
+        const { title, images, prompt, negative, checkpoint, width, height, steps, cfg, seed } = n.data
+        generators.push({ id: n.id, title, images: images.slice(0, 3), settings: { prompt, negative, checkpoint, width, height, steps, cfg, seed } })
       }
     }
     const linkOf = (e: Edge): Topology['edges'][number] => {
@@ -511,7 +539,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const link = linkOf(e)
       return expand(e.source).flatMap((a) => expand(e.target).filter((b) => b !== a).map((b) => ({ ...link, a, b })))
     })
-    return { terminals, notes, portals, boards, files, edges: links }
+    return { terminals, notes, portals, boards, files, generators, edges: links }
   },
 
   setWorkspaces(workspaces) {
@@ -622,6 +650,51 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({
       nodes: get().nodes.map((n) => (n.id === id && n.type === 'board' ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n))
     })
+  },
+
+  addGenerator(center) {
+    const id = newId('i')
+    const node = withNodeDefaults({
+      id,
+      type: 'generator',
+      position: freeSpot(center, GENERATOR_SIZE, get().nodes),
+      ...GENERATOR_SIZE,
+      data: { title: nextDefaultTitle('Gerador', get().nodes), ...DEFAULT_GENERATOR, images: [] }
+    })
+    set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), node] })
+    return id
+  },
+
+  setGeneratorData(id, patch) {
+    set({
+      nodes: get().nodes.map((n) => (n.id === id && n.type === 'generator' ? { ...n, data: { ...n.data, ...patch } } : n))
+    })
+  },
+
+  // Imagens prontas entram no começo da lista; o prompt pedido por um agente aparece no nó
+  applyGeneratorEvent(e) {
+    set({ generating: { ...get().generating, [e.nodeId]: e } })
+    const node = get().nodes.find((n): n is GeneratorFlowNode => n.id === e.nodeId && n.type === 'generator')
+    if (!node) return
+    if (e.state === 'done' && e.images?.length) {
+      get().setGeneratorData(e.nodeId, { images: [...e.images, ...node.data.images].slice(0, MAX_GENERATOR_IMAGES) })
+    } else if (e.state === 'queued' && e.by && e.prompt !== undefined) {
+      get().setGeneratorData(e.nodeId, { prompt: e.prompt })
+    }
+  },
+
+  refreshComfy(force = false) {
+    const { comfy, comfyCheckedAt } = get()
+    if (!force && comfy && Date.now() - comfyCheckedAt < COMFY_STALE_MS) return Promise.resolve(comfy)
+    // Vários nós abrindo juntos fazem uma pergunta só
+    comfyRequest ??= window.spacepart.generator
+      .status()
+      .then((status) => {
+        set({ comfy: status, comfyCheckedAt: Date.now() })
+        return status
+      })
+      .finally(() => (comfyRequest = null))
+    return comfyRequest
   },
 
   // As tarefas mudam no bus (agentes e ações da interface); aqui só se atualiza o que aparece
@@ -892,7 +965,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const gone = new Set(ids)
     const drafts = { ...get().drafts }
     for (const n of get().nodes) {
-      if (!gone.has(n.id) || n.type !== 'terminal') continue
+      if (!gone.has(n.id)) continue
+      // Gerador apagado: o que estava na fila dele para
+      if (n.type === 'generator') window.spacepart.generator.cancel(n.id)
+      if (n.type !== 'terminal') continue
       window.spacepart.pty.kill(n.id)
       delete drafts[n.id]
     }

@@ -7,6 +7,8 @@
 //   ... --manter                                        não apaga os arquivos de teste no fim
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { crc32, deflateSync } from 'node:zlib'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -71,6 +73,70 @@ send({ id: 3, method: 'tools/call', params: { name: 'spacepart_list', arguments:
 send({ id: 4, method: 'tools/call', params: { name: 'spacepart_portal', arguments: { portal: 'Site', action: 'read' } } })
 setTimeout(() => { child.kill(); fs.writeFileSync(path.join(__dirname, 'mcp.txt'), out) }, 4000)`
 )
+
+// ComfyUI de mentira: responde como a API dele (estado, modelos, fila, histórico, imagem) e
+// guarda as receitas recebidas. Cada pedido "gera" em ~1,5 s uma imagem 96 × 96 em degradê.
+function gradientPng(size = 96) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(body))
+    return Buffer.concat([len, body, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header.set([8, 2, 0, 0, 0], 8)
+  const rows = []
+  for (let y = 0; y < size; y++) {
+    rows.push(0)
+    for (let x = 0; x < size; x++) rows.push(40 + x * 2, 60 + y, 160)
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.from(rows))),
+    chunk('IEND', Buffer.alloc(0))
+  ])
+}
+const comfy = { prompts: [], png: gradientPng() }
+const comfyServer = createServer((req, res) => {
+  const reply = (data, status = 200) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(data))
+  }
+  const url = new URL(req.url, 'http://x')
+  if (url.pathname === '/system_stats') return reply({ devices: [{ name: 'cuda:0 NVIDIA GeForce GTX 1660 Ti : cudaMallocAsync', vram_total: 6442450944 }] })
+  // Formato novo do object_info (COMBO com options)
+  if (url.pathname === '/object_info/CheckpointLoaderSimple') {
+    return reply({ CheckpointLoaderSimple: { input: { required: { ckpt_name: ['COMBO', { options: ['modelo-teste.safetensors', 'outro.safetensors'] }] } } } })
+  }
+  if (url.pathname === '/queue' && req.method === 'GET') return reply({ queue_running: [], queue_pending: [] })
+  if (url.pathname === '/prompt' && req.method === 'POST') {
+    let body = ''
+    req.on('data', (d) => (body += d))
+    req.on('end', () => {
+      const id = `p${comfy.prompts.length + 1}`
+      comfy.prompts.push({ id, at: Date.now(), workflow: JSON.parse(body).prompt })
+      reply({ prompt_id: id, number: comfy.prompts.length, node_errors: {} })
+    })
+    return
+  }
+  if (url.pathname.startsWith('/history/')) {
+    const job = comfy.prompts.find((p) => p.id === decodeURIComponent(url.pathname.slice(9)))
+    if (!job || Date.now() - job.at < 1500) return reply({})
+    return reply({ [job.id]: { status: { status_str: 'success', completed: true }, outputs: { 9: { images: [{ filename: `SpacePart_${job.id}.png`, subfolder: '', type: 'output' }] } } } })
+  }
+  if (url.pathname === '/view') {
+    res.writeHead(200, { 'Content-Type': 'image/png' })
+    return res.end(comfy.png)
+  }
+  reply({ error: 'não existe' }, 404)
+})
+await new Promise((r) => comfyServer.listen(0, '127.0.0.1', r))
+const comfyUrl = `http://127.0.0.1:${comfyServer.address().port}`
 
 // ---------- Workspaces de teste ----------
 const term = (id, title, x, y, data = {}, size = { width: 620, height: 340 }) => ({
@@ -146,8 +212,18 @@ workspace('ws-encaixe', 'Encaixe', [
   { id: 'n-a', type: 'note', position: { x: 0, y: 0 }, width: 300, height: 180, data: { title: 'Caixa A', text: '' } },
   { id: 'n-b', type: 'note', position: { x: 500, y: 320 }, width: 300, height: 180, data: { title: 'Caixa B', text: '' } }
 ], [], { x: 60, y: 60, zoom: 1 })
+// Gerador de imagens: Artista ligado a Capa; Solto não está ligado a ninguém
+const generator = (id, title, x, y, data = {}) => ({
+  id, type: 'generator', position: { x, y }, width: 440, height: 620,
+  data: { title, prompt: '', negative: 'blurry', checkpoint: '', width: 512, height: 768, steps: 20, cfg: 7, seed: -1, images: [], ...data }
+})
+workspace('ws-imagens', 'Imagens', [
+  term('t-artista', 'Artista', 0, 0),
+  generator('i-capa', 'Capa', 700, 0, { prompt: 'a lighthouse at dusk' }),
+  generator('i-solto', 'Solto', 1200, 0)
+], [edge('i1', 't-artista', 'i-capa')], { x: 20, y: 20, zoom: 0.8 })
 // Preferências de uma versão antiga (tema Neon, sem cor de destaque): devem virar o tema novo
-writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13 } }))
+writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl } }))
 
 // ---------- Verificação ----------
 const results = []
@@ -908,6 +984,62 @@ try {
     return { ok: copied === 'registro-de-hoje' && outside === '', detail: `copiada ${copied === 'registro-de-hoje'}, fora da pasta bloqueado ${outside === ''}` }
   })
 
+  // ---------- Gerador de imagens (ComfyUI de mentira) ----------
+  const capa = (expr) => store(`(d => ${expr})(s.nodes.find(n => n.id === 'i-capa').data)`)
+  await check('gerador: o ComfyUI aparece conectado, com a placa e os modelos', async () => {
+    await app.switchWorkspace('Imagens')
+    const status = await waitFor(() => store(`s.comfy?.ok && s.comfy`), 8000)
+    const label = await waitFor(() => app.evaluate(`document.querySelector('.gen-node__comfy.is-ok')?.textContent`), 5000)
+    const options = await app.evaluate(`[...${app.nodeSel('Capa')}.querySelectorAll('.gen-node__select option')].map(o => o.value)`)
+    return {
+      ok: Boolean(status) && status.device === 'NVIDIA GeForce GTX 1660 Ti' && status.vramMB === 6144 && label === 'ComfyUI' && options.includes('outro.safetensors'),
+      detail: `${status?.device} ${status?.vramMB} MB, modelos ${status?.checkpoints?.join(', ')}, rótulo ${label}`
+    }
+  })
+  await check('gerador: o botão Gerar manda a receita e mostra a imagem no nó', async () => {
+    await app.evaluate(`${app.nodeSel('Capa')}.querySelector('.gen-node__go').click()`)
+    const running = await waitFor(() => app.evaluate(`!!${app.nodeSel('Capa')}.querySelector('.gen-node__progress')`), 3000)
+    const images = await waitFor(() => capa('d.images.length === 1 && d.images'), 10_000)
+    const shown = await waitFor(() => app.evaluate(`${app.nodeSel('Capa')}.querySelector('.gen-node__image')?.naturalWidth`), 5000)
+    await shot('gerador')
+    const w = comfy.prompts[0]?.workflow ?? {}
+    const recipe = w['4']?.inputs.ckpt_name === 'modelo-teste.safetensors' && w['6']?.inputs.text === 'a lighthouse at dusk' &&
+      w['7']?.inputs.text === 'blurry' && w['5']?.inputs.height === 768 && w['3']?.inputs.seed >= 0
+    const saved = images && images[0].startsWith(P('perfil', 'imagens')) && existsSync(images[0]) && readFileSync(images[0]).equals(comfy.png)
+    return {
+      ok: Boolean(running) && recipe && saved && shown === 96,
+      detail: `andamento ${Boolean(running)}, receita ${recipe}, arquivo ${saved ? 'salvo' : images?.[0]}, prévia ${shown}px`
+    }
+  })
+  await check('spacepart gerar: o agente pede e recebe o caminho da imagem', async () => {
+    await waitFor(async () => ((await app.text('Artista')) ?? '').includes('PS '), 15_000)
+    await app.typeIn('Artista', `spacepart gerar Capa 'a red fox in the snow' --tamanho 768x512 --seed 42`)
+    const queued = await app.waitText('Artista', 'Pedido enviado ao gerador Capa')
+    const done = await app.waitText('Artista', 'Imagem pronta no gerador Capa', 15_000)
+    const w = comfy.prompts[1]?.workflow ?? {}
+    const recipe = w['6']?.inputs.text === 'a red fox in the snow' && w['5']?.inputs.width === 768 && w['3']?.inputs.seed === 42
+    const node = await capa(`({ n: d.images.length, prompt: d.prompt, first: d.images[0] })`)
+    return {
+      ok: queued && done && recipe && node.n === 2 && node.prompt === 'a red fox in the snow' && existsSync(node.first),
+      detail: `fila ${queued}, pronta ${done}, receita ${recipe}, ${node.n} imagens, prompt "${node.prompt}"`
+    }
+  })
+  await check('spacepart gerar: gerador não ligado é recusado', async () => {
+    await app.typeIn('Artista', `spacepart gerar Solto 'nada'`)
+    const refused = await app.waitText('Artista', 'não está ligado a você')
+    return { ok: refused && comfy.prompts.length === 2, detail: `${comfy.prompts.length} pedidos no ComfyUI` }
+  })
+  await check('gerador: com o ComfyUI fora do ar, o nó explica o que fazer', async () => {
+    await store(`s.setPrefs({ comfyUrl: 'http://127.0.0.1:9' })`)
+    await store(`s.refreshComfy(true)`)
+    const off = await waitFor(() => app.evaluate(`${app.nodeSel('Solto')}.querySelector('.gen-node__comfy.is-off')?.textContent`), 8000)
+    const help = await app.evaluate(`${app.nodeSel('Solto')}.querySelector('.gen-node__empty--help')?.textContent ?? ''`)
+    await shot('gerador-sem-comfyui')
+    await store(`s.setPrefs({ comfyUrl: ${JSON.stringify(comfyUrl)} })`)
+    await store(`s.refreshComfy(true)`)
+    return { ok: off === 'ComfyUI desligado' && help.includes('não respondeu'), detail: `${off}; ${help.slice(0, 80)}` }
+  })
+
   // ---------- Remotos ----------
   await check('SSH, Docker e WSL iniciam com os argumentos certos', async () => {
     await app.switchWorkspace('Remotos')
@@ -1001,6 +1133,7 @@ try {
   })
 } finally {
   await app.close()
+  comfyServer.close()
   // Devolve o que estava na área de transferência: o texto, a imagem ou nada
   if (savedClipboard) ps(`Set-Clipboard -Value '${savedClipboard.replace(/'/g, "''")}'`)
   else if (existsSync(savedImage)) {

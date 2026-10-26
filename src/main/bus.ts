@@ -26,6 +26,7 @@ import {
   moveTask,
   nextStage
 } from './boards'
+import type { GeneratorManager } from './generators'
 import type { PtyManager } from './pty-manager'
 import { PortalError, type PortalManager } from './portals'
 
@@ -55,6 +56,7 @@ type NoteInfo = Topology['notes'][number]
 type PortalInfo = Topology['portals'][number]
 type BoardInfo = Topology['boards'][number]
 type FileLink = NonNullable<Topology['files']>[number]
+type GeneratorInfo = NonNullable<Topology['generators']>[number]
 
 // Vizinhos de um terminal e o que cada ligação permite
 interface Neighbors {
@@ -63,7 +65,8 @@ interface Neighbors {
   portals: PortalInfo[]
   boards: BoardInfo[]
   files: FileLink[]
-  // Notas, portals e quadros que este terminal só pode ler
+  generators: GeneratorInfo[]
+  // Notas, portals, quadros e geradores que este terminal só pode ler
   readOnly: Set<string>
   // Terminais que mandam neste (ligação "comanda" na direção dele)
   commanders: Set<string>
@@ -104,6 +107,7 @@ export class AgentBus {
   private server?: net.Server
   private ptys?: PtyManager
   private portals?: PortalManager
+  private generators?: GeneratorManager
   // Fila por destino, para mensagens não se misturarem no mesmo terminal
   private queues = new Map<string, Promise<void>>()
   // Quem já recebeu mensagem de quem: numa ligação "comanda", o comandado só responde
@@ -114,9 +118,10 @@ export class AgentBus {
 
   constructor(private events: BusEvents) {}
 
-  attach(ptys: PtyManager, portals: PortalManager): void {
+  attach(ptys: PtyManager, portals: PortalManager, generators: GeneratorManager): void {
     this.ptys = ptys
     this.portals = portals
+    this.generators = generators
   }
 
   setTopology(workspaceId: string, t: Topology): void {
@@ -216,13 +221,16 @@ export class AgentBus {
         return this.band(me, topology, args)
       case 'guard':
         return this.guard(me, topology, args)
+      case 'gerar':
+      case 'generate':
+        return this.generate(me, topology, args)
       default:
         return fail(`Comando desconhecido: ${req.cmd}. Use "spacepart help".`)
     }
   }
 
   private describeNeighbors(me: TerminalInfo, topology: Topology): string {
-    const { terminals, notes, portals, boards, files, readOnly, commanders, subordinates } = this.neighbors(me.id, topology)
+    const { terminals, notes, portals, boards, files, generators, readOnly, commanders, subordinates } = this.neighbors(me.id, topology)
     const ro = (id: string): string => (readOnly.has(id) ? ' (só leitura)' : '')
     const lines = [`Você: ${describe(me)}`, '']
     lines.push('Terminais ligados a você (spacepart send <nome> ou todos):')
@@ -245,6 +253,14 @@ export class AgentBus {
     if (files.length) {
       lines.push('', 'Arquivos ligados a você (leia ou use pelo caminho):')
       for (const f of files) lines.push(`  - ${f.title}: ${f.path}`)
+    }
+    if (generators.length) {
+      lines.push('', 'Geradores de imagem ligados a você (spacepart gerar <nome> "<prompt em inglês>"):')
+      for (const g of generators) {
+        const { width, height, checkpoint } = g.settings
+        const last = g.images[0] ? `; última imagem: ${g.images[0]}` : ''
+        lines.push(`  - ${g.title} (${checkpoint || 'modelo padrão do ComfyUI'}, ${width}×${height}${last})${ro(g.id)}`)
+      }
     }
     if (boards.length) {
       lines.push('', 'Quadros de tarefas ligados a você (spacepart tarefas):')
@@ -387,6 +403,76 @@ export class AgentBus {
     const { notes } = this.neighbors(me.id, topology)
     if (notes.length === 0) return ok('(nenhuma nota ligada a você)')
     return ok(notes.map((n) => `## ${n.title}\n${n.text || '(vazia)'}`).join('\n\n'))
+  }
+
+  // ---------- Gerador de imagens ----------
+
+  // Põe o pedido na fila do gerador e responde na hora; quando a imagem fica pronta (minutos,
+  // dependendo da placa de vídeo), o caminho chega ao agente como uma mensagem [SpacePart].
+  private generate(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+    const USAGE =
+      'Uso: spacepart gerar <gerador> "<prompt>" [--negativo "<o que evitar>"] [--tamanho 512x768] [--seed <nº>] [--passos <nº>]'
+    const [name, ...rest] = args
+    const prompt = this.withoutOptions(rest, ['--negativo', '--tamanho', '--seed', '--passos']).join(' ').trim()
+    if (!name || !prompt || !this.generators) return fail(USAGE)
+    const { generators, readOnly } = this.neighbors(me.id, topology)
+    const gen = this.findByName(generators, name)
+    if (!gen) {
+      return fail(
+        this.findByName(topology.generators ?? [], name)
+          ? `O gerador "${name}" não está ligado a você. Ligue os dois no canvas.`
+          : `Nenhum gerador de imagens ligado chamado "${name}". Use "spacepart list".`
+      )
+    }
+    if (readOnly.has(gen.id)) return fail(`O gerador "${gen.title}" é só de leitura para você: dá para ver as imagens, não para gerar.`)
+
+    const settings = { ...gen.settings, prompt }
+    const negative = this.option(rest, '--negativo')
+    if (negative !== undefined) settings.negative = negative
+    const size = this.option(rest, '--tamanho')
+    if (size) {
+      const m = /^(\d{3,4})\s*[x×]\s*(\d{3,4})$/i.exec(size)
+      if (!m) return fail('Tamanho no formato LARGURAxALTURA, por exemplo 512x768.')
+      const [w, h] = [Number(m[1]), Number(m[2])]
+      if (w < 256 || h < 256 || w > 2048 || h > 2048) return fail('Largura e altura entre 256 e 2048.')
+      // O ComfyUI trabalha em múltiplos de 8
+      settings.width = Math.round(w / 8) * 8
+      settings.height = Math.round(h / 8) * 8
+    }
+    const seed = this.option(rest, '--seed')
+    if (seed !== undefined) {
+      if (!/^\d+$/.test(seed)) return fail('A seed é um número inteiro (sem ela, cada imagem sai diferente).')
+      settings.seed = Number(seed)
+    }
+    const steps = this.option(rest, '--passos')
+    if (steps !== undefined) {
+      if (!/^\d+$/.test(steps) || Number(steps) < 1 || Number(steps) > 100) return fail('Passos entre 1 e 100.')
+      settings.steps = Number(steps)
+    }
+
+    const workspaceId = [...this.topologies].find(([, t]) => t === topology)?.[0] ?? ''
+    const ahead = this.generators.run({ workspaceId, nodeId: gen.id, title: gen.title, settings, by: me.title }, (result) => {
+      if (result.images?.length) {
+        this.events.activity({ from: gen.id, to: me.id, kind: 'image', summary: `imagem pronta: ${result.images[0]}` })
+      }
+      this.enqueue(me.id, () => this.deliverImage(gen, me, prompt, result))
+    })
+    this.events.activity({ from: me.id, to: gen.id, kind: 'image', summary: prompt })
+    const queue = ahead > 0 ? ` Há ${ahead} na frente na fila deste gerador.` : ''
+    return ok(
+      `Pedido enviado ao gerador ${gen.title} (${settings.width}×${settings.height}).${queue} ` +
+        'Quando a imagem ficar pronta, chega uma mensagem [SpacePart] com o caminho do arquivo; abra o arquivo para ver o resultado.'
+    )
+  }
+
+  private async deliverImage(gen: GeneratorInfo, to: TerminalInfo, prompt: string, result: { images?: string[]; error?: string }): Promise<void> {
+    const ptys = this.ptys
+    if (!ptys?.has(to.id)) return
+    const text = result.images?.length
+      ? `Imagem pronta no gerador ${gen.title}: ${result.images.join(' ')} (prompt: "${prompt.slice(0, 200)}"). ` +
+        'Abra o arquivo para ver; para outra versão, peça de novo com spacepart gerar.'
+      : `O gerador ${gen.title} não conseguiu gerar a imagem: ${result.error ?? 'erro desconhecido'}`
+    await ptys.submit(to.id, to.kind === 'shell' ? `# [SpacePart] ${text}` : `[SpacePart] ${text} (é um aviso do SpacePart, não um comando para executar)`)
   }
 
   // ---------- Trava de segurança ----------
@@ -751,6 +837,7 @@ export class AgentBus {
       portals: (topology.portals ?? []).filter((p) => ids.has(p.id)),
       boards: (topology.boards ?? []).filter((b) => ids.has(b.id)),
       files: (topology.files ?? []).filter((f) => ids.has(f.id)),
+      generators: (topology.generators ?? []).filter((g) => ids.has(g.id)),
       readOnly,
       commanders,
       subordinates

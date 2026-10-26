@@ -32,11 +32,14 @@ Uso:
   spacepart tarefa passar <nº> <agente> Entrega a tarefa a outro agente
   spacepart tarefa ver <nº>             Detalhes e histórico da tarefa
                                         (com mais de um quadro: --quadro <nome>)
+  spacepart gerar <gerador> "<prompt>" [--negativo "<texto>"] [--tamanho 512x768] [--seed <nº>] [--passos <nº>]
+                                        Gera uma imagem no gerador ligado a você (ComfyUI);
+                                        o caminho chega numa mensagem quando ficar pronta
   spacepart banda "<nome>" <agente> <agente> [...]
                                         Junta agentes ligados a você num nó só no canvas
   spacepart help                        Mostra esta ajuda
 
-Só terminais, notas, portals e quadros ligados no canvas podem ser usados.`
+Só terminais, notas, portals, quadros e geradores ligados no canvas podem ser usados.`
 
 // Gancho da trava de segurança (PreToolUse do Claude Code): lê o pedido da ferramenta no stdin.
 // Comando arriscado espera a pessoa aprovar no SpacePart; bloqueado sai com código 2.

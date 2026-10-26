@@ -31,6 +31,7 @@ export function Toolbar(): React.JSX.Element {
       />
       <ToolButton icon="globe" title="Novo portal (página web)" onClick={() => ws.addPortal(viewportCenter(rf))} />
       <ToolButton icon="board" title="Novo quadro de tarefas (fluxo)" onClick={() => ws.addBoard(viewportCenter(rf))} />
+      <ToolButton icon="image" title="Novo gerador de imagens (ComfyUI)" onClick={() => ws.addGenerator(viewportCenter(rf))} />
       <span className="toolbar__divider" />
       <ToolButton icon="minus" title="Diminuir zoom" onClick={() => rf.zoomOut({ duration: 200 })} />
       <button className="toolbar__zoom" title="Zoom 100%" onClick={() => rf.zoomTo(1, { duration: 200 })}>

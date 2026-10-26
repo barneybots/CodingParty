@@ -9,6 +9,7 @@ const KIND_LABEL: Record<ActivityEntry['kind'], string> = {
   note: 'nota',
   portal: 'portal',
   task: 'tarefa',
+  image: 'imagem',
   composer: 'você'
 }
 

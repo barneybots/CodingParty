@@ -2,10 +2,11 @@ import crypto from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, screen, shell } from 'electron'
 import {
   IPC,
   type BoardAction,
+  type GeneratorRun,
   type Prefs,
   type PtySpawnOptions,
   type PtyStatusEvent,
@@ -17,7 +18,9 @@ import {
 import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
 import { AgentBus } from './bus'
 import { setupCli } from './cli-setup'
+import { comfyStatus } from './comfy'
 import { fileInfo, openFile, revealFile } from './files'
+import { GeneratorManager, imagesFolder } from './generators'
 import { openPartitura, readPartitura, savePartitura } from './partituras'
 import { createFloor, removeFloor } from './floors'
 import { installLogging, logDir, writeLog } from './log'
@@ -77,6 +80,10 @@ const bus = new AgentBus({
 
 let ptys: PtyManager
 const portals = new PortalManager()
+const generators = new GeneratorManager(
+  (e) => send(IPC.generatorUpdate, e),
+  () => getPrefs().comfyUrl
+)
 
 // Aviso do Windows quando um agente para de trabalhar e o app não está em foco.
 function notifyIdle(ev: PtyStatusEvent): void {
@@ -319,7 +326,24 @@ function registerIpc(): void {
     createFloor(sourceId, ws, name)
   )
 
-  ipcMain.on(IPC.portalRegister, (_e, nodeId: string, wcId: number) => portals.register(nodeId, wcId))
+  // Geradores de imagem (ComfyUI)
+  ipcMain.handle(IPC.comfyStatus, (_e, url?: string) => comfyStatus(typeof url === 'string' ? url : getPrefs().comfyUrl))
+  ipcMain.handle(IPC.generatorRun, (_e, run: GeneratorRun) => generators.run(run))
+  ipcMain.on(IPC.generatorCancel, (_e, nodeId: string) => generators.cancel(nodeId))
+  ipcMain.on(IPC.generatorFolder, () => {
+    const folder = imagesFolder()
+    void mkdir(folder, { recursive: true }).then(() => shell.openPath(folder))
+  })
+  // Imagem reduzida para o nó (data URL); só arquivos de imagem
+  ipcMain.handle(IPC.generatorImage, (_e, path: string, maxWidth: number) => {
+    if (typeof path !== 'string' || !IMAGE_EXTENSIONS.has(path.split('.').pop()?.toLowerCase() ?? '') || !existsSync(path)) return null
+    const image = nativeImage.createFromPath(path)
+    if (image.isEmpty()) return null
+    const width = Math.max(32, Math.min(Number(maxWidth) || 512, 2048))
+    return (image.getSize().width > width ? image.resize({ width, quality: 'good' }) : image).toDataURL()
+  })
+
+  ipcMain.on(IPC.portalRegister,(_e, nodeId: string, wcId: number) => portals.register(nodeId, wcId))
   ipcMain.on(IPC.portalUnregister, (_e, nodeId: string, wcId: number) => portals.unregister(nodeId, wcId))
 
   // Imagem colada no Prompt Composer: vira um arquivo que o agente pode abrir
@@ -359,7 +383,7 @@ app.whenReady().then(async () => {
       notifyIdle(ev)
     }
   })
-  bus.attach(ptys, portals)
+  bus.attach(ptys, portals, generators)
   registerIpc()
   splash.status('Abrindo a janela…')
   createWindow()
