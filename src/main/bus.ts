@@ -2,6 +2,8 @@ import crypto from 'node:crypto'
 import net from 'node:net'
 import {
   AGENT_LABELS,
+  MODEL_STYLE_LABELS,
+  modelStyle,
   type BoardAction,
   type BoardNodeData,
   type BoardTask,
@@ -201,7 +203,7 @@ export class AgentBus {
       case 'whoami':
         return ok(describe(me))
       case 'list':
-        return ok(this.describeNeighbors(me, topology))
+        return ok(await this.describeNeighbors(me, topology))
       case 'send':
         return this.send(me, topology, args)
       case 'note':
@@ -229,7 +231,7 @@ export class AgentBus {
     }
   }
 
-  private describeNeighbors(me: TerminalInfo, topology: Topology): string {
+  private async describeNeighbors(me: TerminalInfo, topology: Topology): Promise<string> {
     const { terminals, notes, portals, boards, files, generators, readOnly, commanders, subordinates } = this.neighbors(me.id, topology)
     const ro = (id: string): string => (readOnly.has(id) ? ' (só leitura)' : '')
     const lines = [`Você: ${describe(me)}`, '']
@@ -255,11 +257,19 @@ export class AgentBus {
       for (const f of files) lines.push(`  - ${f.title}: ${f.path}`)
     }
     if (generators.length) {
-      lines.push('', 'Geradores de imagem ligados a você (spacepart gerar <nome> "<prompt em inglês>"):')
+      lines.push('', 'Geradores de imagem ligados a você (spacepart gerar <nome> "<prompt em inglês>" [--modelo <modelo ou estilo>]):')
       for (const g of generators) {
         const { width, height, checkpoint } = g.settings
         const last = g.images[0] ? `; última imagem: ${g.images[0]}` : ''
         lines.push(`  - ${g.title} (${checkpoint || 'modelo padrão do ComfyUI'}, ${width}×${height}${last})${ro(g.id)}`)
+      }
+      const models = (await this.generators?.models()) ?? []
+      if (models.length) {
+        lines.push(
+          '',
+          'Modelos de imagem (escolha pelo estilo que pediram: --modelo anime, --modelo realista ou o nome do arquivo):'
+        )
+        for (const m of models) lines.push(`  - ${m} — ${MODEL_STYLE_LABELS[modelStyle(m)]}`)
       }
     }
     if (boards.length) {
@@ -409,11 +419,12 @@ export class AgentBus {
 
   // Põe o pedido na fila do gerador e responde na hora; quando a imagem fica pronta (minutos,
   // dependendo da placa de vídeo), o caminho chega ao agente como uma mensagem [SpacePart].
-  private generate(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+  private async generate(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
     const USAGE =
-      'Uso: spacepart gerar <gerador> "<prompt>" [--negativo "<o que evitar>"] [--tamanho 512x768] [--seed <nº>] [--passos <nº>]'
+      'Uso: spacepart gerar <gerador> "<prompt>" [--modelo <anime | realista | arquivo>] [--negativo "<o que evitar>"] ' +
+      '[--tamanho 512x768] [--seed <nº>] [--passos <nº>]'
     const [name, ...rest] = args
-    const prompt = this.withoutOptions(rest, ['--negativo', '--tamanho', '--seed', '--passos']).join(' ').trim()
+    const prompt = this.withoutOptions(rest, ['--modelo', '--negativo', '--tamanho', '--seed', '--passos']).join(' ').trim()
     if (!name || !prompt || !this.generators) return fail(USAGE)
     const { generators, readOnly } = this.neighbors(me.id, topology)
     const gen = this.findByName(generators, name)
@@ -427,6 +438,21 @@ export class AgentBus {
     if (readOnly.has(gen.id)) return fail(`O gerador "${gen.title}" é só de leitura para você: dá para ver as imagens, não para gerar.`)
 
     const settings = { ...gen.settings, prompt }
+    // Modelo pelo nome (ou um pedaço dele) ou pelo estilo: "anime" pega o primeiro modelo anime
+    const wanted = this.option(rest, '--modelo')?.trim()
+    if (wanted) {
+      const models = await this.generators.models()
+      const key = wanted.toLowerCase()
+      const chosen =
+        models.find((m) => m.toLowerCase() === key) ??
+        models.find((m) => m.toLowerCase().includes(key)) ??
+        models.find((m) => modelStyle(m) === (key === 'realistic' || key === 'foto' ? 'realista' : key))
+      if (!chosen) {
+        const list = models.map((m) => `${m} (${MODEL_STYLE_LABELS[modelStyle(m)]})`).join(', ')
+        return fail(`Não achei o modelo "${wanted}". Modelos: ${list || '(nenhum)'}`)
+      }
+      settings.checkpoint = chosen
+    }
     const negative = this.option(rest, '--negativo')
     if (negative !== undefined) settings.negative = negative
     const size = this.option(rest, '--tamanho')
@@ -460,7 +486,7 @@ export class AgentBus {
     this.events.activity({ from: me.id, to: gen.id, kind: 'image', summary: prompt })
     const queue = ahead > 0 ? ` Há ${ahead} na frente na fila deste gerador.` : ''
     return ok(
-      `Pedido enviado ao gerador ${gen.title} (${settings.width}×${settings.height}).${queue} ` +
+      `Pedido enviado ao gerador ${gen.title} (${settings.checkpoint || 'modelo padrão'}, ${settings.width}×${settings.height}).${queue} ` +
         'Quando a imagem ficar pronta, chega uma mensagem [SpacePart] com o caminho do arquivo; abra o arquivo para ver o resultado.'
     )
   }

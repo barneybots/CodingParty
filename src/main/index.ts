@@ -84,7 +84,8 @@ const comfy = new ComfyLauncher(() => getPrefs())
 const generators = new GeneratorManager(
   (e) => send(IPC.generatorUpdate, e),
   () => getPrefs().comfyUrl,
-  () => comfy.ensure()
+  () => comfy.ensure(),
+  () => comfy.checkpoints()
 )
 
 // Aviso do Windows quando um agente para de trabalhar e o app não está em foco.

@@ -53,7 +53,9 @@ export class GeneratorManager {
   constructor(
     private update: (e: GeneratorEvent) => void,
     private comfyUrl: () => string,
-    private ensureComfy: () => Promise<ComfyStatus>
+    private ensureComfy: () => Promise<ComfyStatus>,
+    // Modelos (checkpoints) disponíveis, sem precisar ligar o ComfyUI
+    readonly models: () => Promise<string[]>
   ) {}
 
   // Põe o pedido na fila do nó; devolve quantos pedidos há na frente dele

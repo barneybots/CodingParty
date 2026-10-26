@@ -32,9 +32,11 @@ Uso:
   spacepart tarefa passar <nº> <agente> Entrega a tarefa a outro agente
   spacepart tarefa ver <nº>             Detalhes e histórico da tarefa
                                         (com mais de um quadro: --quadro <nome>)
-  spacepart gerar <gerador> "<prompt>" [--negativo "<texto>"] [--tamanho 512x768] [--seed <nº>] [--passos <nº>]
+  spacepart gerar <gerador> "<prompt>" [--modelo anime|realista|<arquivo>] [--negativo "<texto>"]
+                  [--tamanho 512x768] [--seed <nº>] [--passos <nº>]
                                         Gera uma imagem no gerador ligado a você (ComfyUI);
-                                        o caminho chega numa mensagem quando ficar pronta
+                                        o caminho chega numa mensagem quando ficar pronta.
+                                        spacepart list mostra os modelos e o estilo de cada um
   spacepart banda "<nome>" <agente> <agente> [...]
                                         Junta agentes ligados a você num nó só no canvas
   spacepart help                        Mostra esta ajuda

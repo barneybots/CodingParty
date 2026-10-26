@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
-import { IMAGE_SIZES, type GeneratorNodeData, type GeneratorSettings } from '@shared/ipc'
+import { IMAGE_SIZES, MODEL_STYLE_LABELS, modelStyle, type GeneratorNodeData, type GeneratorSettings } from '@shared/ipc'
 import { Icon } from '../components/Icon'
 import { nodeSize, useWorkspace, type GeneratorFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
@@ -234,7 +234,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
             <option value="">{checkpoints[0] ? `Padrão (${checkpoints[0]})` : 'Primeiro modelo do ComfyUI'}</option>
             {models.map((m) => (
               <option key={m} value={m}>
-                {m}
+                {m.replace(/\.(safetensors|ckpt)$/i, '')} · {MODEL_STYLE_LABELS[modelStyle(m)]}
               </option>
             ))}
           </select>

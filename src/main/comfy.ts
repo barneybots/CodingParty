@@ -96,13 +96,15 @@ export async function comfyStatus(url: string): Promise<ComfyStatus> {
   }
 }
 
-// Receita de texto para imagem (formato de API do ComfyUI): modelo → textos → amostrador → imagem
+// Receita de texto para imagem (formato de API do ComfyUI): modelo → textos → amostrador → imagem.
+// Clip skip 2 (a penúltima camada do CLIP), o recomendado para modelos anime e indiferente para os outros.
 export function textToImage(s: GeneratorSettings, checkpoint: string, seed: number): Record<string, unknown> {
   return {
     '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: checkpoint } },
+    '10': { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -2, clip: ['4', 1] } },
     '5': { class_type: 'EmptyLatentImage', inputs: { width: s.width, height: s.height, batch_size: 1 } },
-    '6': { class_type: 'CLIPTextEncode', inputs: { text: s.prompt, clip: ['4', 1] } },
-    '7': { class_type: 'CLIPTextEncode', inputs: { text: s.negative, clip: ['4', 1] } },
+    '6': { class_type: 'CLIPTextEncode', inputs: { text: s.prompt, clip: ['10', 0] } },
+    '7': { class_type: 'CLIPTextEncode', inputs: { text: s.negative, clip: ['10', 0] } },
     '3': {
       class_type: 'KSampler',
       inputs: {

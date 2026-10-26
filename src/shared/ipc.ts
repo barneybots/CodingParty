@@ -343,6 +343,24 @@ export const IMAGE_SIZES: { width: number; height: number; label: string }[] = [
   { width: 1216, height: 832, label: '1216 × 832 (SDXL paisagem)' }
 ]
 
+// Estilo de um modelo, deduzido do nome do arquivo: os agentes escolhem o modelo por ele
+export type ModelStyle = 'anime' | 'realista' | 'geral'
+
+const ANIME_MODELS = /meina|anime|anything|counterfeit|illustrious|noob|animagine|pony|waifu|abyssorange|cetus|aam_|anylora|pastel/i
+const REAL_MODELS = /real|photo|absolute|vision|epicrealism|juggernaut|cyberrealistic|majicmix/i
+
+export function modelStyle(checkpoint: string): ModelStyle {
+  if (ANIME_MODELS.test(checkpoint)) return 'anime'
+  if (REAL_MODELS.test(checkpoint)) return 'realista'
+  return 'geral'
+}
+
+export const MODEL_STYLE_LABELS: Record<ModelStyle, string> = {
+  anime: 'anime',
+  realista: 'realista',
+  geral: 'geral (semi-realista)'
+}
+
 // O que o app sabe do ComfyUI (Configurações e o nó Gerador)
 export interface ComfyStatus {
   ok: boolean

@@ -111,7 +111,7 @@ const comfyServer = createServer((req, res) => {
   if (url.pathname === '/system_stats') return reply({ devices: [{ name: 'cuda:0 NVIDIA GeForce GTX 1660 Ti : cudaMallocAsync', vram_total: 6442450944 }] })
   // Formato novo do object_info (COMBO com options)
   if (url.pathname === '/object_info/CheckpointLoaderSimple') {
-    return reply({ CheckpointLoaderSimple: { input: { required: { ckpt_name: ['COMBO', { options: ['modelo-teste.safetensors', 'outro.safetensors'] }] } } } })
+    return reply({ CheckpointLoaderSimple: { input: { required: { ckpt_name: ['COMBO', { options: ['modelo-teste.safetensors', 'outro.safetensors', 'AbsoluteReality-teste.safetensors'] }] } } } })
   }
   if (url.pathname === '/queue' && req.method === 'GET') return reply({ queue_running: [], queue_pending: [] })
   if (url.pathname === '/prompt' && req.method === 'POST') {
@@ -223,7 +223,7 @@ workspace('ws-imagens', 'Imagens', [
   generator('i-solto', 'Solto', 1200, 0)
 ], [edge('i1', 't-artista', 'i-capa')], { x: 20, y: 20, zoom: 0.8 })
 // Preferências de uma versão antiga (tema Neon, sem cor de destaque): devem virar o tema novo
-writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl, comfyAutoStart: false } }))
+writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl, comfyAutoStart: false, comfyPath: P('sem-comfyui') } }))
 
 // ---------- Verificação ----------
 const results = []
@@ -267,6 +267,8 @@ try {
     return { ok: app.splashSeen(), detail: app.splashSeen() ? '' : 'não apareceu' }
   })
   await check('abre o workspace salvo', async () => {
+    // A janela pode aparecer antes de a interface terminar de carregar
+    await waitFor(() => app.evaluate(`!!window.__spacepart?.store`), 20_000)
     const n = await waitFor(() => store('s.nodes.length'), 10_000)
     return { ok: n === 7, detail: `${n} nós` }
   })
@@ -1004,6 +1006,7 @@ try {
     await shot('gerador')
     const w = comfy.prompts[0]?.workflow ?? {}
     const recipe = w['4']?.inputs.ckpt_name === 'modelo-teste.safetensors' && w['6']?.inputs.text === 'a lighthouse at dusk' &&
+      w['10']?.inputs.stop_at_clip_layer === -2 &&
       w['7']?.inputs.text === 'blurry' && w['5']?.inputs.height === 768 && w['3']?.inputs.seed >= 0
     const saved = images && images[0].startsWith(P('perfil', 'imagens')) && existsSync(images[0]) && readFileSync(images[0]).equals(comfy.png)
     return {
@@ -1028,6 +1031,15 @@ try {
     await app.typeIn('Artista', `spacepart gerar Solto 'nada'`)
     const refused = await app.waitText('Artista', 'não está ligado a você')
     return { ok: refused && comfy.prompts.length === 2, detail: `${comfy.prompts.length} pedidos no ComfyUI` }
+  })
+  await check('spacepart gerar --modelo realista: o agente escolhe o modelo pelo estilo', async () => {
+    await app.typeIn('Artista', 'spacepart list')
+    const listed = await app.waitText('Artista', 'AbsoluteReality-teste.safetensors — realista')
+    await app.typeIn('Artista', `spacepart gerar Capa 'portrait photo of an old fisherman' --modelo realista`)
+    const ckpt = await waitFor(() => comfy.prompts[2]?.workflow['4']?.inputs.ckpt_name, 8000)
+    await app.typeIn('Artista', `spacepart gerar Capa 'nada' --modelo inexistente`)
+    const refused = await app.waitText('Artista', 'Não achei o modelo "inexistente"')
+    return { ok: listed && ckpt === 'AbsoluteReality-teste.safetensors' && refused, detail: `lista ${listed}, modelo ${ckpt}, recusa ${refused}` }
   })
   await check('gerador: com o ComfyUI fora do ar, o nó explica o que fazer', async () => {
     await store(`s.setPrefs({ comfyUrl: 'http://127.0.0.1:9' })`)

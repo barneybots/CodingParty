@@ -308,6 +308,10 @@ do app.
   MCP `spacepart_generate_image`). O pedido entra na fila na hora; quando a imagem fica pronta, o caminho chega ao
   agente como mensagem `[SpacePart]`, e um Claude Code consegue abrir o arquivo e conferir o resultado antes de
   pedir outra versão. Numa ligação só leitura, o agente vê as imagens no `spacepart list`, mas não gera.
+- **Modelos por estilo:** cada modelo ganha um estilo pelo nome do arquivo (anime, realista ou geral), que aparece
+  na lista do nó e no `spacepart list`. Um agente escolhe com `--modelo anime`, `--modelo realista` ou o nome (ou
+  parte do nome) do arquivo; sem isso, vale o modelo escolhido no nó. Assim o Cérebro manda um pedido de anime
+  para o modelo anime e um de foto para o realista. A receita usa clip skip 2, o recomendado para modelos anime.
 - **Fila:** cada gerador gera uma imagem por vez; dá para pedir mais enquanto uma está rodando, e **Cancelar** para o
   que estiver rodando e esvazia a fila. Apagar o nó também cancela.
 - **Onde ficam:** em `Imagens\SpacePart`, com o nome do gerador, a data e a seed no nome do arquivo.
@@ -415,7 +419,7 @@ nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read
 ### Como cada agente recebe as instruções
 
 - **Claude Code no Windows:** instruções do SpacePart e do papel via `--append-system-prompt-file`, MCP via
-  `--mcp-config`. Com a opção ligada nas Configurações, `spacepart` e as ferramentas `spacepart_*` ficam liberadas.
+  `--mcp-config`. A pasta das imagens geradas entra com `--add-dir`, para o agente abrir o que pediu. Com a opção ligada nas Configurações, `spacepart` e as ferramentas `spacepart_*` ficam liberadas.
 - **OpenCode no Windows:** abre com uma configuração extra (`OPENCODE_CONFIG`), somada à sua, com as instruções
   do SpacePart e do papel e o servidor MCP `spacepart`. Funciona mesmo se você digitar direto no terminal dele.
   Se você já usa `OPENCODE_CONFIG`, o app não mexe e as instruções vão com a primeira mensagem.

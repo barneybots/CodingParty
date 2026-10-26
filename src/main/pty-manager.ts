@@ -34,6 +34,8 @@ export interface SpawnContext {
   env: Record<string, string>
   // Pasta com o comando spacepart (vai para o PATH, inclusive dentro do WSL)
   binDir: string
+  // Pasta das imagens dos geradores: liberada para o Claude Code abrir o que gerou
+  imagesDir: string
   // Instruções do SpacePart para os agentes (uma linha)
   agentInstructions: string
   // Versão para terminais por SSH ou Docker, que não têm a CLI spacepart
@@ -305,6 +307,8 @@ function localAgentCommand(
     // Pasta do segundo cérebro liberada mesmo trabalhando em outro projeto
     const brain = brainFor(role, ctx)
     if (brain) parts.push('--add-dir', psQuote(brain.dir))
+    // Imagens dos geradores: o agente abre o que pediu para conferir o resultado
+    parts.push('--add-dir', psQuote(ctx.imagesDir))
     // O que o papel bloqueia (só coordena, sem comandos, sem editar, sem internet, sem administrador)
     const blocked = blockedTools(role, ctx)
     if (blocked.length) parts.push('--disallowedTools', ...blocked.map(psQuote))

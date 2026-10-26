@@ -86,11 +86,18 @@ const TOOLS = [
     description:
       'Gera uma imagem num gerador (ComfyUI) ligado a você no canvas. Responde na hora; quando a imagem ficar pronta ' +
       '(pode levar minutos), o caminho do arquivo chega como uma mensagem [SpacePart]. Abra o arquivo para ver o resultado ' +
-      'e, se precisar, peça outra versão ajustando o prompt. Escreva o prompt em inglês: os modelos entendem melhor.',
+      'e, se precisar, peça outra versão ajustando o prompt. Escreva o prompt em inglês: os modelos entendem melhor. ' +
+      'Escolha o modelo pelo estilo pedido (spacepart_list mostra os modelos e o estilo de cada um): "anime" para anime, ' +
+      'mangá e personagens de desenho (prompt em tags, ex.: "1girl, long pink hair, school uniform, smile"), "realista" ' +
+      'para fotos e pessoas realistas.',
     inputSchema: {
       type: 'object',
       properties: {
         generator: { type: 'string', description: 'Nome do gerador, como aparece em spacepart_list.' },
+        model: {
+          type: 'string',
+          description: 'Modelo: "anime", "realista" ou o nome (ou parte do nome) do arquivo do modelo. Sem isso, usa o do gerador.'
+        },
         prompt: { type: 'string', description: 'O que a imagem deve mostrar (em inglês, com estilo, luz e composição).' },
         negative: { type: 'string', description: 'O que evitar na imagem (opcional; o gerador já tem um padrão).' },
         width: { type: 'number', description: 'Largura em pixels (opcional; 512 para modelos SD 1.5, 1024 para SDXL).' },
@@ -99,8 +106,9 @@ const TOOLS = [
       },
       required: ['generator', 'prompt']
     },
-    run: ({ generator, prompt, negative, width, height, seed }) => {
+    run: ({ generator, prompt, model, negative, width, height, seed }) => {
       const args = [String(generator), String(prompt)]
+      if (model) args.push('--modelo', String(model))
       if (negative !== undefined) args.push('--negativo', String(negative))
       if (width && height) args.push('--tamanho', `${Number(width)}x${Number(height)}`)
       if (seed !== undefined) args.push('--seed', String(seed))

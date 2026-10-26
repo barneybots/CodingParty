@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -77,6 +78,28 @@ export class ComfyLauncher {
     if (status.ok || !this.canStart(url)) return status
     this.starting ??= this.start(url).finally(() => (this.starting = undefined))
     return this.starting
+  }
+
+  // Modelos da pasta models\checkpoints da instalação (uma subpasta de profundidade, no formato
+  // que o ComfyUI usa: "sub\arquivo"). Sem instalação aqui, pergunta ao ComfyUI do endereço.
+  async checkpoints(): Promise<string[]> {
+    const dir = findComfyInstall(this.prefs().comfyPath)
+    if (!dir) return (await comfyStatus(this.prefs().comfyUrl)).checkpoints
+    const root = join(dir, 'ComfyUI', 'models', 'checkpoints')
+    const isModel = (name: string): boolean => /\.(safetensors|ckpt|pt|pth|sft)$/i.test(name)
+    try {
+      const entries = await readdir(root, { withFileTypes: true })
+      const nested = await Promise.all(
+        entries
+          .filter((e) => e.isDirectory())
+          .map(async (d) => (await readdir(join(root, d.name)).catch(() => [])).filter(isModel).map((f) => `${d.name}\\${f}`))
+      )
+      return [...entries.filter((e) => e.isFile() && isModel(e.name)).map((e) => e.name), ...nested.flat()].sort((a, b) =>
+        a.localeCompare(b)
+      )
+    } catch {
+      return []
+    }
   }
 
   stop(): void {

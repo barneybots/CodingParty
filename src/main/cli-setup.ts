@@ -4,6 +4,7 @@ import os from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { AgentBus } from './bus'
+import { imagesFolder } from './generators'
 import type { SpawnContext } from './pty-manager'
 import { inspectSecondBrain } from './second-brain'
 
@@ -44,7 +45,7 @@ const AGENT_INSTRUCTIONS = [
   "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
   'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help);',
   'spacepart tarefas (o quadro de tarefas ligado a você, com as etapas do fluxo e quem é responsável por cada uma);',
-  "spacepart gerar NOME 'prompt em inglês' (gera uma imagem num gerador ligado a você; o caminho do arquivo chega numa mensagem [SpacePart] quando ficar pronta, e aí você abre o arquivo para conferir).",
+  "spacepart gerar NOME 'prompt em inglês' --modelo anime|realista (gera uma imagem num gerador ligado a você; escolha o modelo pelo estilo que pediram, spacepart list mostra os modelos; o caminho do arquivo chega numa mensagem [SpacePart] quando ficar pronta, e aí você abre o arquivo para conferir).",
   'Com um quadro ligado, prefira dividir o trabalho criando tarefas (spacepart tarefa nova "título" --detalhe "...") em vez de mensagens:',
   'cada tarefa vai sozinha para o responsável de cada etapa, e você é avisado no fim.',
   'Tarefas chegam como [SpacePart] Tarefa #N; ao terminar a sua etapa use spacepart tarefa pronta N "resumo curto" e, se não der, spacepart tarefa falhou N "motivo".',
@@ -113,7 +114,8 @@ export function setupCli(
   const binDir = join(userData, 'bin')
   const mcpDir = join(userData, 'mcp')
   const briefingDir = join(userData, 'instrucoes')
-  for (const d of [binDir, mcpDir, briefingDir]) mkdirSync(d, { recursive: true })
+  const imagesDir = imagesFolder()
+  for (const d of [binDir, mcpDir, briefingDir, imagesDir]) mkdirSync(d, { recursive: true })
   writeFileSync(join(binDir, 'spacepart.cmd'), CMD_SHIM)
   writeFileSync(join(binDir, 'spacepart'), SH_SHIM)
 
@@ -230,6 +232,7 @@ export function setupCli(
 
   return {
     binDir,
+    imagesDir,
     guardSettingsFor,
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
