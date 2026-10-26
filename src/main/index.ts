@@ -18,7 +18,7 @@ import {
 import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
 import { AgentBus } from './bus'
 import { setupCli } from './cli-setup'
-import { comfyStatus } from './comfy'
+import { ComfyLauncher } from './comfy-launcher'
 import { fileInfo, openFile, revealFile } from './files'
 import { GeneratorManager, imagesFolder } from './generators'
 import { openPartitura, readPartitura, savePartitura } from './partituras'
@@ -80,9 +80,11 @@ const bus = new AgentBus({
 
 let ptys: PtyManager
 const portals = new PortalManager()
+const comfy = new ComfyLauncher(() => getPrefs())
 const generators = new GeneratorManager(
   (e) => send(IPC.generatorUpdate, e),
-  () => getPrefs().comfyUrl
+  () => getPrefs().comfyUrl,
+  () => comfy.ensure()
 )
 
 // Aviso do Windows quando um agente para de trabalhar e o app não está em foco.
@@ -327,7 +329,8 @@ function registerIpc(): void {
   )
 
   // Geradores de imagem (ComfyUI)
-  ipcMain.handle(IPC.comfyStatus, (_e, url?: string) => comfyStatus(typeof url === 'string' ? url : getPrefs().comfyUrl))
+  // Desligado e com uma instalação por perto: o SpacePart liga sozinho (status vem com starting)
+  ipcMain.handle(IPC.comfyStatus, () => comfy.status())
   ipcMain.handle(IPC.generatorRun, (_e, run: GeneratorRun) => generators.run(run))
   ipcMain.on(IPC.generatorCancel, (_e, nodeId: string) => generators.cancel(nodeId))
   ipcMain.on(IPC.generatorFolder, () => {
@@ -396,5 +399,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   ptys?.killAll()
   bus.stop()
+  // O ComfyUI que o app ligou sai junto (libera a memória da placa de vídeo)
+  comfy.stop()
   if (process.platform !== 'darwin') app.quit()
 })

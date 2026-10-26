@@ -183,8 +183,9 @@ const api = {
 
   // Geradores de imagem: falam com o ComfyUI pelo processo main
   generator: {
-    // Sem endereço, usa o das Configurações
-    status: (url?: string): Promise<ComfyStatus> => ipcRenderer.invoke(IPC.comfyStatus, url),
+    // Estado do ComfyUI do endereço das Configurações; se ele estiver desligado e houver uma
+    // instalação, o app começa a ligá-lo (starting)
+    status: (): Promise<ComfyStatus> => ipcRenderer.invoke(IPC.comfyStatus),
     // Devolve quantos pedidos há na frente na fila do nó
     run: (run: GeneratorRun): Promise<number> => ipcRenderer.invoke(IPC.generatorRun, run),
     cancel: (nodeId: string): void => ipcRenderer.send(IPC.generatorCancel, nodeId),

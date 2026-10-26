@@ -67,6 +67,22 @@
   background: var(--danger);
 }
 
+.gen-node__comfy.is-starting {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+}
+
+.gen-node__comfy.is-starting .gen-node__dot {
+  background: var(--warning);
+  animation: gen-blink 1s ease-in-out infinite alternate;
+}
+
+@keyframes gen-blink {
+  to {
+    opacity: 0.3;
+  }
+}
+
 .gen-node__preview {
   position: relative;
   flex: 1;

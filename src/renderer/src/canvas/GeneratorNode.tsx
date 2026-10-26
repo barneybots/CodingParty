@@ -109,12 +109,18 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
         <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
         <span className="node-spacer" />
         <button
-          className={`gen-node__comfy nodrag${comfy ? (comfy.ok ? ' is-ok' : ' is-off') : ''}`}
-          title={comfy?.ok ? `ComfyUI em ${comfy.url}${comfy.device ? ` · ${comfy.device}` : ''}` : (comfy?.error ?? 'Conferindo o ComfyUI…')}
+          className={`gen-node__comfy nodrag${comfy ? (comfy.ok ? ' is-ok' : comfy.starting ? ' is-starting' : ' is-off') : ''}`}
+          title={
+            comfy?.ok
+              ? `ComfyUI em ${comfy.url}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.managed ? ' · ligado pelo SpacePart' : ''}`
+              : comfy?.starting
+                ? `Ligando o ComfyUI de ${comfy.install}`
+                : (comfy?.error ?? 'Conferindo o ComfyUI…')
+          }
           onClick={() => void refreshComfy(true)}
         >
           <span className="gen-node__dot" />
-          {comfy ? (comfy.ok ? 'ComfyUI' : 'ComfyUI desligado') : 'Conferindo…'}
+          {comfy ? (comfy.ok ? 'ComfyUI' : comfy.starting ? 'Ligando o ComfyUI…' : 'ComfyUI desligado') : 'Conferindo…'}
         </button>
         <NodeMenu
           items={[
@@ -144,12 +150,21 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
           <img className="gen-node__image" src={preview} alt={fileName(current!)} title={current} draggable={false} />
         ) : current ? (
           <div className="gen-node__empty">Carregando…</div>
+        ) : comfy?.starting ? (
+          <div className="gen-node__empty">
+            <span className="gen-node__spinner" />
+            <span>Ligando o ComfyUI… Pode levar até uns 2 minutos.</span>
+          </div>
         ) : comfy && !comfy.ok ? (
           <div className="gen-node__empty gen-node__empty--help">
             <strong>O ComfyUI não respondeu</strong>
             <span>
-              Abra o ComfyUI e deixe rodando (o endereço fica nas Configurações: {comfy.url}). Depois clique em
-              “ComfyUI desligado”, no topo deste nó, para conferir de novo.
+              {comfy.error?.includes('fechou sozinho')
+                ? comfy.error
+                : comfy.install
+                  ? `O ComfyUI está em ${comfy.install}, mas não ligou sozinho (veja nas Configurações se “Ligar o ComfyUI sozinho” está marcado).`
+                  : `Não achei o ComfyUI neste computador. Nas Configurações → Imagens, escolha a pasta do ComfyUI portátil (a que tem python_embeded) ou o endereço de um ComfyUI já aberto (${comfy.url}).`}{' '}
+              Depois clique em “ComfyUI desligado”, no topo deste nó, para conferir de novo.
             </span>
           </div>
         ) : (

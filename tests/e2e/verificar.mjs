@@ -223,7 +223,7 @@ workspace('ws-imagens', 'Imagens', [
   generator('i-solto', 'Solto', 1200, 0)
 ], [edge('i1', 't-artista', 'i-capa')], { x: 20, y: 20, zoom: 0.8 })
 // Preferências de uma versão antiga (tema Neon, sem cor de destaque): devem virar o tema novo
-writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl } }))
+writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl, comfyAutoStart: false } }))
 
 // ---------- Verificação ----------
 const results = []

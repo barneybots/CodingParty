@@ -1,0 +1,141 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
+import os from 'node:os'
+import { join } from 'node:path'
+import { app } from 'electron'
+import type { ComfyStatus } from '@shared/ipc'
+import { baseUrl, comfyStatus } from './comfy'
+import { logDir, writeLog } from './log'
+
+// Liga o ComfyUI sozinho quando um gerador precisa dele, para ninguém ter que abrir nada.
+// Usa a versão portátil para Windows (python_embeded + ComfyUI\main.py): a pasta das
+// Configurações ou, sem ela, uma das pastas de costume. O ComfyUI que o SpacePart ligou é
+// desligado junto com o app (e libera a memória da placa de vídeo).
+
+const START_TIMEOUT_MS = 3 * 60 * 1000
+const POLL_MS = 1500
+const LOG_TAIL = 30
+// Depois de o ComfyUI cair, só liga sozinho de novo passado esse tempo (ou ao gerar)
+const RETRY_AFTER_MS = 60_000
+
+// Pastas onde a versão portátil costuma ficar
+function usualPlaces(): string[] {
+  const home = os.homedir()
+  const names = ['ComfyUI_windows_portable', 'ComfyUI']
+  const roots = ['D:\\', 'C:\\', home, join(home, 'Desktop'), join(home, 'Downloads'), app.getPath('userData')]
+  return roots.flatMap((root) => names.map((name) => join(root, name)))
+}
+
+const isPortable = (dir: string): boolean =>
+  Boolean(dir) && existsSync(join(dir, 'python_embeded', 'python.exe')) && existsSync(join(dir, 'ComfyUI', 'main.py'))
+
+export function findComfyInstall(configured: string): string | undefined {
+  if (configured) return isPortable(configured) ? configured : undefined
+  return usualPlaces().find(isPortable)
+}
+
+// Só dá para ligar um ComfyUI neste computador
+function localPort(url: string): number | undefined {
+  try {
+    const u = new URL(baseUrl(url))
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return undefined
+    return Number(u.port || (u.protocol === 'https:' ? 443 : 80))
+  } catch {
+    return undefined
+  }
+}
+
+export interface LauncherPrefs {
+  comfyUrl: string
+  comfyPath: string
+  comfyAutoStart: boolean
+}
+
+export class ComfyLauncher {
+  private child?: ChildProcess
+  private starting?: Promise<ComfyStatus>
+  private tail: string[] = []
+  // Erro do último ComfyUI que o SpacePart ligou e que caiu
+  private lastFailure?: { at: number; message: string }
+
+  constructor(private prefs: () => LauncherPrefs) {}
+
+  // Estado do ComfyUI; se estiver desligado e der para ligar, começa a ligar sem esperar
+  async status(url = this.prefs().comfyUrl): Promise<ComfyStatus> {
+    const status = await comfyStatus(url)
+    const extra = { managed: Boolean(this.child), install: findComfyInstall(this.prefs().comfyPath) }
+    const failure = this.lastFailure
+    if (!status.ok && failure && Date.now() - failure.at < RETRY_AFTER_MS) return { ...status, ...extra, error: failure.message }
+    if (status.ok || !this.canStart(url)) return { ...status, ...extra }
+    void this.ensure(url)
+    return { ...status, ...extra, starting: true }
+  }
+
+  // Garante o ComfyUI no ar: liga se preciso e espera ele responder
+  async ensure(url = this.prefs().comfyUrl): Promise<ComfyStatus> {
+    const status = await comfyStatus(url)
+    if (status.ok || !this.canStart(url)) return status
+    this.starting ??= this.start(url).finally(() => (this.starting = undefined))
+    return this.starting
+  }
+
+  stop(): void {
+    const child = this.child
+    if (!child?.pid) return
+    this.child = undefined
+    // O main.py abre outros processos: derruba a árvore inteira
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+  }
+
+  private canStart(url: string): boolean {
+    const p = this.prefs()
+    return p.comfyAutoStart && localPort(url) !== undefined && findComfyInstall(p.comfyPath) !== undefined
+  }
+
+  private async start(url: string): Promise<ComfyStatus> {
+    const dir = findComfyInstall(this.prefs().comfyPath)!
+    const port = localPort(url)!
+    if (!this.child) {
+      mkdirSync(logDir(), { recursive: true })
+      const log = createWriteStream(join(logDir(), 'comfyui.log'), { flags: 'w' })
+      this.tail = []
+      this.lastFailure = undefined
+      // O mesmo que o run_nvidia_gpu.bat faz, sem abrir o navegador nem uma janela de console
+      const child = spawn(
+        join(dir, 'python_embeded', 'python.exe'),
+        ['-s', join('ComfyUI', 'main.py'), '--windows-standalone-build', '--listen', '127.0.0.1', '--port', String(port), '--disable-auto-launch'],
+        { cwd: dir, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } }
+      )
+      const collect = (chunk: Buffer): void => {
+        log.write(chunk)
+        this.tail.push(...chunk.toString('utf8').split(/\r?\n/).filter((l) => l.trim()))
+        this.tail = this.tail.slice(-LOG_TAIL)
+      }
+      child.stdout?.on('data', collect)
+      child.stderr?.on('data', collect)
+      child.on('exit', (code) => {
+        log.end()
+        if (this.child !== child) return
+        this.child = undefined
+        const last = this.tail.slice(-3).join(' · ')
+        this.lastFailure = {
+          at: Date.now(),
+          message: `o ComfyUI fechou sozinho (código ${code}). Últimas linhas: ${last || '(nenhuma)'}. Log completo em logs\\comfyui.log.`
+        }
+        writeLog('AVISO', 'ComfyUI fechou:', code, last)
+      })
+      child.on('error', (err) => writeLog('AVISO', 'Não deu para ligar o ComfyUI:', err.message))
+      this.child = child
+      writeLog('INFO', `Ligando o ComfyUI de ${dir} na porta ${port}`)
+    }
+
+    const end = Date.now() + START_TIMEOUT_MS
+    for (;;) {
+      const status = await comfyStatus(url)
+      if (status.ok) return { ...status, managed: true, install: dir }
+      if (!this.child) return { ...status, error: this.lastFailure?.message ?? status.error, install: dir }
+      if (Date.now() > end) return { ...status, error: 'o ComfyUI demorou mais de 3 minutos para ligar. Veja logs\\comfyui.log.', install: dir }
+      await new Promise((r) => setTimeout(r, POLL_MS))
+    }
+  }
+}

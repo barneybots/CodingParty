@@ -2,8 +2,8 @@ import crypto from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { app } from 'electron'
-import type { GeneratorEvent, GeneratorRun } from '@shared/ipc'
-import { cancelPrompt, ComfyError, comfyStatus, download, queuePrompt, textToImage, waitForImages } from './comfy'
+import type { ComfyStatus, GeneratorEvent, GeneratorRun } from '@shared/ipc'
+import { cancelPrompt, ComfyError, download, queuePrompt, textToImage, waitForImages } from './comfy'
 
 // Fila dos geradores de imagem do canvas. Cada nó Gerador tem a sua: os pedidos (da pessoa ou
 // de agentes) rodam um de cada vez no ComfyUI, e as imagens vão para Imagens\SpacePart.
@@ -52,7 +52,8 @@ export class GeneratorManager {
 
   constructor(
     private update: (e: GeneratorEvent) => void,
-    private comfyUrl: () => string
+    private comfyUrl: () => string,
+    private ensureComfy: () => Promise<ComfyStatus>
   ) {}
 
   // Põe o pedido na fila do nó; devolve quantos pedidos há na frente dele
@@ -119,10 +120,11 @@ export class GeneratorManager {
     const url = this.comfyUrl()
     const s = run.settings
     if (!s.prompt.trim()) throw new ComfyError('escreva o que a imagem deve mostrar (o prompt está vazio).')
+    // Liga o ComfyUI se ele estiver desligado (e der para ligar)
+    const status = await this.ensureComfy()
+    if (!status.ok) throw new ComfyError(status.error ?? 'o ComfyUI não respondeu.')
     let checkpoint = s.checkpoint
     if (!checkpoint) {
-      const status = await comfyStatus(url)
-      if (!status.ok) throw new ComfyError(status.error ?? 'o ComfyUI não respondeu.')
       checkpoint = status.checkpoints[0] ?? ''
       if (!checkpoint) {
         throw new ComfyError('o ComfyUI não tem nenhum modelo. Coloque um arquivo .safetensors na pasta ComfyUI/models/checkpoints e reinicie o ComfyUI.')

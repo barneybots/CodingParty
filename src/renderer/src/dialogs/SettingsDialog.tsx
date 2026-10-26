@@ -96,14 +96,18 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
         {!comfy
           ? 'Conferindo o ComfyUI…'
           : comfy.ok
-            ? `Conectado${comfy.device ? ` · ${comfy.device}` : ''}${comfy.vramMB ? ` · ${(comfy.vramMB / 1024).toFixed(1)} GB` : ''} · ${
+            ? `Conectado${comfy.managed ? ' (ligado pelo SpacePart)' : ''}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.vramMB ? ` · ${(comfy.vramMB / 1024).toFixed(1)} GB` : ''} · ${
                 comfy.checkpoints.length === 1 ? '1 modelo' : `${comfy.checkpoints.length} modelos`
               }`
-            : 'Não conectado'}
+            : comfy.starting
+              ? 'Ligando o ComfyUI…'
+              : 'Não conectado'}
       </span>
       <span className="field__hint">
-        {comfy && !comfy.ok
-          ? 'Instale o ComfyUI (a versão portátil para Windows ou o ComfyUI Desktop), abra e deixe rodando; o endereço aparece na janela dele. Os modelos (.safetensors) vão na pasta ComfyUI/models/checkpoints.'
+        {comfy && !comfy.ok && !comfy.starting
+          ? comfy.error?.includes('fechou sozinho')
+            ? comfy.error
+            : 'Sem um ComfyUI aberto nem a versão portátil numa das pastas abaixo. Os modelos (.safetensors) vão na pasta ComfyUI/models/checkpoints.'
           : comfy?.ok && comfy.checkpoints.length === 0
             ? 'O ComfyUI está aberto, mas sem modelos: coloque um arquivo .safetensors na pasta ComfyUI/models/checkpoints e confira de novo.'
             : 'As imagens geradas vão para Imagens\\SpacePart. Em placas de vídeo com 6 GB ou menos, modelos SD 1.5 em 512 × 512 são os mais rápidos.'}
@@ -112,7 +116,46 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
   )
 }
 
-// A fonte está instalada?Mede o texto com ela e com duas fontes genéricas: se bater com as
+// Pasta do ComfyUI portátil que o app liga sozinho. Vazia: procura nas pastas de costume.
+function ComfyFolderField({ path, onChange }: { path: string; onChange(path: string): void }): React.JSX.Element {
+  const install = useWorkspace((s) => s.comfy?.install)
+  const pick = async (): Promise<void> => {
+    const folder = await window.spacepart.dialog.pickFolder(path || install)
+    if (!folder) return
+    onChange(folder)
+    void useWorkspace.getState().refreshComfy(true)
+  }
+  return (
+    <div className="field">
+      <span className="field__label">Pasta do ComfyUI</span>
+      <div className="input-row">
+        <input className="input" value={path} placeholder={install ? `Achei sozinho: ${install}` : 'Procurar nas pastas de costume'} readOnly />
+        <button className="button" onClick={pick}>
+          Escolher…
+        </button>
+        {path && (
+          <button
+            className="button"
+            title="Voltar a procurar sozinho"
+            onClick={() => {
+              onChange('')
+              void useWorkspace.getState().refreshComfy(true)
+            }}
+          >
+            Limpar
+          </button>
+        )}
+      </div>
+      <span className={`field__hint${path && !install ? ' field__hint--error' : ''}`}>
+        {path && !install
+          ? 'Essa pasta não tem o ComfyUI portátil (precisa ter python_embeded e ComfyUI\\main.py).'
+          : 'A versão portátil para Windows: a pasta que tem python_embeded e ComfyUI.'}
+      </span>
+    </div>
+  )
+}
+
+// A fonte está instalada? Mede o texto com ela e com duas fontes genéricas: se bater com as
 // duas, o navegador caiu na genérica e a fonte não existe neste computador.
 function fontInstalled(name: string): boolean {
   const ctx = document.createElement('canvas').getContext('2d')
@@ -290,6 +333,16 @@ function Settings(): React.JSX.Element {
 
         <h3 className="settings__section">Imagens</h3>
         <ComfyField url={prefs.comfyUrl} onChange={(comfyUrl) => setPrefs({ comfyUrl })} />
+        <ComfyFolderField path={prefs.comfyPath} onChange={(comfyPath) => setPrefs({ comfyPath })} />
+        <Toggle
+          label="Ligar o ComfyUI sozinho"
+          hint="Quando um gerador precisa e o ComfyUI está desligado, o SpacePart liga a versão portátil (sem janela) e desliga ao fechar o app."
+          value={prefs.comfyAutoStart}
+          onChange={(comfyAutoStart) => {
+            setPrefs({ comfyAutoStart })
+            void useWorkspace.getState().refreshComfy(true)
+          }}
+        />
 
         <div className="dialog__actions">
           <button className="button button--left" onClick={() => window.spacepart.log.openFolder()}>

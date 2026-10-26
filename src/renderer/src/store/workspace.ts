@@ -81,6 +81,7 @@ export const GENERATOR_SIZE = { width: 440, height: 620 }
 const MAX_GENERATOR_IMAGES = 60
 // O estado do ComfyUI é conferido de novo depois disso
 const COMFY_STALE_MS = 30_000
+const COMFY_STARTING_POLL_MS = 2500
 let comfyRequest: Promise<ComfyStatus> | null = null
 
 // Banda de que o terminal faz parte (se fizer)
@@ -693,7 +694,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         set({ comfy: status, comfyCheckedAt: Date.now() })
         return status
       })
-      .finally(() => (comfyRequest = null))
+      .finally(() => {
+        comfyRequest = null
+        // O app está ligando o ComfyUI: confere de novo até ele responder (ou cair)
+        if (get().comfy?.starting) setTimeout(() => void get().refreshComfy(true), COMFY_STARTING_POLL_MS)
+      })
     return comfyRequest
   },
 

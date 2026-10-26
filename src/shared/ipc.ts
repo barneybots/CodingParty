@@ -45,6 +45,9 @@ export interface Prefs {
   terminalSize: TerminalSizePref
   // Endereço do ComfyUI que os geradores de imagem usam
   comfyUrl: string
+  // Pasta do ComfyUI portátil (vazio = procura nas pastas de costume) e se o app liga ele sozinho
+  comfyPath: string
+  comfyAutoStart: boolean
 }
 
 export type ThemeId = 'preto' | 'grafite' | 'claro'
@@ -82,7 +85,9 @@ export const DEFAULT_PREFS: Prefs = {
   accent: 'branco',
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal',
-  comfyUrl: 'http://127.0.0.1:8188'
+  comfyUrl: 'http://127.0.0.1:8188',
+  comfyPath: '',
+  comfyAutoStart: true
 }
 
 // Temas das versões antigas passam para os novos: Neon vira Preto, Escuro sóbrio vira Grafite.
@@ -347,6 +352,11 @@ export interface ComfyStatus {
   device?: string
   vramMB?: number
   error?: string
+  // O SpacePart está ligando o ComfyUI / foi ele que ligou
+  starting?: boolean
+  managed?: boolean
+  // Pasta da instalação encontrada (a das Configurações ou uma das de costume)
+  install?: string
 }
 
 // Pedido de geração: da interface (botão Gerar) ou de um agente (spacepart gerar)

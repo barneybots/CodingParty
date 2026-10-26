@@ -293,6 +293,12 @@ imagens no [ComfyUI](https://github.com/Comfy-Org/ComfyUI) rodando no seu comput
 pela API HTTP (padrão `http://127.0.0.1:8188`, muda nas Configurações → Imagens); nenhum código do ComfyUI roda dentro
 do app.
 
+- **Liga sozinho:** se o ComfyUI estiver desligado e houver a versão portátil para Windows (a pasta com
+  `python_embeded` e `ComfyUI\main.py`, escolhida nas Configurações ou achada em `D:\`, `C:\`, na pasta do usuário,
+  Área de Trabalho ou Downloads), o SpacePart liga ele sem janela quando um gerador aparece ou alguém pede uma
+  imagem, e desliga ao fechar o app (liberando a memória da placa de vídeo). O nó mostra "Ligando o ComfyUI…"
+  enquanto isso; a saída dele fica em `logs\comfyui.log`. Dá para desligar em *Ligar o ComfyUI sozinho*.
+
 - **No nó:** escreva o prompt (em inglês funciona melhor), escolha o modelo (os `.safetensors` da pasta
   `ComfyUI/models/checkpoints`) e o tamanho, e clique em **Gerar** (ou `Ctrl+Enter`). No ⚙ ficam o que evitar
   (prompt negativo), passos, CFG e seed. A imagem nova aparece grande, com a galeria das anteriores embaixo; duplo
