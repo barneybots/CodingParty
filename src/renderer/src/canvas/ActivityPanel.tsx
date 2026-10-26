@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon'
 import { PanelTabs } from './PanelTabs'
 import { useWorkspace, type ActivityEntry, type AppNode } from '../store/workspace'
 import { focusNode, focusTerminal } from './actions'
+import { useImage } from './useImage'
 
 const KIND_LABEL: Record<ActivityEntry['kind'], string> = {
   message: 'mensagem',
@@ -11,6 +12,12 @@ const KIND_LABEL: Record<ActivityEntry['kind'], string> = {
   task: 'tarefa',
   image: 'imagem',
   composer: 'você'
+}
+
+// Imagem pronta de um gerador, em miniatura (clicar no item leva até quem recebeu)
+function ActivityImage({ path }: { path: string }): React.JSX.Element | null {
+  const src = useImage(path, 320)
+  return src ? <img className="activity__image" src={src} alt="" title={path} draggable={false} /> : null
 }
 
 const time = (at: number): string =>
@@ -57,6 +64,7 @@ export function ActivityPanel(): React.JSX.Element | null {
               {e.fromTitle} <span className="activity__arrow">→</span> {e.toTitle}
             </span>
             <span className="activity__summary">{e.summary}</span>
+            {e.image && <ActivityImage path={e.image} />}
           </button>
         ))}
       </div>

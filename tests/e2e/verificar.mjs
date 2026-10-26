@@ -501,9 +501,18 @@ try {
   })
   await check('modo cartão com o canvas afastado', async () => {
     const cards = await app.evaluate(`document.querySelectorAll('.agent-card').length`)
-    const tails = await app.evaluate(`document.querySelectorAll('.agent-card__tail').length`)
+    const lines = await waitFor(() => app.evaluate(`document.querySelectorAll('.agent-card__line').length`), 8000)
+    // Texto do cartão no tamanho de leitura na tela (o tamanho compensa o zoom)
+    const onScreen = await app.evaluate(`(() => {
+      const line = document.querySelector('.agent-card__line')
+      const zoom = window.__spacepart.store.getState().viewport.zoom
+      return line ? Math.round(parseFloat(getComputedStyle(line).fontSize) * zoom * 10) / 10 : 0
+    })()`)
     await shot('agentes-cartoes')
-    return { ok: cards === 4 && tails > 0, detail: `${cards} cartões, ${tails} com as últimas linhas` }
+    return {
+      ok: cards === 4 && lines > 0 && onScreen >= 11 && onScreen <= 14,
+      detail: `${cards} cartões, ${lines} linhas de conteúdo, letra de ${onScreen}px na tela`
+    }
   })
   await check('OpenCode estreito avisa e se alarga com um clique', async () => {
     // Estreito de propósito: em 480px não cabem as 80 colunas de que o OpenCode precisa
@@ -1018,13 +1027,19 @@ try {
     await waitFor(async () => ((await app.text('Artista')) ?? '').includes('PS '), 15_000)
     await app.typeIn('Artista', `spacepart gerar Capa 'a red fox in the snow' --tamanho 768x512 --seed 42`)
     const queued = await app.waitText('Artista', 'Pedido enviado ao gerador Capa')
+    // Enquanto gera: o agente está "esperando a imagem" e a ligação com o gerador corre
+    const waiting = await waitFor(
+      () => app.evaluate(`!!${app.nodeSel('Artista')}.querySelector('.status-dot--image') && !!document.querySelector('.neon-edge__flow')`),
+      3000,
+      100
+    )
     const done = await app.waitText('Artista', 'Imagem pronta no gerador Capa', 15_000)
     const w = comfy.prompts[1]?.workflow ?? {}
     const recipe = w['6']?.inputs.text === 'a red fox in the snow' && w['5']?.inputs.width === 768 && w['3']?.inputs.seed === 42
     const node = await capa(`({ n: d.images.length, prompt: d.prompt, first: d.images[0] })`)
     return {
-      ok: queued && done && recipe && node.n === 2 && node.prompt === 'a red fox in the snow' && existsSync(node.first),
-      detail: `fila ${queued}, pronta ${done}, receita ${recipe}, ${node.n} imagens, prompt "${node.prompt}"`
+      ok: queued && waiting && done && recipe && node.n === 2 && node.prompt === 'a red fox in the snow' && existsSync(node.first),
+      detail: `fila ${queued}, esperando ${waiting}, pronta ${done}, receita ${recipe}, ${node.n} imagens, prompt "${node.prompt}"`
     }
   })
   await check('spacepart gerar: gerador não ligado é recusado', async () => {
@@ -1040,6 +1055,20 @@ try {
     await app.typeIn('Artista', `spacepart gerar Capa 'nada' --modelo inexistente`)
     const refused = await app.waitText('Artista', 'Não achei o modelo "inexistente"')
     return { ok: listed && ckpt === 'AbsoluteReality-teste.safetensors' && refused, detail: `lista ${listed}, modelo ${ckpt}, recusa ${refused}` }
+  })
+  await check('canvas afastado: gerador vira cartão com a imagem e o cartão do agente mostra a miniatura', async () => {
+    // Afasta pelo botão da barra (80% → abaixo de 60%, onde os nós viram cartões)
+    for (let i = 0; i < 3; i++) {
+      await app.evaluate(`document.querySelector('.toolbar__icon[title="Diminuir zoom"]').click()`)
+      await sleep(350)
+    }
+    const card = await waitFor(() => app.evaluate(`${app.nodeSel('Capa')}?.querySelector('.gen-card__title')?.textContent ?? document.querySelectorAll('.gen-card').length`), 5000)
+    const img = await app.evaluate(`!!document.querySelector('.gen-card__image img')`)
+    const thumb = await waitFor(() => app.evaluate(`!!document.querySelector('.agent-card__thumb')`), 5000)
+    await shot('gerador-afastado')
+    await app.evaluate(`document.querySelector('.toolbar__zoom').click()`)
+    await sleep(400)
+    return { ok: Boolean(card) && img && thumb, detail: `cartão ${card}, imagem ${img}, miniatura no agente ${thumb}` }
   })
   await check('gerador: com o ComfyUI fora do ar, o nó explica o que fazer', async () => {
     await store(`s.setPrefs({ comfyUrl: 'http://127.0.0.1:9' })`)

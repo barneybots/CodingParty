@@ -477,9 +477,10 @@ export class AgentBus {
     }
 
     const workspaceId = [...this.topologies].find(([, t]) => t === topology)?.[0] ?? ''
-    const ahead = this.generators.run({ workspaceId, nodeId: gen.id, title: gen.title, settings, by: me.title }, (result) => {
+    const run = { workspaceId, nodeId: gen.id, title: gen.title, settings, by: me.title, byId: me.id }
+    const ahead = this.generators.run(run, (result) => {
       if (result.images?.length) {
-        this.events.activity({ from: gen.id, to: me.id, kind: 'image', summary: `imagem pronta: ${result.images[0]}` })
+        this.events.activity({ from: gen.id, to: me.id, kind: 'image', summary: 'imagem pronta', image: result.images[0] })
       }
       this.enqueue(me.id, () => this.deliverImage(gen, me, prompt, result))
     })

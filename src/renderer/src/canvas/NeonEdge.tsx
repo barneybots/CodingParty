@@ -28,7 +28,16 @@ export function NeonEdge({
     s.activity.find((a) => (a.from === source && a.to === target) || (a.from === target && a.to === source))
   )
   // A última mensagem por aqui ainda está sendo trabalhada por quem recebeu
-  const flowing = useWorkspace((s) => (last?.kind === 'message' || last?.kind === 'task') && s.status[last.to] === 'working')
+  const working = useWorkspace((s) => (last?.kind === 'message' || last?.kind === 'task') && s.status[last.to] === 'working')
+  // Ligação entre um agente e um gerador que está fazendo a imagem que ele pediu: traços correm
+  // do agente para o gerador até a imagem ficar pronta
+  const imageFlow = useWorkspace((s) => {
+    const [gen, agent] = s.generating[target] ? [target, source] : [source, target]
+    const e = s.generating[gen]
+    return Boolean(e && e.byId === agent && (e.state === 'queued' || e.state === 'running')) ? gen : null
+  })
+  const flowing = working || imageFlow !== null
+  const flowTowardTarget = imageFlow !== null ? imageFlow === target : last?.from === source
   const badge = [commands && 'comanda', meaning.readOnly && 'só lê', meaning.label].filter(Boolean).join(' · ')
   const gradientId = `edge-gradient-${id}`
   const reverse = pulse !== undefined && pulse.from !== source
@@ -65,7 +74,7 @@ export function NeonEdge({
         markerEnd={commands ? `url(#edge-arrow-${id})` : undefined}
       />
       {flowing && (
-        <path className={`neon-edge__flow${last?.from === source ? '' : ' neon-edge__flow--reverse'}`} d={path} />
+        <path className={`neon-edge__flow${flowTowardTarget ? '' : ' neon-edge__flow--reverse'}`} d={path} />
       )}
       {/* área invisível mais larga, para facilitar clicar e selecionar a ligação */}
       <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={20}>

@@ -64,7 +64,7 @@ export class GeneratorManager {
     this.queues.set(run.nodeId, q)
     const ahead = q.jobs.length + (q.running ? 1 : 0)
     q.jobs.push({ run, onDone })
-    this.emit(run, 'queued', { prompt: run.by ? run.settings.prompt : undefined, by: run.by })
+    this.emit(run, 'queued', { prompt: run.by ? run.settings.prompt : undefined, by: run.by, byId: run.byId })
     void this.next(run.nodeId)
     return ahead
   }
@@ -98,7 +98,7 @@ export class GeneratorManager {
     q.running = true
     q.abort = new AbortController()
     const timer = setTimeout(() => q.abort?.abort(), JOB_TIMEOUT_MS)
-    this.emit(job.run, 'running', { startedAt: Date.now(), by: job.run.by })
+    this.emit(job.run, 'running', { startedAt: Date.now(), by: job.run.by, byId: job.run.byId })
     let result: GeneratorResult
     let canceled = false
     try {

@@ -259,10 +259,15 @@ O padrão é o tema **Preto**: fundo preto de verdade, superfícies em cinza mui
 brilho ou gradiente. A **cor de destaque** (branco, vermelho, azul, verde, âmbar ou violeta) aparece só onde importa:
 borda do nó em foco, botões principais, ligações, etiquetas ativas e o ponto de estado dos agentes. Cada tipo de
 agente tem um símbolo com cor discreta (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul); o resto do
-nó é neutro. Com o canvas afastado (abaixo de 60%), os terminais viram cartões legíveis com nome, tipo, modelo,
-papel, estado há quanto tempo, a última mensagem e as duas últimas linhas do terminal; o cartão arrasta como o
-cabeçalho e o `Abrir` leva ao modo foco. Nesse zoom os grupos mostram só o nome e as ligações engrossam para
-continuar visíveis.
+nó é neutro. Com o canvas afastado (abaixo de 60%), os terminais viram **cartões de leitura**: nome, estado há
+quanto tempo, tipo, modelo e papel no alto, a última coisa trocada pelo SpacePart (com a miniatura, se for uma
+imagem) e, no resto do cartão, o conteúdo em letra de leitura (12,5 px na tela, em qualquer afastamento): no
+Claude Code, a conversa (seus pedidos, as respostas e as ferramentas usadas); nos outros agentes e shells, as últimas
+linhas do terminal sem as molduras. Dá para acompanhar todos os agentes com o canvas inteiro à vista. O cartão
+arrasta como o cabeçalho e o `Abrir` leva ao modo foco. O Gerador vira a imagem ocupando o nó, com o nome e o estado
+("Gerando… 40s", "Ligando o ComfyUI…"). Um agente que pediu uma imagem aparece como "Esperando a imagem" (e não
+"Esperando você"), e a ligação dele com o gerador corre até a imagem ficar pronta. Nesse zoom os grupos mostram só o
+nome e as ligações engrossam para continuar visíveis.
 
 - **Agente trabalhando:** a borda fica na cor de destaque e o ponto de estado pulsa.
 - **Mensagens:** uma luz com rastro corre pela ligação a cada mensagem; enquanto quem recebeu está trabalhando

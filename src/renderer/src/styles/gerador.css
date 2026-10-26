@@ -97,6 +97,7 @@
 }
 
 .gen-node__image {
+  position: relative;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -243,7 +244,7 @@
 }
 
 .gen-node__prompt {
-  height: 68px;
+  min-height: 52px;
   padding: 8px 10px;
   resize: none;
   border: 1px solid var(--border-strong);

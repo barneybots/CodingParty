@@ -1,12 +1,13 @@
 import { memo, useEffect, useState } from 'react'
 import { NodeResizer, useReactFlow, useStore, type NodeProps } from '@xyflow/react'
-import { AGENT_LABELS, CLAUDE_MODELS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
+import { AGENT_LABELS, CLAUDE_MODELS, HOST_LABELS, type ChatEntry, type TerminalHost } from '@shared/ipc'
 import { AGENT_STYLE, MIN_COLS, minWidthFor } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { ChatView } from '../terminal/ChatView'
 import { TerminalView, terminalText } from '../terminal/TerminalView'
-import { nodeSize, useWorkspace, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { nodeSize, useWorkspace, waitingImage, wasCreatedThisSession, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { useImage } from './useImage'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
@@ -41,6 +42,8 @@ export const TerminalNode = memo(function TerminalNode({
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const status = useWorkspace((s) => s.status[id])
   const attention = useWorkspace((s) => s.attention[id] === true)
+  // Pediu uma imagem e espera o gerador
+  const onImage = useWorkspace((s) => waitingImage(s.generating, id))
   const hasDraft = useWorkspace((s) => Boolean(s.drafts[id]))
   const fontSize = useWorkspace((s) => s.prefs.terminalFontSize)
   const fontFamily = useWorkspace((s) => s.prefs.terminalFont)
@@ -92,8 +95,8 @@ export const TerminalNode = memo(function TerminalNode({
     setNodeWidth(id, Math.max(minWidthFor(data.kind, fontSize), Math.ceil((width * minCols) / cols) + 12))
   }
 
-  const state = exited ? 'off' : attention ? 'attention' : status === 'working' ? 'working' : 'idle'
-  const stateLabel = { off: 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', idle: 'Parado' }[state]
+  const state = exited ? 'off' : status === 'working' ? 'working' : onImage ? 'image' : attention ? 'attention' : 'idle'
+  const stateLabel = { off: 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', image: 'Esperando a imagem', idle: 'Parado' }[state]
   const modelLabel = data.kind === 'claude' ? CLAUDE_MODELS.find((m) => m.id === data.model && m.id)?.label : undefined
 
   return (
@@ -234,6 +237,7 @@ export const TerminalNode = memo(function TerminalNode({
           state={state}
           stateLabel={stateLabel}
           live={!isFocused}
+          chatCwd={canChat ? data.cwd : undefined}
           onOpen={() => openFocus(id)}
         />
       )}
@@ -256,31 +260,85 @@ function useSince(since: number | undefined): string {
   return `há ${Math.floor(min / 60)} h`
 }
 
-// Últimas linhas com texto do terminal, lidas de tempos em tempos enquanto o cartão aparece
-function useTerminalTail(id: string, enabled: boolean, lines = 2): string[] {
-  const [tail, setTail] = useState<string[]>([])
-  useEffect(() => {
-    if (!enabled) return
-    const read = (): void => {
-      const text = terminalText(id, 80)
-        .split('\n')
-        .map((l) => l.trimEnd())
-        // Linhas só de moldura (─│╭) não dizem nada no cartão
-        .filter((l) => /[\p{L}\p{N}]/u.test(l))
-      const next = text.slice(-lines).map((l) => l.trim())
-      // Só atualiza se mudou (evita redesenhar o cartão a cada leitura)
-      setTail((prev) => (prev.join('\n') === next.join('\n') ? prev : next))
-    }
-    read()
-    const timer = setInterval(read, 1500)
-    return () => clearInterval(timer)
-  }, [id, enabled, lines])
-  return tail
+// Uma linha do cartão: texto do agente, um pedido seu, uma ferramenta usada ou uma mensagem do SpacePart
+interface CardLine {
+  kind: 'text' | 'you' | 'tool' | 'spacepart'
+  text: string
 }
 
-// Com o canvas afastado, o terminal vira um cartão legível: nome, tipo, estado, a última
-// mensagem trocada pelo SpacePart e as últimas linhas do terminal. O tamanho do texto
-// compensa o zoom (ver --canvas-zoom). Arrasta como o cabeçalho; duplo clique abre grande.
+const CARD_LINES = 40
+// Molduras, blocos e braille que os agentes desenham no terminal: no cartão viram espaço
+const DRAWING = /[─-▟■-◿⠀-⣿-]/g
+
+// Últimas linhas com texto do terminal, sem as molduras
+function terminalLines(id: string): CardLine[] {
+  const lines: CardLine[] = []
+  for (const raw of terminalText(id, 160).split('\n')) {
+    const text = raw.replace(DRAWING, ' ').replace(/\s{2,}/g, ' ').trim()
+    if (!/[\p{L}\p{N}]/u.test(text) || lines.at(-1)?.text === text) continue
+    lines.push({ kind: 'text', text })
+  }
+  return lines.slice(-CARD_LINES)
+}
+
+// Markdown simples vira texto corrido (títulos, negrito, código)
+const plain = (s: string): string =>
+  s
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/`{1,3}/g, '')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+
+// Conversa do Claude Code: seus pedidos, as respostas e as ferramentas, das mais antigas às mais novas
+function chatLines(entries: ChatEntry[]): CardLine[] {
+  const lines: CardLine[] = []
+  for (const e of entries.slice(-14)) {
+    if (e.role === 'tool') lines.push({ kind: 'tool', text: `· ${e.tool ?? 'ferramenta'}${e.text ? ` ${e.text}` : ''}`.slice(0, 160) })
+    else if (e.role === 'user') lines.push({ kind: 'you', text: `› ${e.text.replace(/\s+/g, ' ').slice(0, 300)}` })
+    else if (e.role === 'spacepart') lines.push({ kind: 'spacepart', text: e.text.replace(/\s+/g, ' ').slice(0, 300) })
+    else for (const l of plain(e.text).split('\n')) if (l.trim()) lines.push({ kind: 'text', text: l.trim() })
+  }
+  return lines.slice(-CARD_LINES)
+}
+
+// O que o cartão mostra, lido de tempos em tempos enquanto ele aparece: a conversa (Claude Code
+// no Windows) ou as últimas linhas do terminal
+function useCardLines(id: string, enabled: boolean, chatCwd: string | undefined): CardLine[] {
+  const [lines, setLines] = useState<CardLine[]>([])
+  useEffect(() => {
+    if (!enabled) return
+    let alive = true
+    const update = (next: CardLine[]): void => {
+      // Só atualiza se mudou (evita redesenhar o cartão a cada leitura)
+      if (alive) setLines((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+    }
+    const read = async (): Promise<void> => {
+      if (chatCwd !== undefined) {
+        const entries = await window.spacepart.pty.chat(id, chatCwd).catch(() => [])
+        if (entries.length) return update(chatLines(entries))
+      }
+      update(terminalLines(id))
+    }
+    void read()
+    const timer = setInterval(() => void read(), chatCwd !== undefined ? 3000 : 1500)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [id, enabled, chatCwd])
+  return lines
+}
+
+// Miniatura de uma imagem gerada (na última atividade do cartão)
+function CardImage({ path }: { path: string }): React.JSX.Element | null {
+  const src = useImage(path, 160)
+  return src ? <img className="agent-card__thumb" src={src} alt="" draggable={false} /> : null
+}
+
+// Com o canvas afastado, o terminal vira um cartão de leitura: nome, tipo e estado numa linha,
+// a última coisa trocada pelo SpacePart e, no resto do espaço, o conteúdo em letra legível (a
+// conversa do Claude Code ou as últimas linhas do terminal). O tamanho do texto compensa o zoom
+// (ver --canvas-zoom). Arrasta como o cabeçalho; duplo clique abre grande.
 function AgentCard({
   id,
   title,
@@ -289,6 +347,7 @@ function AgentCard({
   state,
   stateLabel,
   live,
+  chatCwd,
   onOpen
 }: {
   id: string
@@ -298,40 +357,50 @@ function AgentCard({
   state: string
   stateLabel: string
   live: boolean
+  chatCwd?: string
   onOpen(): void
 }): React.JSX.Element {
   const last = useWorkspace((s) => s.activity.find((a) => a.from === id || a.to === id))
   const since = useSince(useWorkspace((s) => s.statusSince[id]))
-  const tail = useTerminalTail(id, live)
+  const lines = useCardLines(id, live, chatCwd)
   return (
     <div className={`agent-card agent-card--${state} node-drag`} onDoubleClick={onOpen} title="Duplo clique para abrir grande">
-      <div className="agent-card__head">
+      <div className="agent-card__bar">
         <AgentGlyph kind={kind} className="agent-card__glyph" />
         <div className="agent-card__title">{title}</div>
+        <button className="agent-card__open nodrag" onClick={onOpen}>
+          Abrir
+        </button>
       </div>
-      <div className="agent-card__subtitle">{subtitle}</div>
-      <div className="agent-card__state">
-        <span className={`status-dot status-dot--${state}`} />
-        {stateLabel}
-        {since && state !== 'off' && <span className="agent-card__since">{since}</span>}
+      <div className="agent-card__meta">
+        <span className="agent-card__state">
+          <span className={`status-dot status-dot--${state}`} />
+          {stateLabel}
+          {since && state !== 'off' && <span className="agent-card__since">{since}</span>}
+        </span>
+        <span className="agent-card__subtitle">{subtitle}</span>
       </div>
       {last && (
         <div className="agent-card__last">
-          {last.from === id ? `→ ${last.toTitle}` : `${last.fromTitle} →`} {last.summary}
+          {last.image && <CardImage path={last.image} />}
+          <span>
+            {last.from === id ? `→ ${last.toTitle}` : `${last.fromTitle} →`} {last.summary}
+          </span>
         </div>
       )}
-      {tail.length > 0 && (
-        <div className="agent-card__tail">
-          {tail.map((line, i) => (
-            <div key={i} className="agent-card__tail-line">
-              {line}
-            </div>
-          ))}
-        </div>
-      )}
-      <button className="agent-card__open nodrag" onClick={onOpen}>
-        Abrir
-      </button>
+      <div className="agent-card__read">
+        {lines.length === 0 ? (
+          <div className="agent-card__empty">{live ? 'Nada no terminal ainda' : 'Aberto em modo foco'}</div>
+        ) : (
+          <div className="agent-card__lines">
+            {lines.map((line, i) => (
+              <div key={i} className={`agent-card__line agent-card__line--${line.kind}`}>
+                {line.text}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

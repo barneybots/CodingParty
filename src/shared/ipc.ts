@@ -383,8 +383,9 @@ export interface GeneratorRun {
   nodeId: string
   title: string
   settings: GeneratorSettings
-  // Nome do agente que pediu (sem isso, foi a pessoa)
+  // Nome e id do agente que pediu (sem isso, foi a pessoa)
   by?: string
+  byId?: string
 }
 
 // Andamento de um gerador. pending: pedidos ainda não terminados (inclui o que está rodando).
@@ -396,9 +397,10 @@ export interface GeneratorEvent {
   startedAt?: number
   images?: string[]
   error?: string
-  // Pedido de um agente: o prompt dele aparece no nó
+  // Pedido de um agente: o prompt dele aparece no nó, e o agente fica "esperando a imagem"
   prompt?: string
   by?: string
+  byId?: string
 }
 
 export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band' | 'file' | 'generator'
@@ -593,6 +595,8 @@ export interface BusActivity {
   kind: 'message' | 'note' | 'portal' | 'task' | 'image'
   // Trecho do que aconteceu (texto da mensagem, linha da nota, ação no portal)
   summary: string
+  // Imagem pronta de um gerador: mostrada em miniatura no cartão e no painel de atividade
+  image?: string
 }
 
 export interface NoteAppend {

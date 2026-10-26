@@ -76,7 +76,7 @@ export const PORTAL_SIZE = { width: 900, height: 600 }
 export const BOARD_SIZE = { width: 1060, height: 460 }
 export const BAND_SIZE = { width: 1000, height: 560 }
 export const FILE_SIZE = { width: 340, height: 260 }
-export const GENERATOR_SIZE = { width: 440, height: 620 }
+export const GENERATOR_SIZE = { width: 520, height: 780 }
 // Caminhos guardados no nó (as imagens continuam na pasta mesmo saindo da lista)
 const MAX_GENERATOR_IMAGES = 60
 // O estado do ComfyUI é conferido de novo depois disso
@@ -134,6 +134,14 @@ export interface ActivityEntry {
   toTitle: string
   kind: 'message' | 'note' | 'portal' | 'task' | 'image' | 'composer'
   summary: string
+  // Imagem pronta de um gerador (miniatura no cartão e no painel)
+  image?: string
+}
+
+// O agente pediu uma imagem que ainda está na fila ou sendo gerada: ele está esperando o
+// gerador, não você
+export function waitingImage(generating: Record<string, GeneratorEvent>, terminalId: string): boolean {
+  return Object.values(generating).some((e) => e.byId === terminalId && (e.state === 'queued' || e.state === 'running'))
 }
 
 const MAX_ACTIVITY = 300
@@ -237,6 +245,7 @@ interface WorkspaceState {
   }): string
   setTerminalModel(id: string, model: ClaudeModel | undefined): void
   setNodeWidth(id: string, width: number): void
+  setNodeHeight(id: string, height: number): void
   addNote(center: XYPosition): string
   addBoard(center: XYPosition): string
   // Arquivos soltos no canvas, um ao lado do outro a partir do ponto
@@ -269,7 +278,7 @@ interface WorkspaceState {
   setDraft(id: string, text: string): void
 
   pulse(from: string, to: string): void
-  logActivity(entry: Pick<ActivityEntry, 'from' | 'to' | 'kind' | 'summary'>): void
+  logActivity(entry: Pick<ActivityEntry, 'from' | 'to' | 'kind' | 'summary' | 'image'>): void
   setActivityOpen(open: boolean): void
   setTeamsDialogOpen(open: boolean): void
   setStatus(id: string, status: AgentStatus, notify: boolean): void
@@ -1014,6 +1023,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ nodes: get().nodes.map((n) => (n.id === id ? { ...n, width } : n)) })
   },
 
+  setNodeHeight(id, height) {
+    set({ nodes: get().nodes.map((n) => (n.id === id ? { ...n, height } : n)) })
+  },
+
   setTerminalModel(id, model) {
     set({
       nodes: get().nodes.map((n) =>
@@ -1047,7 +1060,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ drafts })
   },
 
-  logActivity({ from, to, kind, summary }) {
+  logActivity({ from, to, kind, summary, image }) {
     const { nodes, activity, activityOpen, activityUnread } = get()
     // Guarda os nomes do momento (o nó pode ser renomeado ou apagado depois)
     const titleOf = (id: string): string => (id === 'voce' ? 'Você' : nodes.find((n) => n.id === id)?.data.title ?? '?')
@@ -1059,7 +1072,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       fromTitle: titleOf(from),
       toTitle: titleOf(to),
       kind,
-      summary: summary.replace(/\s+/g, ' ').trim().slice(0, 500)
+      summary: summary.replace(/\s+/g, ' ').trim().slice(0, 500),
+      ...(image ? { image } : {})
     }
     set({
       activity: [entry, ...activity].slice(0, MAX_ACTIVITY),
@@ -1095,7 +1109,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (status === 'working') delete attention[id]
     // Pede atenção se parou depois de trabalhar e você não está olhando para ele
     const focusedTerminal = document.activeElement?.closest<HTMLElement>('[data-terminal-id]')?.dataset.terminalId
-    if (status === 'idle' && notify && (focusedTerminal !== id || !document.hasFocus())) attention[id] = true
+    // Parou porque pediu uma imagem e está esperando o gerador: não é com você
+    const onImage = waitingImage(get().generating, id)
+    if (status === 'idle' && notify && !onImage && (focusedTerminal !== id || !document.hasFocus())) attention[id] = true
     const statusSince = get().status[id] === status ? get().statusSince : { ...get().statusSince, [id]: Date.now() }
     set({ status: { ...get().status, [id]: status }, statusSince, attention })
   },
