@@ -4,7 +4,11 @@
   "version": "0.1.0",
   "description": "Canvas infinito para orquestrar agentes de IA",
   "main": "./out/main/index.js",
-  "author": "SpacePart",
+  "author": {
+    "name": "Barney'Dev",
+    "url": "https://lowrender.xyz"
+  },
+  "homepage": "https://lowrender.xyz",
   "private": true,
   "scripts": {
     "postinstall": "node node_modules/electron/install.js",
@@ -15,9 +19,12 @@
     "icon": "node scripts/make-icon.mjs",
     "verificar": "electron-vite build && node tests/e2e/verificar.mjs",
     "dist": "electron-vite build && electron-builder --win",
-    "dist:dir": "electron-vite build && electron-builder --win --dir"
+    "dist:dir": "electron-vite build && electron-builder --win --dir",
+    "publicar": "electron-vite build && electron-builder --win --publish always"
   },
   "dependencies": {
+    "7zip-bin": "^5.2.0",
+    "electron-updater": "^6.8.11",
     "node-pty": "^1.1.0"
   },
   "devDependencies": {

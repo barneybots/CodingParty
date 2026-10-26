@@ -4,6 +4,7 @@ import { Logo } from './components/Logo'
 import { WindowControls } from './components/WindowControls'
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
 import { FloorDialog } from './dialogs/FloorDialog'
+import { ImageSetupDialog } from './dialogs/ImageSetupDialog'
 import { RolesDialog } from './dialogs/RolesDialog'
 import { SettingsDialog } from './dialogs/SettingsDialog'
 import { useWorkspace } from './store/workspace'
@@ -69,6 +70,7 @@ export function App(): React.JSX.Element {
       <RolesDialog />
       <FloorDialog />
       <SettingsDialog />
+      <ImageSetupDialog />
     </div>
   )
 }

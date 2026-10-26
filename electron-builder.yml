@@ -1,11 +1,14 @@
 appId: com.spacepart.app
 productName: SpacePart
+copyright: "© 2026 Barney'Dev · lowrender.xyz"
 directories:
   buildResources: build
   output: dist
 files:
   - out/**
   - package.json
+  # do 7-Zip (extrai o ComfyUI no computador de quem usa) só vai a versão do Windows
+  - "!node_modules/7zip-bin/{mac,linux}/**"
 # a CLI `spacepart` fica fora do .asar para rodar com ELECTRON_RUN_AS_NODE
 extraResources:
   - from: resources/cli
@@ -13,6 +16,8 @@ extraResources:
 # node-pty é nativo e precisa ficar fora do .asar para o Windows carregar os binários
 asarUnpack:
   - node_modules/node-pty/**
+  # o 7za.exe precisa estar fora do .asar para rodar
+  - node_modules/7zip-bin/**
 # os binários do node-pty já vêm prontos (N-API), não precisa recompilar
 npmRebuild: false
 win:
@@ -23,6 +28,8 @@ win:
     - target: portable
       arch: [x64]
 nsis:
+  # página para escolher os modelos de imagem (ver build/installer.nsh)
+  include: build/installer.nsh
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
@@ -30,3 +37,10 @@ nsis:
   artifactName: SpacePart-Setup-${version}.${ext}
 portable:
   artifactName: SpacePart-Portable-${version}.${ext}
+# Versões: o app instalado confere o latest.yml deste repositório público (só os instaladores;
+# o código fica no privado). O workflow de publicação sobe as versões para cá.
+publish:
+  provider: github
+  owner: barneybots
+  repo: SpacePart-releases
+  releaseType: release

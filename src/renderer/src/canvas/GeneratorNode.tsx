@@ -170,6 +170,11 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
                   : `Não achei o ComfyUI neste computador. Nas Configurações → Imagens, escolha a pasta do ComfyUI portátil (a que tem python_embeded) ou o endereço de um ComfyUI já aberto (${comfy.url}).`}{' '}
               Depois clique em “ComfyUI desligado”, no topo deste nó, para conferir de novo.
             </span>
+            {!comfy.install && (
+              <button className="button button--primary" onClick={() => useWorkspace.getState().openImageSetup()}>
+                Instalar a geração de imagens
+              </button>
+            )}
           </div>
         ) : (
           <div className="gen-node__empty">

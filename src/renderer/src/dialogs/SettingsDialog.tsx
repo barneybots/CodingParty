@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { ACCENTS, DEFAULT_PREFS, TERMINAL_FONTS, THEMES, type SecondBrainInfo, type TerminalSizePref } from '@shared/ipc'
+import {
+  ACCENTS,
+  CREATOR,
+  DEFAULT_PREFS,
+  TERMINAL_FONTS,
+  THEMES,
+  type AppInfo,
+  type SecondBrainInfo,
+  type TerminalSizePref,
+  type UpdateCheck
+} from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 
 // Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
@@ -112,6 +122,54 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
             ? 'O ComfyUI está aberto, mas sem modelos: coloque um arquivo .safetensors na pasta ComfyUI/models/checkpoints e confira de novo.'
             : 'As imagens geradas vão para Imagens\\SpacePart. Em placas de vídeo com 6 GB ou menos, modelos SD 1.5 em 512 × 512 são os mais rápidos.'}
       </span>
+    </div>
+  )
+}
+
+// Versão, quem fez e atualizações
+function AboutField(): React.JSX.Element {
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [check, setCheck] = useState<UpdateCheck | 'checking' | null>(null)
+  useEffect(() => {
+    void window.spacepart.app.info().then(setInfo)
+  }, [])
+  const look = async (): Promise<void> => {
+    setCheck('checking')
+    setCheck(await window.spacepart.app.checkUpdate())
+  }
+  return (
+    <div className="field about">
+      <div className="about__head">
+        <span className="about__name">SpacePart</span>
+        <span className="about__version">{info ? `v${info.version}${info.portable ? ' · portátil' : ''}${info.dev ? ' · desenvolvimento' : ''}` : ''}</span>
+      </div>
+      <span className="about__creator">
+        Criado por <strong>{CREATOR.name}</strong> ·{' '}
+        <a href={CREATOR.url} target="_blank" rel="noreferrer">
+          {CREATOR.site}
+        </a>
+      </span>
+      <div className="input-row">
+        <button className="button" disabled={check === 'checking'} onClick={look}>
+          {check === 'checking' ? 'Procurando…' : 'Procurar atualizações'}
+        </button>
+        {check && check !== 'checking' && check.state === 'available' && (
+          <button className="button button--primary" onClick={() => void window.spacepart.app.installUpdate()}>
+            {info?.portable ? `Baixar a ${check.version}` : `Atualizar para a ${check.version}`}
+          </button>
+        )}
+      </div>
+      {check && check !== 'checking' && (
+        <span className={`field__hint${check.state === 'error' ? ' field__hint--error' : ''}`}>
+          {check.state === 'available'
+            ? `A versão ${check.version} está disponível.`
+            : check.state === 'current'
+              ? 'Você está na versão mais nova.'
+              : check.state === 'disabled'
+                ? 'Rodando do código (desenvolvimento): as atualizações valem só para o app instalado.'
+                : `Não deu para procurar agora: ${check.error ?? 'sem resposta'}.`}
+        </span>
+      )}
     </div>
   )
 }
@@ -334,6 +392,15 @@ function Settings(): React.JSX.Element {
         <h3 className="settings__section">Imagens</h3>
         <ComfyField url={prefs.comfyUrl} onChange={(comfyUrl) => setPrefs({ comfyUrl })} />
         <ComfyFolderField path={prefs.comfyPath} onChange={(comfyPath) => setPrefs({ comfyPath })} />
+        <div className="field">
+          <span className="field__label">Modelos e instalação</span>
+          <div className="input-row">
+            <button className="button" onClick={() => useWorkspace.getState().openImageSetup()}>
+              Instalar a geração de imagens ou mais modelos…
+            </button>
+          </div>
+          <span className="field__hint">Baixa o ComfyUI (se ainda não houver) e os modelos anime e realista.</span>
+        </div>
         <Toggle
           label="Ligar o ComfyUI sozinho"
           hint="Quando um gerador precisa e o ComfyUI está desligado, o SpacePart liga a versão portátil (sem janela) e desliga ao fechar o app."
@@ -343,6 +410,9 @@ function Settings(): React.JSX.Element {
             void useWorkspace.getState().refreshComfy(true)
           }}
         />
+
+        <h3 className="settings__section">Sobre</h3>
+        <AboutField />
 
         <div className="dialog__actions">
           <button className="button button--left" onClick={() => window.spacepart.log.openFolder()}>

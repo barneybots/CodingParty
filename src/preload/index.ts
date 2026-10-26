@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import {
   IPC,
   type AgentUsage,
+  type AppInfo,
+  type UpdateCheck,
   type BandRequest,
   type BoardAction,
   type BrainNote,
@@ -13,6 +15,8 @@ import {
   type FloorResult,
   type GeneratorEvent,
   type GeneratorRun,
+  type ImageSetupChoice,
+  type ImageSetupProgress,
   type GuardRequest,
   type NoteAppend,
   type Prefs,
@@ -112,6 +116,10 @@ const api = {
   app: {
     // Avisa que o workspace carregou: a tela de carregamento dá lugar à janela principal
     ready: (): void => ipcRenderer.send(IPC.appReady),
+    info: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.appInfo),
+    // Procura versão nova sem perguntar nada / pergunta e, se a pessoa quiser, atualiza
+    checkUpdate: (): Promise<UpdateCheck> => ipcRenderer.invoke(IPC.updateCheck),
+    installUpdate: (): Promise<boolean> => ipcRenderer.invoke(IPC.updateInstall),
     onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
     saveAttachment: (bytes: Uint8Array, ext: string): Promise<string> =>
       ipcRenderer.invoke(IPC.saveAttachment, bytes, ext)
@@ -192,6 +200,12 @@ const api = {
     // Imagem reduzida (data URL) para mostrar no nó
     image: (path: string, maxWidth: number): Promise<string | null> => ipcRenderer.invoke(IPC.generatorImage, path, maxWidth),
     openFolder: (): void => ipcRenderer.send(IPC.generatorFolder),
+    // Instalar o ComfyUI e os modelos: a escolha feita no instalador (uma vez só), começar,
+    // cancelar e o andamento
+    setupPending: (): Promise<ImageSetupChoice | null> => ipcRenderer.invoke(IPC.imageSetupPending),
+    setupStart: (choice: ImageSetupChoice): void => ipcRenderer.send(IPC.imageSetupStart, choice),
+    setupCancel: (): void => ipcRenderer.send(IPC.imageSetupCancel),
+    onSetupProgress: (cb: (p: ImageSetupProgress) => void): (() => void) => subscribe(IPC.imageSetupProgress, cb),
     onUpdate: (cb: (e: GeneratorEvent) => void): (() => void) => subscribe(IPC.generatorUpdate, cb)
   },
 

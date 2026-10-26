@@ -109,6 +109,11 @@ export async function initWorkspace(): Promise<void> {
     }
   })
   api().pty.onUsage((report) => useWorkspace.getState().setUsage(report))
+  // Geração de imagens: o andamento da instalação e, no primeiro início, a escolha feita no
+  // instalador do SpacePart (abre a janela e começa sozinha)
+  api().generator.onSetupProgress((p) => useWorkspace.getState().setImageSetupProgress(p))
+  const pending = await api().generator.setupPending()
+  if (pending) useWorkspace.getState().openImageSetup(pending, true)
   api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
 }
 

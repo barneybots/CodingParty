@@ -7,6 +7,7 @@ import {
   IPC,
   type BoardAction,
   type GeneratorRun,
+  type ImageSetupChoice,
   type Prefs,
   type PtySpawnOptions,
   type PtyStatusEvent,
@@ -19,6 +20,7 @@ import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settin
 import { AgentBus } from './bus'
 import { setupCli } from './cli-setup'
 import { ComfyLauncher } from './comfy-launcher'
+import { ComfySetup, takePendingChoice } from './comfy-setup'
 import { fileInfo, openFile, revealFile } from './files'
 import { GeneratorManager, imagesFolder } from './generators'
 import { openPartitura, readPartitura, savePartitura } from './partituras'
@@ -29,6 +31,7 @@ import { PtyManager } from './pty-manager'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
 import { insideBrain, inspectSecondBrain, readNote, recentNotes } from './second-brain'
 import { Splash } from './splash'
+import { checkForUpdate, offerUpdate } from './updater'
 import { loadTeams, removeTeam, saveTeam } from './teams-store'
 import {
   createWorkspace,
@@ -81,6 +84,10 @@ const bus = new AgentBus({
 let ptys: PtyManager
 const portals = new PortalManager()
 const comfy = new ComfyLauncher(() => getPrefs())
+const comfySetup = new ComfySetup(
+  (p) => send(IPC.imageSetupProgress, p),
+  () => getPrefs().comfyPath
+)
 const generators = new GeneratorManager(
   (e) => send(IPC.generatorUpdate, e),
   () => getPrefs().comfyUrl,
@@ -329,6 +336,16 @@ function registerIpc(): void {
     createFloor(sourceId, ws, name)
   )
 
+  // Versão do app e atualizações (Configurações → Sobre)
+  ipcMain.handle(IPC.appInfo, () => ({ version: app.getVersion(), portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR), dev: !app.isPackaged }))
+  ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
+  ipcMain.handle(IPC.updateInstall, async () => offerUpdate(await checkForUpdate(), mainWindow, () => undefined))
+
+  // Instalação da geração de imagens (ComfyUI e modelos), escolhida no instalador ou no app
+  ipcMain.handle(IPC.imageSetupPending, () => takePendingChoice())
+  ipcMain.on(IPC.imageSetupStart, (_e, choice: ImageSetupChoice) => void comfySetup.run({ anime: choice?.anime === true, realista: choice?.realista === true }))
+  ipcMain.on(IPC.imageSetupCancel, () => comfySetup.cancel())
+
   // Geradores de imagem (ComfyUI)
   // Desligado e com uma instalação por perto: o SpacePart liga sozinho (status vem com starting)
   ipcMain.handle(IPC.comfyStatus, () => comfy.status())
@@ -377,6 +394,9 @@ app.setAppUserModelId(app.isPackaged ? 'com.spacepart.app' : 'com.spacepart.app.
 
 app.whenReady().then(async () => {
   splash = new Splash()
+  // Versão nova antes de abrir: se a pessoa quiser atualizar, o app fecha e reabre já atualizado
+  splash.status('Procurando atualizações…')
+  if (await offerUpdate(await checkForUpdate(), splash.window, (text) => splash?.status(text))) return
   await bus.start()
   splash.status('Preparando os terminais…')
   ptys = new PtyManager(setupCli(bus, findRole, getPrefs), {

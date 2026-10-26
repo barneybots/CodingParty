@@ -1,0 +1,39 @@
+# Publica uma versão do SpacePart: ao criar uma tag v1.2.3 (igual à versão do package.json), monta o
+# instalador e a versão portátil no Windows e sobe para o repositório público de versões
+# (barneybots/SpacePart-releases), de onde os apps instalados baixam as atualizações.
+#
+# Precisa do segredo RELEASES_TOKEN: um token do GitHub com permissão de escrita em "Contents" no
+# repositório SpacePart-releases (Settings → Secrets and variables → Actions).
+name: Publicar versão
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Conferir a versão
+        shell: bash
+        run: |
+          pkg="v$(node -p "require('./package.json').version")"
+          if [ "$pkg" != "$GITHUB_REF_NAME" ]; then
+            echo "A tag $GITHUB_REF_NAME não bate com a versão do package.json ($pkg)." >&2
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run typecheck
+
+      - name: Montar e publicar
+        run: npx electron-vite build && npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}

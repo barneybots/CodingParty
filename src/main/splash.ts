@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { CREATOR } from '@shared/ipc'
 
 // Tela de carregamento: aparece assim que o app abre e some quando a janela principal está
 // pronta (workspace carregado). É uma janela própria, sem moldura, com o HTML embutido.
@@ -35,6 +36,8 @@ const splashHtml = (version: string): string => `<!doctype html>
     animation: sweep 1.15s ease-in-out infinite;
   }
   .status { min-height: 16px; color: #a1a1a9; font-size: 12px; }
+  .creator { position: absolute; left: 16px; bottom: 12px; color: #6a6a72; font-size: 10.5px; }
+  .creator b { color: #a1a1a9; font-weight: 600; }
   .version { position: absolute; right: 16px; bottom: 12px; color: #6a6a72; font-size: 10.5px; font-family: 'Cascadia Mono', Consolas, monospace; }
   @keyframes sweep { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
   @keyframes pulse { 50% { transform: scale(1.05); } }
@@ -57,6 +60,7 @@ const splashHtml = (version: string): string => `<!doctype html>
     <div class="sub">Canvas para orquestrar agentes de IA</div>
     <div class="bar"></div>
     <div class="status" id="status">Iniciando…</div>
+    <div class="creator">por <b>${CREATOR.name}</b> · ${CREATOR.site}</div>
     <div class="version">v${version}</div>
   </div>
   <script>window.setStatus = (t) => { document.getElementById('status').textContent = t }</script>
@@ -87,6 +91,11 @@ export class Splash {
       this.win?.show()
     })
     this.win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml(app.getVersion()))}`)
+  }
+
+  // Janela da tela de carregamento (para a pergunta de atualização aparecer em cima dela)
+  get window(): BrowserWindow | null {
+    return this.win && !this.win.isDestroyed() ? this.win : null
   }
 
   status(text: string): void {

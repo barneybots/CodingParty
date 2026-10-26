@@ -35,6 +35,30 @@ agentes de IA, então não gasta limite de nenhuma conta. Para testar o app empa
 node tests/e2e/verificar.mjs --exe dist/win-unpacked/SpacePart.exe
 ```
 
+## Distribuir e atualizar
+
+O SpacePart é feito por **Barney'Dev** ([lowrender.xyz](https://lowrender.xyz)): o crédito aparece na tela de
+carregamento, no instalador e em *Configurações → Sobre*.
+
+- **Instalador** (`npm run dist`): `dist/SpacePart-Setup-<versão>.exe`. Uma página dele deixa escolher os modelos de
+  imagem (anime, realista ou os dois); a escolha vai para o registro (`HKCU\Software\SpacePart`) e, no primeiro
+  início, o app baixa o ComfyUI (a versão para a placa de vídeo: NVIDIA, AMD, Intel Arc ou, sem nenhuma, o processador)
+  e os modelos para `%LOCALAPPDATA%\SpacePart`, com o andamento numa janela. Dá para instalar depois em
+  *Configurações → Imagens*. Os arquivos vêm das páginas oficiais (GitHub do ComfyUI, Hugging Face dos autores).
+- **Atualizações:** antes de abrir a janela, o app instalado confere o `latest.yml` do repositório público
+  [barneybots/SpacePart-releases](https://github.com/barneybots/SpacePart-releases) (só os instaladores; o código
+  continua privado). Com versão nova, mostra o que mudou e oferece **Atualizar agora** (baixa só a diferença, com o
+  andamento na tela de carregamento, instala sem perguntar nada e reabre) ou **Depois**. Sem internet, abre normal.
+  *Configurações → Sobre* procura de novo. A versão portátil não se atualiza sozinha: só avisa e leva à página.
+- **Publicar uma versão:** suba a versão no `package.json`, faça commit e crie a tag igual (`git tag v0.2.0` e
+  `git push --tags`). O workflow *Publicar versão* (`.github/workflows/publicar.yml`) monta no Windows e sobe para o
+  repositório de versões; ele precisa do segredo `RELEASES_TOKEN` (token com escrita em *Contents* no
+  SpacePart-releases). Para publicar do seu PC: `GH_TOKEN=<token> npm run publicar`.
+- **Testar sem publicar:** `SPACEPART_UPDATE_URL=<pasta com um latest.yml>` faz o app conferir ali (vale também no
+  `npm run dev`), e `SPACEPART_UPDATE_ANSWER=depois|agora` responde a pergunta sozinho.
+- **Assinatura digital:** sem um certificado de assinatura de código, o Windows mostra o aviso do SmartScreen na
+  primeira instalação ("Mais informações → Executar assim mesmo").
+
 ## Usando
 
 Ao abrir, uma tela de carregamento aparece na hora e dá lugar à janela principal quando o workspace termina

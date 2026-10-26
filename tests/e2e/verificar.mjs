@@ -129,6 +129,14 @@ const comfyServer = createServer((req, res) => {
     if (!job || Date.now() - job.at < 1500) return reply({})
     return reply({ [job.id]: { status: { status_str: 'success', completed: true }, outputs: { 9: { images: [{ filename: `SpacePart_${job.id}.png`, subfolder: '', type: 'output' }] } } } })
   }
+  // Repositório de versões de mentira: anuncia a 9.9.9 (o app só confere; a resposta é "depois")
+  if (url.pathname === '/atualizacao/latest.yml') {
+    res.writeHead(200, { 'Content-Type': 'text/yaml' })
+    return res.end(
+      "version: 9.9.9\nfiles:\n  - url: SpacePart-Setup-9.9.9.exe\n    sha512: AAAA\n    size: 1\npath: SpacePart-Setup-9.9.9.exe\n" +
+        "sha512: AAAA\nreleaseDate: '2026-10-26T00:00:00.000Z'\nreleaseNotes: Versão de teste\n"
+    )
+  }
   if (url.pathname === '/view') {
     res.writeHead(200, { 'Content-Type': 'image/png' })
     return res.end(comfy.png)
@@ -222,8 +230,17 @@ workspace('ws-imagens', 'Imagens', [
   generator('i-capa', 'Capa', 700, 0, { prompt: 'a lighthouse at dusk' }),
   generator('i-solto', 'Solto', 1200, 0)
 ], [edge('i1', 't-artista', 'i-capa')], { x: 20, y: 20, zoom: 0.8 })
-// Preferências de uma versão antiga (tema Neon, sem cor de destaque): devem virar o tema novo
-writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl, comfyAutoStart: false, comfyPath: P('sem-comfyui') } }))
+// Preferências de uma versão antiga (tema Neon, sem cor de destaque): devem virar o tema novo.
+// A janela abre sempre no mesmo lugar e tamanho, na tela principal: com outro monitor ligado, o
+// Windows podia abri-la nele, com outro tamanho, e os cliques dos testes erravam o alvo.
+writeFileSync(
+  P('perfil', 'settings.json'),
+  JSON.stringify({
+    currentWorkspace: 'default',
+    window: { x: 60, y: 40, width: 1500, height: 950, maximized: false },
+    prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl, comfyAutoStart: false, comfyPath: P('sem-comfyui') }
+  })
+)
 
 // ---------- Verificação ----------
 const results = []
@@ -255,7 +272,13 @@ const app = await launch({
   appDir,
   exe,
   profileDir: P('perfil'),
-  env: { Path: `${P('fakebin')};${process.env.Path ?? process.env.PATH}`, SPACEPART_PARTITURA_DIR: P('partituras') }
+  env: {
+    Path: `${P('fakebin')};${process.env.Path ?? process.env.PATH}`,
+    SPACEPART_PARTITURA_DIR: P('partituras'),
+    // Atualização: confere no servidor de mentira e responde "depois" sozinho
+    SPACEPART_UPDATE_URL: `${comfyUrl}/atualizacao/`,
+    SPACEPART_UPDATE_ANSWER: 'depois'
+  }
 })
 const shot = (name) => app.screenshot(P('prints', `${name}.png`))
 const store = (expr) => app.evaluate(`(() => { const s = window.__spacepart.store.getState(); return ${expr} })()`)
@@ -645,6 +668,31 @@ try {
 
   // ---------- Canvas: equipe pronta, regente, desenhos ----------
   await app.switchWorkspace('Canvas')
+  await check('atualização: confere antes de abrir, e Sobre mostra a versão nova e o criador', async () => {
+    const atStart = read(P('perfil', 'logs', 'spacepart.log')).includes('Atualização 9.9.9 disponível: depois')
+    await store(`s.setSettingsOpen(true)`)
+    await sleep(400)
+    const creator = await app.evaluate(`document.querySelector('.about__creator')?.textContent ?? ''`)
+    const link = await app.evaluate(`document.querySelector('.about__creator a')?.href ?? ''`)
+    await app.evaluate(`[...document.querySelectorAll('.about .button')].find(b => b.textContent.includes('Procurar'))?.click()`)
+    const found = await waitFor(() => app.evaluate(`document.querySelector('.about .field__hint')?.textContent ?? ''`), 10_000)
+    await app.evaluate(`document.querySelector('.about')?.scrollIntoView()`)
+    await shot('sobre')
+    await store(`s.setSettingsOpen(false)`)
+    return {
+      ok: atStart && creator.includes("Barney'Dev") && link.startsWith('https://lowrender.xyz') && String(found).includes('9.9.9'),
+      detail: `no início ${atStart}, criador "${creator}", link ${link}, procurar: ${found}`
+    }
+  })
+  await check('geração de imagens: a janela de instalar mostra os modelos e o tamanho', async () => {
+    await store(`s.openImageSetup()`)
+    await sleep(500)
+    const models = await app.evaluate(`[...document.querySelectorAll('.image-setup__model-name')].map(e => e.textContent).join(' | ')`)
+    const hint = await app.evaluate(`document.querySelector('.image-setup .field__hint')?.textContent ?? ''`)
+    await shot('instalar-imagens')
+    await store(`s.closeImageSetup()`)
+    return { ok: models.includes('MeinaMix') && models.includes('AbsoluteReality') && /GB/.test(hint), detail: `${models}; ${hint.slice(0, 90)}` }
+  })
   await check('equipe pronta cria grupo, agentes e ligações', async () => {
     await app.evaluate(`document.querySelector('.choice--primary').click()`)
     await sleep(400)

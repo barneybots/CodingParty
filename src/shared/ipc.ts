@@ -1,5 +1,28 @@
 // Contrato entre o processo main e o renderer.
 
+// Quem fez o SpacePart (tela Sobre, carregamento e instalador)
+export const CREATOR = { name: "Barney'Dev", url: 'https://lowrender.xyz', site: 'lowrender.xyz' }
+
+// Repositório público só com os instaladores e o arquivo de versão (o código é privado)
+export const RELEASES_REPO = 'barneybots/SpacePart-releases'
+
+// Resultado de procurar atualização
+export interface UpdateCheck {
+  state: 'available' | 'current' | 'disabled' | 'error'
+  version?: string
+  notes?: string
+  // Versão portátil: página da versão nova
+  url?: string
+  error?: string
+}
+
+export interface AppInfo {
+  version: string
+  portable: boolean
+  // Rodando do código (npm run dev), não instalado
+  dev: boolean
+}
+
 export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff'
 
 export interface PtySpawnOptions {
@@ -361,6 +384,54 @@ export const MODEL_STYLE_LABELS: Record<ModelStyle, string> = {
   geral: 'geral (semi-realista)'
 }
 
+// Modelos oferecidos no instalador e no app (baixados das páginas oficiais dos autores)
+export interface ImageModelOffer {
+  id: 'anime' | 'realista'
+  label: string
+  file: string
+  url: string
+  sizeGB: number
+}
+
+export const IMAGE_MODELS: ImageModelOffer[] = [
+  {
+    id: 'anime',
+    label: 'Anime (MeinaMix V10)',
+    file: 'MeinaMix_V10.safetensors',
+    url: 'https://huggingface.co/Meina/MeinaMix/resolve/main/Meina%20V10%20-%20baked%20VAE.safetensors',
+    sizeGB: 3.5
+  },
+  {
+    id: 'realista',
+    label: 'Realista (AbsoluteReality 1.8.1)',
+    file: 'AbsoluteReality_1.8.1_pruned.safetensors',
+    url: 'https://huggingface.co/Lykon/AbsoluteReality/resolve/main/AbsoluteReality_1.8.1_pruned.safetensors',
+    sizeGB: 2.1
+  }
+]
+
+// ComfyUI portátil: o download e o tamanho depois de extraído (sem os modelos)
+export const COMFY_DOWNLOAD_GB = 2
+export const COMFY_INSTALLED_GB = 4.5
+
+// O que instalar para gerar imagens (escolhido no instalador do app ou na janela do app)
+export interface ImageSetupChoice {
+  anime: boolean
+  realista: boolean
+}
+
+export interface ImageSetupProgress {
+  state: 'running' | 'done' | 'error' | 'canceled'
+  // Passo atual ("Baixando o ComfyUI", "Extraindo…", "Baixando o modelo anime")
+  label: string
+  // 0 a 100 do passo atual, quando dá para saber
+  percent?: number
+  // Passo atual / total de passos
+  step: number
+  steps: number
+  error?: string
+}
+
 // O que o app sabe do ComfyUI (Configurações e o nó Gerador)
 export interface ComfyStatus {
   ok: boolean
@@ -667,6 +738,13 @@ export const IPC = {
   brainRecent: 'brain:recent',
   brainRead: 'brain:read',
   brainOpen: 'brain:open',
+  appInfo: 'app:info',
+  updateCheck: 'app:update-check',
+  updateInstall: 'app:update-install',
+  imageSetupPending: 'gen:setup-pending',
+  imageSetupStart: 'gen:setup-start',
+  imageSetupCancel: 'gen:setup-cancel',
+  imageSetupProgress: 'gen:setup-progress',
   comfyStatus: 'gen:comfy-status',
   generatorRun: 'gen:run',
   generatorCancel: 'gen:cancel',

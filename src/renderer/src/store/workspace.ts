@@ -28,6 +28,8 @@ import {
   type FlowStage,
   type GeneratorEvent,
   type GeneratorNodeData,
+  type ImageSetupChoice,
+  type ImageSetupProgress,
   type GuardRequest,
   type Partitura,
   type Prefs,
@@ -207,6 +209,8 @@ interface WorkspaceState {
   generating: Record<string, GeneratorEvent>
   comfy: ComfyStatus | null
   comfyCheckedAt: number
+  // Janela de instalar a geração de imagens (ComfyUI e modelos)
+  imageSetup: { open: boolean; choice?: ImageSetupChoice; autoStart?: boolean; progress?: ImageSetupProgress }
   // Partitura sendo exportada (de um grupo ou do workspace) ou aberta
   partituraExport: { groupId?: string } | null
   partituraImport: { partitura: Partitura; path?: string } | null
@@ -256,6 +260,9 @@ interface WorkspaceState {
   applyGeneratorEvent(e: GeneratorEvent): void
   // Confere o ComfyUI (sem force, só se a última conferência for antiga)
   refreshComfy(force?: boolean): Promise<ComfyStatus>
+  openImageSetup(choice?: ImageSetupChoice, autoStart?: boolean): void
+  closeImageSetup(): void
+  setImageSetupProgress(p: ImageSetupProgress): void
   applyBoardUpdate(u: BoardUpdate): void
   setEdgeData(id: string, data: EdgeData): void
   reverseEdge(id: string): void
@@ -460,6 +467,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   generating: {},
   comfy: null,
   comfyCheckedAt: 0,
+  imageSetup: { open: false },
   partituraExport: null,
   partituraImport: null,
   newAgentDialog: { open: false },
@@ -709,6 +717,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         if (get().comfy?.starting) setTimeout(() => void get().refreshComfy(true), COMFY_STARTING_POLL_MS)
       })
     return comfyRequest
+  },
+
+  openImageSetup(choice, autoStart = false) {
+    // Instalando: só reabre a janela, com o andamento
+    const { progress } = get().imageSetup
+    set({ imageSetup: progress?.state === 'running' ? { ...get().imageSetup, open: true } : { open: true, choice, autoStart } })
+  },
+
+  closeImageSetup() {
+    set({ imageSetup: { ...get().imageSetup, open: false } })
+  },
+
+  setImageSetupProgress(progress) {
+    set({ imageSetup: { ...get().imageSetup, progress } })
+    // Terminou: o ComfyUI e os modelos novos aparecem nos geradores
+    if (progress.state === 'done') void get().refreshComfy(true)
   },
 
   // As tarefas mudam no bus (agentes e ações da interface); aqui só se atualiza o que aparece

@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'node:path'
@@ -19,12 +19,27 @@ const LOG_TAIL = 30
 // Depois de o ComfyUI cair, só liga sozinho de novo passado esse tempo (ou ao gerar)
 const RETRY_AFTER_MS = 60_000
 
-// Pastas onde a versão portátil costuma ficar
+// Onde o próprio SpacePart instala o ComfyUI (dados locais: não vão no perfil itinerante do
+// Windows, são gigabytes)
+export function defaultComfyParent(): string {
+  return join(process.env.LOCALAPPDATA ?? join(os.homedir(), 'AppData', 'Local'), 'SpacePart')
+}
+
+// Pastas onde a versão portátil costuma ficar (a do SpacePart primeiro)
 function usualPlaces(): string[] {
   const home = os.homedir()
   const names = ['ComfyUI_windows_portable', 'ComfyUI']
-  const roots = ['D:\\', 'C:\\', home, join(home, 'Desktop'), join(home, 'Downloads'), app.getPath('userData')]
+  const roots = [defaultComfyParent(), 'D:\\', 'C:\\', home, join(home, 'Desktop'), join(home, 'Downloads'), app.getPath('userData')]
   return roots.flatMap((root) => names.map((name) => join(root, name)))
+}
+
+// Instalação feita pelo SpacePart num computador sem placa compatível: roda no processador
+function needsCpu(dir: string): boolean {
+  try {
+    return JSON.parse(readFileSync(join(dir, 'spacepart.json'), 'utf8')).gpu === 'cpu'
+  } catch {
+    return false
+  }
 }
 
 const isPortable = (dir: string): boolean =>
@@ -126,7 +141,17 @@ export class ComfyLauncher {
       // O mesmo que o run_nvidia_gpu.bat faz, sem abrir o navegador nem uma janela de console
       const child = spawn(
         join(dir, 'python_embeded', 'python.exe'),
-        ['-s', join('ComfyUI', 'main.py'), '--windows-standalone-build', '--listen', '127.0.0.1', '--port', String(port), '--disable-auto-launch'],
+        [
+          '-s',
+          join('ComfyUI', 'main.py'),
+          '--windows-standalone-build',
+          '--listen',
+          '127.0.0.1',
+          '--port',
+          String(port),
+          '--disable-auto-launch',
+          ...(needsCpu(dir) ? ['--cpu'] : [])
+        ],
         { cwd: dir, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } }
       )
       const collect = (chunk: Buffer): void => {
