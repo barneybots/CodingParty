@@ -14,9 +14,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -33,7 +33,15 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
 
-      - name: Montar e publicar
+      # Sobe o instalador, a versão portátil e o latest.yml num rascunho
+      - name: Montar e subir
         run: npx electron-vite build && npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
+      # Com tudo lá, publica: só agora os apps instalados enxergam a versão nova
+      - name: Publicar
+        shell: bash
+        run: gh release edit "$GITHUB_REF_NAME" --repo barneybots/SpacePart-releases --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}

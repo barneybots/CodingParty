@@ -53,7 +53,9 @@ carregamento, no instalador e em *Configurações → Sobre*.
 - **Publicar uma versão:** suba a versão no `package.json`, faça commit e crie a tag igual (`git tag v0.2.0` e
   `git push --tags`). O workflow *Publicar versão* (`.github/workflows/publicar.yml`) monta no Windows e sobe para o
   repositório de versões; ele precisa do segredo `RELEASES_TOKEN` (token com escrita em *Contents* no
-  SpacePart-releases). Para publicar do seu PC: `GH_TOKEN=<token> npm run publicar`.
+  SpacePart-releases). A versão sobe como rascunho e só é publicada no fim, com todos os arquivos. Para publicar do
+  seu PC: `GH_TOKEN=<token> npm run publicar` e depois
+  `gh release edit v<versão> --repo barneybots/SpacePart-releases --draft=false --latest`.
 - **Testar sem publicar:** `SPACEPART_UPDATE_URL=<pasta com um latest.yml>` faz o app conferir ali (vale também no
   `npm run dev`), e `SPACEPART_UPDATE_ANSWER=depois|agora` responde a pergunta sozinho.
 - **Assinatura digital:** sem um certificado de assinatura de código, o Windows mostra o aviso do SmartScreen na

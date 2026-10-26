@@ -43,4 +43,6 @@ publish:
   provider: github
   owner: barneybots
   repo: SpacePart-releases
-  releaseType: release
+  # Sobe como rascunho (os arquivos vão em paralelo e criar a versão publicada de cada um
+  # falhava); o workflow publica no fim, com tudo lá. Rascunho não chega aos apps instalados.
+  releaseType: draft
