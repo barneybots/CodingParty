@@ -601,6 +601,18 @@ button.toolbar__zoom {
   min-width: 48px;
 }
 
+/* Janela estreita: a barra de criar não cabe entre as pílulas do alto e desce para o meio, embaixo */
+@media (max-width: 920px) {
+  .toolbar:not(.zoombar) {
+    top: auto;
+    bottom: 15px;
+  }
+
+  .composer {
+    bottom: 68px;
+  }
+}
+
 /* O minimapa fica logo acima da barra de zoom */
 .react-flow__panel.minimap {
   margin-bottom: 62px;

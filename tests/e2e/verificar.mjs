@@ -295,13 +295,13 @@ try {
     const n = await waitFor(() => store('s.nodes.length'), 10_000)
     return { ok: n === 7, detail: `${n} nós` }
   })
-  await check('tema antigo (Neon) vira o Preto com destaque branco, e as cores neon salvas viram sóbrias', async () => {
+  await check('tema antigo (Neon) vira o Grafite com destaque branco, e as cores neon salvas viram sóbrias', async () => {
     const prefs = await store(`s.prefs.theme + '/' + s.prefs.accent`)
     const html = await app.evaluate(`document.documentElement.dataset.theme + '/' + document.documentElement.dataset.accent`)
     const bg = await app.evaluate(`getComputedStyle(document.body).backgroundColor`)
     const group = await store(`s.nodes.find(n => n.id === 'g-equipe').data.color`)
     return {
-      ok: prefs === 'preto/branco' && html === 'preto/branco' && bg === 'rgb(0, 0, 0)' && group === '#9b8afb',
+      ok: prefs === 'grafite/branco' && html === 'grafite/branco' && bg === 'rgb(26, 26, 29)' && group === '#9b8afb',
       detail: `preferência ${prefs}, página ${html}, fundo ${bg}, grupo ${group}`
     }
   })
@@ -636,24 +636,25 @@ try {
     }
     await store(`s.setSettingsOpen(true)`)
     await sleep(400)
-    const preto = await bg()
+    const grafite = await bg()
     const branco = await accent()
     await pick('[data-accent-id="vermelho"]')
     const vermelho = await accent()
-    await shot('tema-preto-vermelho')
-    await pick('[data-theme-id="grafite"]')
-    const grafite = await bg()
+    await shot('tema-grafite-vermelho')
+    await pick('[data-theme-id="preto"]')
+    const preto = await bg()
     await pick('[data-theme-id="claro"]')
     const claro = await bg()
     const claroVermelho = await accent()
     await shot('tema-claro')
     const saved = JSON.parse(read(P('perfil', 'settings.json'))).prefs
-    await pick('[data-theme-id="preto"]')
+    await pick('[data-theme-id="grafite"]')
     await pick('[data-accent-id="branco"]')
     await store(`s.setSettingsOpen(false)`)
-    const back = (await bg()) === preto && (await accent()) === branco
+    const back = (await bg()) === grafite && (await accent()) === branco
     return {
       ok:
+        grafite === 'rgb(26, 26, 29)' &&
         preto === 'rgb(0, 0, 0)' &&
         branco === 'rgb(242, 242, 243)' &&
         vermelho === 'rgb(229, 72, 77)' &&
@@ -662,7 +663,7 @@ try {
         saved?.theme === 'claro' &&
         saved?.accent === 'vermelho' &&
         back,
-      detail: `fundo ${preto} · ${grafite} · ${claro}; destaque ${branco} → ${vermelho} (claro ${claroVermelho}); salvo ${saved?.theme}/${saved?.accent}; voltou ${back}`
+      detail: `fundo ${grafite} · ${preto} · ${claro}; destaque ${branco} → ${vermelho} (claro ${claroVermelho}); salvo ${saved?.theme}/${saved?.accent}; voltou ${back}`
     }
   })
 

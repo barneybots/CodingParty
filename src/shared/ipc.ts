@@ -151,6 +151,8 @@ export interface Prefs {
   terminalSize: TerminalSizePref
   // A janela de Primeiros passos já apareceu (abre sozinha uma vez só)
   onboardingDone: boolean
+  // Versão do visual em que as preferências foram gravadas (para migrar o tema uma vez só)
+  visualVersion: number
   // Endereço do ComfyUI que os geradores de imagem usam
   comfyUrl: string
   // Pasta do ComfyUI portátil (vazio = procura nas pastas de costume) e se o app liga ele sozinho
@@ -182,6 +184,9 @@ export const ACCENTS: { id: AccentId; label: string; color: string; onLight: str
 // Fontes mono comuns no Windows; as que não estiverem instaladas caem na próxima da lista
 export const TERMINAL_FONTS = ['Cascadia Code', 'Cascadia Mono', 'Consolas', 'JetBrains Mono', 'Fira Code']
 
+// 2: visual limpo (canvas Grafite, controles flutuantes)
+export const VISUAL_VERSION = 2
+
 export const DEFAULT_PREFS: Prefs = {
   terminalFontSize: 13,
   notifications: true,
@@ -194,12 +199,14 @@ export const DEFAULT_PREFS: Prefs = {
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal',
   onboardingDone: false,
+  visualVersion: VISUAL_VERSION,
   comfyUrl: 'http://127.0.0.1:8188',
   comfyPath: '',
   comfyAutoStart: true
 }
 
 // Temas das versões antigas passam para os novos: Neon vira Preto, Escuro sóbrio vira Grafite.
+// (Vindo de antes do visual limpo, o Preto ainda vira Grafite logo abaixo.)
 // Valor que não existe mais cai no padrão, para nada quebrar ao abrir.
 const LEGACY_THEMES: Record<string, ThemeId> = { neon: 'preto', sobrio: 'grafite' }
 
@@ -207,6 +214,12 @@ export function normalizePrefs(saved: Partial<Record<keyof Prefs, unknown>> = {}
   const prefs = { ...DEFAULT_PREFS, ...saved } as Prefs
   const theme = String(prefs.theme)
   prefs.theme = THEMES.some((t) => t.id === theme) ? (theme as ThemeId) : (LEGACY_THEMES[theme] ?? DEFAULT_PREFS.theme)
+  // Quem vem de antes do visual limpo e estava no Preto (o padrão de então) passa para o Grafite,
+  // uma vez só: quem escolher o Preto depois continua nele
+  if (Number(saved.visualVersion ?? 0) < VISUAL_VERSION) {
+    if (prefs.theme === 'preto') prefs.theme = 'grafite'
+    prefs.visualVersion = VISUAL_VERSION
+  }
   if (!ACCENTS.some((a) => a.id === prefs.accent)) prefs.accent = DEFAULT_PREFS.accent
   return prefs
 }

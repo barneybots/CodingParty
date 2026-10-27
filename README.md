@@ -317,8 +317,9 @@ nome e as ligações engrossam para continuar visíveis.
   abrem com a largura certa; num terminal estreito aparece `↔ estreito` no cabeçalho, e um clique alarga.
 - **Temas** (em Configurações): Grafite (o padrão), Preto (fundo preto de verdade) e Claro (os
   terminais continuam escuros, porque os agentes desenham pensando em fundo escuro), cada um com a cor de destaque
-  escolhida. Quem usava o tema Neon passa sozinho para o Preto com destaque branco, e o Escuro sóbrio vira o
-  Grafite; as cores neon guardadas em grupos, desenhos, papéis e partituras viram as equivalentes sóbrias ao abrir.
+  escolhida. Quem vem de uma versão anterior ao visual limpo (Preto, Neon ou Escuro sóbrio) passa
+  sozinho, uma vez, para o Grafite com destaque branco; as cores neon guardadas em grupos, desenhos, papéis e
+  partituras viram as equivalentes sóbrias ao abrir.
   Também dá para escolher a fonte dos terminais e o tamanho de um terminal novo (compacto, normal ou grande).
 - **Janela:** minimizar, maximizar e fechar são desenhados pelo app, na pílula do canto superior direito. As pílulas
   do alto também arrastam a janela (duplo clique numa delas maximiza).
