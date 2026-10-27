@@ -14,7 +14,7 @@ export const token = (name: string): string => getComputedStyle(document.documen
 // Muda quando o tema ou o destaque mudam (para quem lê cores por código se atualizar)
 export const useThemeKey = (): string => useWorkspace((s) => `${s.prefs.theme}/${s.prefs.accent}`)
 
-// Cores do tema para quem desenha por código (minimapa, pontos do fundo, linha de ligação),
+// Cores do tema para quem desenha por código (minimapa, grade do fundo, linha de ligação),
 // onde var(--...) não funciona.
 export function useThemeColors(): Record<
   'grid' | 'mask' | 'accent' | 'success' | 'warning' | 'dim' | 'muted' | 'line',
@@ -24,7 +24,7 @@ export function useThemeColors(): Record<
   return useMemo(
     () => ({
       light: key.startsWith('claro/'),
-      grid: token('--grid-dot'),
+      grid: token('--grid-line'),
       mask: token('--minimap-mask'),
       accent: token('--accent'),
       success: token('--success'),

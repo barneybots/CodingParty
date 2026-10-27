@@ -1011,7 +1011,7 @@
 /* ---------- Trava de segurança: pedido de permissão ---------- */
 .guard-stack {
   position: absolute;
-  top: 16px;
+  top: 60px;
   left: 50%;
   z-index: 40;
   transform: translateX(-50%);

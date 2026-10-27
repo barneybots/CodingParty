@@ -18,7 +18,7 @@ for (const d of ['perfil/workspaces', 'proj', 'prints']) mkdirSync(P(d), { recur
 const term = (id, title, x, y, w = 620, h = 380, data = {}) => ({
   id, type: 'terminal', position: { x, y }, width: w, height: h, data: { title, kind: 'shell', cwd: P('proj'), ...data }
 })
-// Parecido com o print do usuário: um terminal sozinho e um grupo com três (cores neon antigas)
+// Parecido com o print do usuário: um terminal sozinho, um grupo com três (cor neon antiga) e uma nota
 writeFileSync(
   P('perfil', 'workspaces', 'default.json'),
   JSON.stringify({
@@ -41,7 +41,7 @@ writeFileSync(
     settings: { lastKind: 'shell' }
   })
 )
-writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'neon' } }))
+writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'grafite', onboardingDone: true } }))
 
 const app = await launch({ appDir, exe, profileDir: P('perfil'), port: 9334 })
 const shot = (name) => app.screenshot(P('prints', `${name}.png`))
@@ -50,33 +50,33 @@ try {
   await waitFor(() => store('s.nodes.length').catch(() => 0), 20_000)
   await sleep(3500)
   console.log('tema ao abrir:', await store('s.prefs.theme + "/" + s.prefs.accent'), '· cor do grupo:', await store(`s.nodes.find(n => n.id === 'g-workers').data.color`))
-  await shot('1-preto-cartoes')
+  await shot('1-grafite-cartoes')
   await app.evaluate(`window.__spacepart.store.getState().setPrefs({ accent: 'vermelho' })`)
   await sleep(500)
-  await shot('2-preto-vermelho-cartoes')
+  await shot('2-grafite-vermelho-cartoes')
   // Zoom de perto num terminal
   await store(`(window.__spacepart.zoomTo ?? (() => {}))()`)
   await app.shortcut(')', 'Digit0', 48)
   await sleep(300)
   await app.evaluate(`document.querySelector('.react-flow__node[data-id="t-1"] .node-header')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await sleep(1200)
-  await shot('3-preto-vermelho-perto')
+  await shot('3-grafite-vermelho-perto')
   await app.evaluate(`window.__spacepart.store.getState().setPrefs({ accent: 'branco' })`)
   await sleep(400)
-  await shot('4-preto-branco-perto')
+  await shot('4-grafite-branco-perto')
   await app.evaluate(`window.__spacepart.store.getState().setSettingsOpen(true)`)
   await sleep(500)
   await shot('5-configuracoes')
-  await app.evaluate(`document.querySelector('[data-theme-id="grafite"]').click()`)
+  await app.evaluate(`document.querySelector('[data-theme-id="preto"]').click()`)
   await sleep(400)
-  await shot('6-grafite-configuracoes')
+  await shot('6-preto-configuracoes')
   await app.evaluate(`document.querySelector('[data-theme-id="claro"]').click(); document.querySelector('[data-accent-id="azul"]').click()`)
   await sleep(400)
   await shot('7-claro-azul-configuracoes')
   await app.evaluate(`window.__spacepart.store.getState().setSettingsOpen(false)`)
   await sleep(300)
   await shot('8-claro-azul')
-  await app.evaluate(`window.__spacepart.store.getState().setPrefs({ theme: 'preto', accent: 'branco' })`)
+  await app.evaluate(`window.__spacepart.store.getState().setPrefs({ theme: 'grafite', accent: 'branco' })`)
   await app.shortcut('L', 'KeyL', 76)
   await sleep(600)
   await shot('9-painel-atividade')

@@ -11,9 +11,9 @@ function ToolButton({ icon, title, onClick }: { icon: IconName; title: string; o
   )
 }
 
+// Criar coisas no canvas: no alto, no meio
 export function Toolbar(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
-  const { zoom } = useViewport()
   const ws = useWorkspace.getState()
   const hasSelection = useWorkspace((s) => s.nodes.some((n) => n.selected && n.type !== 'frame'))
 
@@ -33,14 +33,24 @@ export function Toolbar(): React.JSX.Element {
       <ToolButton icon="board" title="Novo quadro de tarefas (fluxo)" onClick={() => ws.addBoard(viewportCenter(rf))} />
       <ToolButton icon="image" title="Novo gerador de imagens (ComfyUI)" onClick={() => ws.addGenerator(viewportCenter(rf))} />
       <span className="toolbar__divider" />
+      <ToolButton icon="search" title="Paleta de comandos · Ctrl+Shift+P" onClick={() => ws.setPaletteOpen(true)} />
+    </div>
+  )
+}
+
+// Zoom no canto inferior direito, logo abaixo do minimapa
+export function ZoomBar(): React.JSX.Element {
+  const rf = useReactFlow<AppNode>()
+  const { zoom } = useViewport()
+
+  return (
+    <div className="toolbar zoombar">
       <ToolButton icon="minus" title="Diminuir zoom" onClick={() => rf.zoomOut({ duration: 200 })} />
       <button className="toolbar__zoom" title="Zoom 100%" onClick={() => rf.zoomTo(1, { duration: 200 })}>
         {Math.round(zoom * 100)}%
       </button>
       <ToolButton icon="plus" title="Aumentar zoom" onClick={() => rf.zoomIn({ duration: 200 })} />
       <ToolButton icon="fit" title="Visão geral · Ctrl+Shift+0" onClick={() => fitAll(rf)} />
-      <span className="toolbar__divider" />
-      <ToolButton icon="search" title="Paleta de comandos · Ctrl+Shift+P" onClick={() => ws.setPaletteOpen(true)} />
     </div>
   )
 }

@@ -89,7 +89,7 @@ de carregar.
 - **Menu ⋯ do terminal:** abrir grande, zoom 100%, reiniciar, abrir a pasta no Explorador, copiar o caminho e fechar.
 - **Copiar e colar no terminal:** como no Windows Terminal. `Ctrl+C` com texto selecionado copia (sem seleção,
   interrompe o programa), `Ctrl+V` cola, e o botão direito copia a seleção ou cola.
-- **Configurações** (ícone de engrenagem na barra de título): tema, cor de destaque, fonte e tamanho dos terminais, notificações,
+- **Configurações** (ícone de engrenagem na pílula do canto superior direito): tema, cor de destaque, fonte e tamanho dos terminais, notificações,
   continuar conversas, ferramentas do SpacePart no Claude Code e segundo cérebro. Erros ficam em `%APPDATA%\SpacePart\logs\`.
 - **Zoom 100% no nó:** duplo clique no cabeçalho ou `Ctrl+Shift+1`. O terminal fica nítido e a seleção de texto, precisa.
 
@@ -146,7 +146,7 @@ Cada papel também tem:
 
 ### Quadro de tarefas (fluxo)
 
-Ícone de quadro na barra de baixo, menu do canvas ou paleta. Cada coluna é uma etapa do fluxo; em *Fluxo* você
+Ícone de quadro na barra de ferramentas do alto, menu do canvas ou paleta. Cada coluna é uma etapa do fluxo; em *Fluxo* você
 escolhe, para cada etapa, o responsável, o que conta como pronto e para onde a tarefa volta se não passar.
 
 - Quando uma tarefa chega numa etapa com responsável, o SpacePart **entrega a tarefa a ele**, sem ninguém precisar
@@ -205,7 +205,7 @@ troca o terminal mostrado; duplo clique abre grande.
 
 ### Painel da equipe
 
-O ícone de equipe na barra de título (ou `Ctrl+Shift+E`) abre a lista de todos os agentes do workspace, por banda e
+O ícone de equipe no canto superior direito (ou `Ctrl+Shift+E`) abre a lista de todos os agentes do workspace, por banda e
 por grupo, com quantos estão trabalhando, esperando você ou parados. Clicar leva até o agente; duplo clique abre grande.
 
 O painel lateral tem quatro abas: **Atividade**, **Equipe**, **Economia** e **Notas**.
@@ -247,13 +247,13 @@ que o agente consegue abrir, e cada terminal guarda o próprio rascunho. `Ctrl+E
 
 ### Workspaces
 
-Clique no nome do workspace na barra de título para trocar, criar, renomear ou apagar.
+Clique no nome do workspace (no canto superior esquerdo) para trocar, criar, renomear ou apagar.
 `Ctrl+Shift+PageUp` / `PageDown` alternam entre eles. Os terminais de um workspace continuam rodando enquanto
 você está em outro, e ao voltar o terminal mostra tudo o que aconteceu.
 
 ### Equipes prontas
 
-Na tela inicial, no ícone de equipe da barra de baixo ou na paleta. Primeiro vêm as **partituras prontas** da galeria,
+Na tela inicial, no ícone de equipe da barra de ferramentas do alto ou na paleta. Primeiro vêm as **partituras prontas** da galeria,
 que já trazem quadro de tarefas com o fluxo montado:
 
 - **Cérebro econômico:** o Cérebro (Claude Code, Sonnet) manda em dois executores (OpenCode) e só cria tarefas; o
@@ -285,15 +285,19 @@ não vão junto.
 
 ### Atividade
 
-O ícone de pulso na barra de título (ou `Ctrl+Shift+L`) abre o painel com tudo o que passou entre os agentes:
+O ícone de pulso no canto superior direito (ou `Ctrl+Shift+L`) abre o painel com tudo o que passou entre os agentes:
 mensagens, notas escritas, ações em portals e o que você mandou pelo Composer. Clicar num item leva até quem recebeu.
 Passar o mouse numa ligação mostra a última mensagem que passou por ela.
 
 ### Visual
 
-O padrão é o tema **Preto**: fundo preto de verdade, superfícies em cinza muito escuro, bordas finas e nenhum
-brilho ou gradiente. A **cor de destaque** (branco, vermelho, azul, verde, âmbar ou violeta) aparece só onde importa:
-borda do nó em foco, botões principais, ligações, etiquetas ativas e o ponto de estado dos agentes. Cada tipo de
+O padrão é o tema **Grafite**: canvas cinza-grafite com uma grade fina, terminais um degrau mais escuros, bordas
+finas e nenhum brilho ou gradiente. Não há barra de título: o canvas ocupa a janela toda e os controles flutuam em
+pílulas por cima (workspace no canto superior esquerdo, ferramentas no alto, no meio, equipe, atividade,
+configurações e os botões da janela no canto superior direito, zoom e minimapa embaixo, à direita). As ligações são
+linhas cinza finas, e as notas são post-its amarelos. A **cor de destaque** (branco, vermelho, azul, verde, âmbar ou
+violeta) aparece só onde importa: borda do nó em foco, botões principais, ligações com conversa ou selecionadas,
+etiquetas ativas e o ponto de estado dos agentes. As ações do cabeçalho de um terminal aparecem com o mouse em cima. Cada tipo de
 agente tem um símbolo com cor discreta (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul); o resto do
 nó é neutro. Com o canvas afastado (abaixo de 60%), os terminais viram **cartões de leitura**: nome, estado há
 quanto tempo, tipo, modelo e papel no alto, a última coisa trocada pelo SpacePart (com a miniatura, se for uma
@@ -311,13 +315,13 @@ nome e as ligações engrossam para continuar visíveis.
 - **Minimapa:** quem está trabalhando aparece na cor de destaque, quem espera você em âmbar; o resto fica em cinza.
 - **Terminal estreito:** OpenCode e Freebuff precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
   abrem com a largura certa; num terminal estreito aparece `↔ estreito` no cabeçalho, e um clique alarga.
-- **Temas** (em Configurações): Preto (o padrão), Grafite (cinza bem escuro, um pouco mais suave) e Claro (os
+- **Temas** (em Configurações): Grafite (o padrão), Preto (fundo preto de verdade) e Claro (os
   terminais continuam escuros, porque os agentes desenham pensando em fundo escuro), cada um com a cor de destaque
   escolhida. Quem usava o tema Neon passa sozinho para o Preto com destaque branco, e o Escuro sóbrio vira o
   Grafite; as cores neon guardadas em grupos, desenhos, papéis e partituras viram as equivalentes sóbrias ao abrir.
   Também dá para escolher a fonte dos terminais e o tamanho de um terminal novo (compacto, normal ou grande).
-- **Barra de título:** minimizar, maximizar e fechar são desenhados pelo app, alinhados com os ícones de equipe,
-  atividade e configurações (duplo clique na barra também maximiza).
+- **Janela:** minimizar, maximizar e fechar são desenhados pelo app, na pílula do canto superior direito. As pílulas
+  do alto também arrastam a janela (duplo clique numa delas maximiza).
 
 ### Portals
 
@@ -396,7 +400,7 @@ ou elipse escreve dentro dele. `Esc` volta para a seleção.
 
 O ponto no cabeçalho mostra o estado do agente, na cor de destaque: pulsando = trabalhando, apagado = parado,
 vazado = encerrado.
-Quando um agente trabalha e para enquanto você está olhando outra coisa, ele fica âmbar, a barra de título mostra
+Quando um agente trabalha e para enquanto você está olhando outra coisa, ele fica âmbar, a pílula do workspace mostra
 "esperando você" e, se o app estiver em segundo plano, o Windows mostra uma notificação. `Ctrl+Shift+A` vai até ele.
 
 ### Atalhos
@@ -513,8 +517,8 @@ resources/cli/     CLI spacepart, servidor MCP e o cliente do bus usado pelos do
 scripts/           gerador do ícone
 ```
 
-O visual sai dos tokens em `src/renderer/src/styles/theme.css` (tema Preto); `themes.css` troca os tokens dos
-outros temas e das cores de destaque, e `acabamento.css` tem a palavra final sobre a aparência dos componentes.
+O visual sai dos tokens em `src/renderer/src/styles/theme.css` (tema Preto, a base); `themes.css` troca os tokens dos
+outros temas (Grafite, o padrão, e Claro) e das cores de destaque, e `acabamento.css` tem a palavra final sobre a aparência dos componentes.
 
 ## Roadmap
 

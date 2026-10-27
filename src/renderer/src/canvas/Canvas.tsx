@@ -48,7 +48,7 @@ import { NeonEdge } from './NeonEdge'
 import { NewAgentDialog } from './NewAgentDialog'
 import { NoteNode } from './NoteNode'
 import { TerminalNode } from './TerminalNode'
-import { Toolbar } from './Toolbar'
+import { Toolbar, ZoomBar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
 // "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
@@ -319,7 +319,7 @@ function CanvasInner(): React.JSX.Element {
         colorMode={colors.light ? 'light' : 'dark'}
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color={colors.grid} />
+        <Background variant={BackgroundVariant.Lines} gap={28} lineWidth={1} color={colors.grid} />
         <StateMiniMap colors={colors} />
         <SnapGuides guides={guides} />
       </ReactFlow>
@@ -328,6 +328,7 @@ function CanvasInner(): React.JSX.Element {
       {nodes.length === 0 && <EmptyState />}
       <DrawTools />
       <Toolbar />
+      <ZoomBar />
       <FocusView />
       <FlowEditor />
       <GuardPrompt />

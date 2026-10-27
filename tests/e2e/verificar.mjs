@@ -305,24 +305,24 @@ try {
       detail: `preferência ${prefs}, página ${html}, fundo ${bg}, grupo ${group}`
     }
   })
-  await check('botões da janela inteiros e alinhados com os da barra de título', async () => {
+  await check('botões da janela inteiros e alinhados na pílula do canto superior direito', async () => {
     const r = await app.evaluate(`(() => {
       const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, cy: (b.top + b.bottom) / 2 } }
-      const bar = box(document.querySelector('.titlebar'))
-      const settings = box(document.querySelector('.titlebar__settings'))
+      const bar = box(document.querySelector('.hud--right'))
+      const settings = box(document.querySelector('.hud__settings'))
       const buttons = [...document.querySelectorAll('.window-controls__button')].map(box)
       return { bar, settings, buttons, width: innerWidth, labels: [...document.querySelectorAll('.window-controls__button')].map(b => b.title) }
     })()`)
     const inside = r.buttons.every((b) => b.l >= 0 && b.r <= r.width + 0.5 && b.t >= r.bar.t - 0.5 && b.b <= r.bar.b + 0.5)
     const aligned = r.buttons.every((b) => Math.abs(b.cy - r.settings.cy) <= 1)
-    const lastAtEdge = Math.abs(r.buttons[2].r - r.width) <= 0.5
+    const lastAtEdge = r.width - r.buttons[2].r <= 20
     // Maximizar e voltar: o botão do meio troca de nome
     await app.evaluate(`document.querySelectorAll('.window-controls__button')[1].click()`)
     const maximized = await waitFor(() => app.evaluate(`document.querySelectorAll('.window-controls__button')[1].title === 'Restaurar'`), 5000)
     await app.evaluate(`document.querySelectorAll('.window-controls__button')[1].click()`)
     const restored = await waitFor(() => app.evaluate(`document.querySelectorAll('.window-controls__button')[1].title === 'Maximizar'`), 5000)
     await sleep(600)
-    await app.screenshot(P('prints', 'barra-de-titulo.png'))
+    await app.screenshot(P('prints', 'controles-flutuantes.png'))
     return {
       ok: r.buttons.length === 3 && inside && aligned && lastAtEdge && Boolean(maximized) && Boolean(restored),
       detail: `${r.labels.join(', ')}; dentro ${inside}, alinhados ${aligned}, no canto ${lastAtEdge}, maximiza ${Boolean(maximized)}, restaura ${Boolean(restored)}`
@@ -734,7 +734,8 @@ try {
   await check('desenhos: retângulo, seta, caneta e texto', async () => {
     const pane = await app.rect(`document.querySelector('.react-flow')`)
     const x0 = pane.x + 110
-    const y0 = pane.y + 30
+    // Abaixo das pílulas flutuantes do alto (o canvas ocupa a janela toda)
+    const y0 = pane.y + 80
     const tool = async (i) => {
       if (await app.evaluate(`!!document.querySelector('.draw-tools--collapsed')`)) {
         await app.evaluate(`document.querySelector('.draw-tools--collapsed button').click()`)

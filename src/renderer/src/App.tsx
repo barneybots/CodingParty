@@ -22,52 +22,50 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="app">
-      <header className="titlebar">
-        <div className="titlebar__brand">
-          <Logo className="titlebar__logo" />
-          <span className="titlebar__name">SpacePart</span>
-        </div>
-        <span className="titlebar__sep" />
-        <WorkspaceSwitcher />
-        <span className="titlebar__count">
-          {agentCount} {agentCount === 1 ? 'agente' : 'agentes'}
-          {working > 0 && <span className="titlebar__working"> · {working} trabalhando</span>}
-        </span>
-        {waiting > 0 && (
-          <span className="titlebar__attention" title="Ctrl+Shift+A vai até o próximo">
-            {waiting} esperando você
-          </span>
-        )}
-        <span className="titlebar__spacer" />
-        <div className="titlebar__actions">
-          <button
-            className={`titlebar__button${teamOpen ? ' is-active' : ''}`}
-            title="Equipe: todos os agentes · Ctrl+Shift+E"
-            onClick={() => useWorkspace.getState().setTeamPanelOpen(!teamOpen)}
-          >
-            <Icon name="team" size={16} />
-          </button>
-          <button
-            className={`titlebar__button${activityOpen ? ' is-active' : ''}`}
-            title="Atividade entre os agentes · Ctrl+Shift+L"
-            onClick={() => useWorkspace.getState().setActivityOpen(!activityOpen)}
-          >
-            <Icon name="activity" size={16} />
-            {unread > 0 && <span className="titlebar__badge">{unread > 99 ? '99+' : unread}</span>}
-          </button>
-          <button
-            className="titlebar__button titlebar__settings"
-            title="Configurações"
-            onClick={() => useWorkspace.getState().setSettingsOpen(true)}
-          >
-            <Icon name="settings" size={16} />
-          </button>
-        </div>
-        <WindowControls />
-      </header>
       {/* O canvas só monta depois de carregar o workspace, e remonta ao trocar de workspace,
           para abrir na posição salva */}
       {loaded ? <Canvas key={workspaceId} /> : <main className="space" />}
+      {/* Sem barra de título: o canvas ocupa a janela toda e os controles flutuam por cima.
+          As pílulas de cima também servem para arrastar a janela. */}
+      <header className="hud hud--left">
+        <Logo className="hud__logo" />
+        <WorkspaceSwitcher />
+        <span className="hud__count">
+          {agentCount} {agentCount === 1 ? 'agente' : 'agentes'}
+          {working > 0 && <span className="hud__working"> · {working} trabalhando</span>}
+        </span>
+        {waiting > 0 && (
+          <span className="hud__attention" title="Ctrl+Shift+A vai até o próximo">
+            {waiting} esperando você
+          </span>
+        )}
+      </header>
+      <div className="hud hud--right">
+        <button
+          className={`hud__button${teamOpen ? ' is-active' : ''}`}
+          title="Equipe: todos os agentes · Ctrl+Shift+E"
+          onClick={() => useWorkspace.getState().setTeamPanelOpen(!teamOpen)}
+        >
+          <Icon name="team" size={16} />
+        </button>
+        <button
+          className={`hud__button${activityOpen ? ' is-active' : ''}`}
+          title="Atividade entre os agentes · Ctrl+Shift+L"
+          onClick={() => useWorkspace.getState().setActivityOpen(!activityOpen)}
+        >
+          <Icon name="activity" size={16} />
+          {unread > 0 && <span className="hud__badge">{unread > 99 ? '99+' : unread}</span>}
+        </button>
+        <button
+          className="hud__button hud__settings"
+          title="Configurações"
+          onClick={() => useWorkspace.getState().setSettingsOpen(true)}
+        >
+          <Icon name="settings" size={16} />
+        </button>
+        <span className="hud__divider" />
+        <WindowControls />
+      </div>
       <RolesDialog />
       <FloorDialog />
       <SettingsDialog />

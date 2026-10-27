@@ -1,5 +1,5 @@
-/* Tokens do visual SpacePart. O padrão é o tema Preto com destaque branco; os outros temas
-   (Grafite, Claro) e as cores de destaque ficam em themes.css e só trocam estes valores.
+/* Tokens do visual SpacePart: aqui o tema Preto, a base de todos. O padrão é o Grafite com
+   destaque branco; ele, o Claro e as cores de destaque ficam em themes.css e só trocam estes valores.
    Toda cor da interface sai daqui. */
 :root {
   color-scheme: dark;
@@ -32,7 +32,8 @@
   --success: #3fb27f;
   --warning: #f0a33a;
 
-  --grid-dot: rgb(255 255 255 / 0.08);
+  /* Grade do canvas: linhas bem fracas, só para dar noção de espaço */
+  --grid-line: rgb(255 255 255 / 0.045);
   --backdrop: rgb(0 0 0 / 0.62);
   --minimap-mask: rgb(0 0 0 / 0.62);
 
@@ -45,15 +46,15 @@
   --term-text: #e4e4e7;
   --term-cursor: var(--accent-on-dark);
 
-  /* Notas */
-  --note-bg: #0f0f0e;
-  --note-header: #141412;
-  --note-text: #e9e6dc;
+  /* Notas: post-it amarelo claro em todos os temas, a única cor forte do canvas */
+  --note-bg: #f2e6a7;
+  --note-header: #eadc93;
+  --note-text: #2e2a17;
 
   --error-text: #ffb4b6;
 
-  /* Ligações: no destaque, sem gradiente */
-  --edge-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  /* Ligações: cinza neutro e fino; o destaque só aparece quando há conversa ou seleção */
+  --edge-color: color-mix(in srgb, var(--text-dim) 75%, transparent);
   --edge-from: var(--edge-color);
   --edge-to: var(--edge-color);
   --edge-pulse: var(--accent);

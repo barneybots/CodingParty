@@ -163,8 +163,8 @@ export type AccentId = 'branco' | 'vermelho' | 'azul' | 'verde' | 'ambar' | 'vio
 export type TerminalSizePref = 'compacto' | 'normal' | 'grande'
 
 export const THEMES: { id: ThemeId; label: string; hint: string }[] = [
+  { id: 'grafite', label: 'Grafite', hint: 'Canvas cinza-grafite com grade fina; terminais um degrau mais escuros' },
   { id: 'preto', label: 'Preto', hint: 'Fundo preto de verdade e superfícies em cinza muito escuro' },
-  { id: 'grafite', label: 'Grafite', hint: 'Cinza bem escuro, um pouco mais suave que o preto' },
   { id: 'claro', label: 'Claro', hint: 'Fundo claro; os terminais continuam escuros' }
 ]
 
@@ -189,7 +189,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoAllowSpacepartTools: true,
   secondBrainPath: '',
   securityGuard: true,
-  theme: 'preto',
+  theme: 'grafite',
   accent: 'branco',
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal',

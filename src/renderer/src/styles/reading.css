@@ -111,14 +111,14 @@
 }
 
 .focus-view--panel {
-  top: 12px;
+  top: 58px;
   right: 12px;
   bottom: 12px;
   width: min(62%, 1200px);
 }
 
 .focus-view--full {
-  inset: 12px;
+  inset: 58px 12px 12px;
 }
 
 @keyframes focus-in {
@@ -307,11 +307,12 @@
 }
 
 /* Com o painel de foco aberto, a barra de ferramentas vai para o meio da parte livre do canvas */
-.space:has(.focus-view--panel) .toolbar {
+.space:has(.focus-view--panel) .toolbar:not(.zoombar) {
   left: calc((100% - min(62%, 1200px) - 24px) / 2);
 }
 
 .space:has(.focus-view--panel) .minimap,
+.space:has(.focus-view--panel) .zoombar,
 .space:has(.focus-view--full) .toolbar,
 .space:has(.focus-view--full) .minimap {
   display: none;

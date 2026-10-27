@@ -1,26 +1,28 @@
-/* Temas além do Preto (o padrão, em theme.css) e cores de destaque. Cada um só troca tokens;
+/* Temas além do Preto (a base, em theme.css) e cores de destaque. Cada um só troca tokens;
    vêm das Configurações e ficam em <html data-theme="..." data-accent="...">. */
 
-/* ---------- Grafite: cinza bem escuro, um pouco mais suave que o preto ---------- */
+/* ---------- Grafite (o padrão): canvas cinza-grafite, terminais um degrau mais escuros ---------- */
 :root[data-theme='grafite'] {
-  --bg: #111113;
-  --bg-elevated: #18181b;
-  --panel: #1a1a1d;
-  --panel-header: #1f1f23;
-  --hover: #26262a;
-  --border: #2a2a2f;
-  --border-strong: #37373d;
+  --bg: #1a1a1d;
+  --bg-elevated: #222226;
+  --panel: #1f1f22;
+  --panel-header: #1f1f22;
+  --hover: #2d2d32;
+  --border: #2c2c31;
+  --border-strong: #38383e;
 
   --text: #ececef;
   --text-muted: #a3a3ab;
-  --text-dim: #6e6e77;
+  --text-dim: #74747d;
 
-  --grid-dot: rgb(255 255 255 / 0.07);
-  --minimap-mask: rgb(17 17 19 / 0.65);
+  --grid-line: rgb(255 255 255 / 0.035);
+  --minimap-mask: rgb(26 26 29 / 0.65);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.5);
 
   --term-bg: #141416;
-  --note-bg: #19191a;
-  --note-header: #1e1e1f;
 }
 
 /* ---------- Claro: interface clara; os terminais continuam escuros ---------- */
@@ -46,7 +48,7 @@
   --success: #15803d;
   --warning: #b45309;
 
-  --grid-dot: rgb(24 24 27 / 0.12);
+  --grid-line: rgb(24 24 27 / 0.06);
   --backdrop: rgb(24 24 27 / 0.3);
   --minimap-mask: rgb(244 244 245 / 0.7);
 
@@ -54,9 +56,6 @@
   --shadow-md: 0 8px 24px rgb(24 24 27 / 0.1);
   --shadow-lg: 0 24px 64px rgb(24 24 27 / 0.16);
 
-  --note-bg: #fffdf5;
-  --note-header: #fbf7e8;
-  --note-text: #2b2718;
 
   --error-text: #b4232a;
 
