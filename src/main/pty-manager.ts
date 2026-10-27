@@ -17,6 +17,7 @@ import type {
   RolePermissions,
   TerminalHost
 } from '@shared/ipc'
+import { SETUP_AGENTS } from '@shared/ipc'
 import { secondBrainBriefing } from './second-brain'
 import { claudeUsage, openCodeUsage } from './usage'
 import { readChat } from './chat'
@@ -129,12 +130,8 @@ const RESUME_FLAGS: Partial<Record<AgentKind, string>> = {
   freebuff: '--continue'
 }
 
-const INSTALL_HINTS: Partial<Record<AgentKind, string>> = {
-  claude: 'irm https://claude.ai/install.ps1 | iex',
-  codex: 'npm install -g @openai/codex',
-  opencode: 'npm install -g opencode-ai',
-  freebuff: 'npm install -g freebuff'
-}
+// Como instalar cada agente (o mesmo catálogo da janela Primeiros passos)
+const INSTALL_HINTS: Partial<Record<AgentKind, string>> = Object.fromEntries(SETUP_AGENTS.map((a) => [a.id, a.command]))
 
 const AGENT_NAMES: Record<AgentKind, string> = {
   shell: 'Shell',

@@ -13,6 +13,9 @@ files:
 extraResources:
   - from: resources/cli
     to: cli
+  # licenças das bibliotecas (gerado por scripts/licencas.mjs; Configurações → Sobre abre)
+  - from: resources/LICENCAS-TERCEIROS.txt
+    to: LICENCAS-TERCEIROS.txt
 # node-pty é nativo e precisa ficar fora do .asar para o Windows carregar os binários
 asarUnpack:
   - node_modules/node-pty/**

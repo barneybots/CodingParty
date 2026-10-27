@@ -33,9 +33,22 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
 
-      # Sobe o instalador, a versão portátil e o latest.yml num rascunho
+      # Cria o rascunho antes de subir: o electron-builder envia os arquivos em paralelo e, sem
+      # um rascunho pronto, cada envio criava o seu (e um deles ficava esquecido). O texto vem de
+      # novidades/<tag>.md e aparece na pergunta de atualização dos apps instalados.
+      - name: Criar o rascunho
+        shell: bash
+        run: |
+          notes="novidades/$GITHUB_REF_NAME.md"
+          [ -f "$notes" ] || { echo "Melhorias e correções." > /tmp/notas.md; notes=/tmp/notas.md; }
+          gh release create "$GITHUB_REF_NAME" --repo barneybots/SpacePart-releases --draft \
+            --title "SpacePart ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
+      # Sobe o instalador, a versão portátil, o blockmap e o latest.yml no rascunho
       - name: Montar e subir
-        run: npx electron-vite build && npx electron-builder --win --publish always
+        run: node scripts/licencas.mjs && npx electron-vite build && npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
 

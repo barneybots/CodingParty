@@ -27,9 +27,9 @@
     ${EndIf}
     ${NSD_CreateLabel} 0 0 100% 40u "O SpacePart gera imagens com o ComfyUI, que roda no seu computador. Os modelos marcados são baixados na primeira vez que o app abrir, junto com o ComfyUI (uns 2 GB), direto das páginas oficiais. Dá para instalar depois em Configurações → Imagens."
     Pop $0
-    ${NSD_CreateCheckbox} 0 48u 100% 12u "Modelo anime: MeinaMix V10 (3,5 GB)"
+    ${NSD_CreateCheckbox} 0 48u 100% 12u "Modelo anime: MeinaMix V10, de Meina (3,5 GB)"
     Pop $SpImgAnime
-    ${NSD_CreateCheckbox} 0 64u 100% 12u "Modelo realista: AbsoluteReality 1.8.1 (2,1 GB)"
+    ${NSD_CreateCheckbox} 0 64u 100% 12u "Modelo realista: AbsoluteReality 1.8.1, de Lykon (2,1 GB)"
     Pop $SpImgReal
     ${NSD_CreateLabel} 0 88u 100% 12u "Os agentes escolhem o modelo certo para cada pedido (anime ou foto)."
     Pop $0

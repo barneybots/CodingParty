@@ -110,10 +110,16 @@ export async function initWorkspace(): Promise<void> {
   })
   api().pty.onUsage((report) => useWorkspace.getState().setUsage(report))
   // Geração de imagens: o andamento da instalação e, no primeiro início, a escolha feita no
-  // instalador do SpacePart (abre a janela e começa sozinha)
+  // instalador do SpacePart (o download começa na hora)
   api().generator.onSetupProgress((p) => useWorkspace.getState().setImageSetupProgress(p))
   const pending = await api().generator.setupPending()
-  if (pending) useWorkspace.getState().openImageSetup(pending, true)
+  if (pending) api().generator.setupStart(pending)
+  // Primeira vez: Primeiros passos (que mostra também o andamento das imagens). Se já viu, e o
+  // instalador pediu modelos, abre a janela das imagens com o andamento.
+  if (!prefs.onboardingDone) {
+    useWorkspace.getState().setOnboardingOpen(true)
+    useWorkspace.getState().setPrefs({ onboardingDone: true })
+  } else if (pending) useWorkspace.getState().openImageSetup(pending)
   api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
 }
 

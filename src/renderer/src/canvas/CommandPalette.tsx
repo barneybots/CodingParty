@@ -62,6 +62,8 @@ function Palette(): React.JSX.Element {
       { id: 'overview', group: 'Ver', label: 'Visão geral', hint: 'Ctrl+Shift+0', run: () => fitAll(rf) },
       { id: 'roles', group: 'Papéis', label: 'Gerenciar papéis', run: () => ws.setRolesDialogOpen(true) },
       { id: 'settings', group: 'App', label: 'Configurações', run: () => ws.setSettingsOpen(true) },
+      { id: 'onboarding', group: 'App', label: 'Primeiros passos: agentes instalados', run: () => ws.setOnboardingOpen(true) },
+      { id: 'report', group: 'App', label: 'Reportar problema (gera um relatório)', run: () => void window.spacepart.app.reportProblem() },
       { id: 'logs', group: 'App', label: 'Abrir pasta de logs', run: () => window.spacepart.log.openFolder() },
       {
         id: 'floor',

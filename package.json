@@ -1,7 +1,7 @@
 {
   "name": "spacepart",
   "productName": "SpacePart",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Canvas infinito para orquestrar agentes de IA",
   "main": "./out/main/index.js",
   "author": {
@@ -18,9 +18,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icon": "node scripts/make-icon.mjs",
     "verificar": "electron-vite build && node tests/e2e/verificar.mjs",
-    "dist": "electron-vite build && electron-builder --win",
+    "dist": "node scripts/licencas.mjs && electron-vite build && electron-builder --win",
     "dist:dir": "electron-vite build && electron-builder --win --dir",
-    "publicar": "electron-vite build && electron-builder --win --publish always"
+    "publicar": "node scripts/licencas.mjs && electron-vite build && electron-builder --win --publish always",
+    "licencas": "node scripts/licencas.mjs"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",

@@ -50,14 +50,24 @@ carregamento, no instalador e em *Configurações → Sobre*.
   continua privado). Com versão nova, mostra o que mudou e oferece **Atualizar agora** (baixa só a diferença, com o
   andamento na tela de carregamento, instala sem perguntar nada e reabre) ou **Depois**. Sem internet, abre normal.
   *Configurações → Sobre* procura de novo. A versão portátil não se atualiza sozinha: só avisa e leva à página.
-- **Publicar uma versão:** suba a versão no `package.json`, faça commit e crie a tag igual (`git tag v0.2.0` e
-  `git push --tags`). O workflow *Publicar versão* (`.github/workflows/publicar.yml`) monta no Windows e sobe para o
+- **Publicar uma versão:** suba a versão no `package.json`, escreva o que mudou em `novidades/v<versão>.md` (aparece
+  na pergunta de atualização), faça commit e crie a tag igual (`git tag v0.2.0` e `git push --tags`). O workflow *Publicar versão* (`.github/workflows/publicar.yml`) monta no Windows e sobe para o
   repositório de versões; ele precisa do segredo `RELEASES_TOKEN` (token com escrita em *Contents* no
   SpacePart-releases). A versão sobe como rascunho e só é publicada no fim, com todos os arquivos. Para publicar do
   seu PC: `GH_TOKEN=<token> npm run publicar` e depois
   `gh release edit v<versão> --repo barneybots/SpacePart-releases --draft=false --latest`.
 - **Testar sem publicar:** `SPACEPART_UPDATE_URL=<pasta com um latest.yml>` faz o app conferir ali (vale também no
   `npm run dev`), e `SPACEPART_UPDATE_ANSWER=depois|agora` responde a pergunta sozinho.
+- **Primeiros passos:** na primeira vez, uma janela mostra quais agentes estão instalados (Claude Code, OpenCode,
+  Codex, Freebuff) e o que eles precisam (Node.js para os de npm, Git para o Claude Code), com **Instalar**: abre um
+  terminal no canvas com o comando oficial, para a pessoa acompanhar e responder. As pastas onde esses instaladores
+  põem os comandos (`~\.local\bin`, `%APPDATA%\npm`, `Program Files\nodejs` e `Git\cmd`) estão sempre no PATH dos
+  terminais, então o que for instalado com o app aberto já funciona. Reabre pela paleta ou em *Configurações → Sobre*.
+- **Reportar problema** (*Configurações → Sobre* ou a paleta): gera um relatório na Área de Trabalho (versão, Windows,
+  placa de vídeo, o que está instalado e o fim dos logs) e abre a pasta com ele; nada sai do computador sozinho.
+- **Licenças de terceiros:** `npm run licencas` gera `resources/LICENCAS-TERCEIROS.txt` (também roda no `dist` e no
+  `publicar`), que vai no instalador e abre em *Configurações → Sobre*. As bibliotecas são todas de licença permissiva;
+  o ComfyUI (GPL-3.0) e os modelos são baixados à parte, das páginas oficiais, com crédito aos autores.
 - **Assinatura digital:** sem um certificado de assinatura de código, o Windows mostra o aviso do SmartScreen na
   primeira instalação ("Mais informações → Executar assim mesmo").
 

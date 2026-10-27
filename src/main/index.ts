@@ -27,7 +27,8 @@ import { openPartitura, readPartitura, savePartitura } from './partituras'
 import { createFloor, removeFloor } from './floors'
 import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
-import { PtyManager } from './pty-manager'
+import { PtyManager, type SpawnContext } from './pty-manager'
+import { openLicenses, reportProblem, setupCheck } from './support'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
 import { insideBrain, inspectSecondBrain, readNote, recentNotes } from './second-brain'
 import { Splash } from './splash'
@@ -82,6 +83,8 @@ const bus = new AgentBus({
 })
 
 let ptys: PtyManager
+// Ambiente dos terminais (PATH e como achar os agentes), também usado pelos Primeiros passos
+let spawnContext: SpawnContext
 const portals = new PortalManager()
 const comfy = new ComfyLauncher(() => getPrefs())
 const comfySetup = new ComfySetup(
@@ -341,6 +344,11 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.updateInstall, async () => offerUpdate(await checkForUpdate(), mainWindow, () => undefined))
 
+  // Primeiros passos, relatório de problema e licenças
+  ipcMain.handle(IPC.setupCheck, () => setupCheck(spawnContext.findExecutable))
+  ipcMain.handle(IPC.reportProblem, async () => reportProblem(setupCheck(spawnContext.findExecutable), await comfy.status(undefined, false)))
+  ipcMain.on(IPC.openLicenses, () => openLicenses())
+
   // Instalação da geração de imagens (ComfyUI e modelos), escolhida no instalador ou no app
   ipcMain.handle(IPC.imageSetupPending, () => takePendingChoice())
   ipcMain.on(IPC.imageSetupStart, (_e, choice: ImageSetupChoice) => void comfySetup.run({ anime: choice?.anime === true, realista: choice?.realista === true }))
@@ -348,7 +356,7 @@ function registerIpc(): void {
 
   // Geradores de imagem (ComfyUI)
   // Desligado e com uma instalação por perto: o SpacePart liga sozinho (status vem com starting)
-  ipcMain.handle(IPC.comfyStatus, () => comfy.status())
+  ipcMain.handle(IPC.comfyStatus, (_e, start?: boolean) => comfy.status(undefined, start !== false))
   ipcMain.handle(IPC.generatorRun, (_e, run: GeneratorRun) => generators.run(run))
   ipcMain.on(IPC.generatorCancel, (_e, nodeId: string) => generators.cancel(nodeId))
   ipcMain.on(IPC.generatorFolder, () => {
@@ -399,7 +407,8 @@ app.whenReady().then(async () => {
   if (await offerUpdate(await checkForUpdate(), splash.window, (text) => splash?.status(text))) return
   await bus.start()
   splash.status('Preparando os terminais…')
-  ptys = new PtyManager(setupCli(bus, findRole, getPrefs), {
+  spawnContext = setupCli(bus, findRole, getPrefs)
+  ptys = new PtyManager(spawnContext, {
     data: (id, data, offset) => send(IPC.ptyData, id, data, offset),
     exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
     status: (ev) => {

@@ -211,6 +211,8 @@ interface WorkspaceState {
   comfyCheckedAt: number
   // Janela de instalar a geração de imagens (ComfyUI e modelos)
   imageSetup: { open: boolean; choice?: ImageSetupChoice; autoStart?: boolean; progress?: ImageSetupProgress }
+  // Janela de Primeiros passos (agentes instalados)
+  onboardingOpen: boolean
   // Partitura sendo exportada (de um grupo ou do workspace) ou aberta
   partituraExport: { groupId?: string } | null
   partituraImport: { partitura: Partitura; path?: string } | null
@@ -259,8 +261,10 @@ interface WorkspaceState {
   setGeneratorData(id: string, patch: Partial<GeneratorNodeData>): void
   applyGeneratorEvent(e: GeneratorEvent): void
   // Confere o ComfyUI (sem force, só se a última conferência for antiga)
-  refreshComfy(force?: boolean): Promise<ComfyStatus>
+  // start: false só confere, sem ligar o ComfyUI (Primeiros passos, janela de instalar)
+  refreshComfy(force?: boolean, start?: boolean): Promise<ComfyStatus>
   openImageSetup(choice?: ImageSetupChoice, autoStart?: boolean): void
+  setOnboardingOpen(open: boolean): void
   closeImageSetup(): void
   setImageSetupProgress(p: ImageSetupProgress): void
   applyBoardUpdate(u: BoardUpdate): void
@@ -468,6 +472,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   comfy: null,
   comfyCheckedAt: 0,
   imageSetup: { open: false },
+  onboardingOpen: false,
   partituraExport: null,
   partituraImport: null,
   newAgentDialog: { open: false },
@@ -701,12 +706,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  refreshComfy(force = false) {
+  refreshComfy(force = false, start = true) {
     const { comfy, comfyCheckedAt } = get()
     if (!force && comfy && Date.now() - comfyCheckedAt < COMFY_STALE_MS) return Promise.resolve(comfy)
     // Vários nós abrindo juntos fazem uma pergunta só
     comfyRequest ??= window.spacepart.generator
-      .status()
+      .status(start)
       .then((status) => {
         set({ comfy: status, comfyCheckedAt: Date.now() })
         return status
@@ -723,6 +728,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // Instalando: só reabre a janela, com o andamento
     const { progress } = get().imageSetup
     set({ imageSetup: progress?.state === 'running' ? { ...get().imageSetup, open: true } : { open: true, choice, autoStart } })
+  },
+
+  setOnboardingOpen(onboardingOpen) {
+    set({ onboardingOpen })
   },
 
   closeImageSetup() {

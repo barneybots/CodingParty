@@ -69,13 +69,17 @@ function cliScript(name: string): string {
     : join(app.getAppPath(), 'resources', 'cli', name)
 }
 
-// Pastas onde os instaladores dos agentes costumam colocar os comandos. Entram no PATH dos
-// terminais mesmo que o instalador não tenha atualizado o PATH do Windows (ou que o app tenha
-// sido aberto antes da instalação).
+// Pastas onde os instaladores dos agentes (e do Node.js e do Git) costumam colocar os comandos.
+// Entram no PATH dos terminais mesmo que ainda não existam: assim, o que for instalado com o app
+// aberto (pelos Primeiros passos) já é encontrado, sem reiniciar o SpacePart.
 function agentInstallDirs(): string[] {
-  const dirs = [join(os.homedir(), '.local', 'bin')]
-  if (process.env.APPDATA) dirs.push(join(process.env.APPDATA, 'npm'))
-  return dirs.filter((d) => existsSync(d))
+  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files'
+  return [
+    join(os.homedir(), '.local', 'bin'),
+    join(process.env.APPDATA ?? join(os.homedir(), 'AppData', 'Roaming'), 'npm'),
+    join(programFiles, 'nodejs'),
+    join(programFiles, 'Git', 'cmd')
+  ]
 }
 
 // Variáveis salvas no Windows (usuário e máquina), lidas do registro.

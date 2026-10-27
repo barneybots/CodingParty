@@ -473,3 +473,102 @@
 .gen-node__empty--help .button {
   margin-top: 6px;
 }
+
+/* Primeiros passos: o que está instalado e o que falta */
+.onboarding {
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+}
+
+.onboarding__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.onboarding__logo {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+
+.onboarding__head .dialog__title {
+  margin: 0;
+}
+
+.onboarding__by {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.onboarding__by a {
+  color: var(--text-muted);
+}
+
+.onboarding__text {
+  margin: 14px 0 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.setup-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.setup-row__mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.setup-row__mark.is-ok {
+  border-color: color-mix(in srgb, var(--success) 60%, transparent);
+  color: var(--success);
+}
+
+.setup-row__mark.is-missing {
+  border-color: color-mix(in srgb, var(--warning) 60%, transparent);
+  color: var(--warning);
+}
+
+.setup-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.setup-row__name {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.setup-row__hint {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.setup-row__actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+.setup-row__actions a.button {
+  text-decoration: none;
+}

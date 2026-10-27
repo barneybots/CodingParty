@@ -3,6 +3,7 @@ import {
   IPC,
   type AgentUsage,
   type AppInfo,
+  type SetupCheck,
   type UpdateCheck,
   type BandRequest,
   type BoardAction,
@@ -120,6 +121,11 @@ const api = {
     // Procura versão nova sem perguntar nada / pergunta e, se a pessoa quiser, atualiza
     checkUpdate: (): Promise<UpdateCheck> => ipcRenderer.invoke(IPC.updateCheck),
     installUpdate: (): Promise<boolean> => ipcRenderer.invoke(IPC.updateInstall),
+    // Primeiros passos: o que está instalado (agentes, Node.js, Git)
+    setupCheck: (): Promise<SetupCheck> => ipcRenderer.invoke(IPC.setupCheck),
+    // Gera o relatório na Área de Trabalho e mostra na pasta; devolve o caminho
+    reportProblem: (): Promise<string> => ipcRenderer.invoke(IPC.reportProblem),
+    openLicenses: (): void => ipcRenderer.send(IPC.openLicenses),
     onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
     saveAttachment: (bytes: Uint8Array, ext: string): Promise<string> =>
       ipcRenderer.invoke(IPC.saveAttachment, bytes, ext)
@@ -193,7 +199,8 @@ const api = {
   generator: {
     // Estado do ComfyUI do endereço das Configurações; se ele estiver desligado e houver uma
     // instalação, o app começa a ligá-lo (starting)
-    status: (): Promise<ComfyStatus> => ipcRenderer.invoke(IPC.comfyStatus),
+    // start: false só confere, sem ligar
+    status: (start = true): Promise<ComfyStatus> => ipcRenderer.invoke(IPC.comfyStatus, start),
     // Devolve quantos pedidos há na frente na fila do nó
     run: (run: GeneratorRun): Promise<number> => ipcRenderer.invoke(IPC.generatorRun, run),
     cancel: (nodeId: string): void => ipcRenderer.send(IPC.generatorCancel, nodeId),

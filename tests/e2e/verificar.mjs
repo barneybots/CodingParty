@@ -238,7 +238,7 @@ writeFileSync(
   JSON.stringify({
     currentWorkspace: 'default',
     window: { x: 60, y: 40, width: 1500, height: 950, maximized: false },
-    prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl, comfyAutoStart: false, comfyPath: P('sem-comfyui') }
+    prefs: { theme: 'neon', terminalFontSize: 13, comfyUrl, comfyAutoStart: false, comfyPath: P('sem-comfyui'), onboardingDone: true }
   })
 )
 
@@ -682,6 +682,18 @@ try {
     return {
       ok: atStart && creator.includes("Barney'Dev") && link.startsWith('https://lowrender.xyz') && String(found).includes('9.9.9'),
       detail: `no início ${atStart}, criador "${creator}", link ${link}, procurar: ${found}`
+    }
+  })
+  await check('primeiros passos: lista os agentes, o Node.js e o Git, com o que está instalado', async () => {
+    await store(`s.setOnboardingOpen(true)`)
+    const rows = await waitFor(() => app.evaluate(`document.querySelectorAll('.setup-row__mark.is-ok, .setup-row__mark.is-missing').length`), 8000)
+    const names = await app.evaluate(`[...document.querySelectorAll('.setup-row__name')].map(e => e.textContent).join(', ')`)
+    const credit = await app.evaluate(`document.querySelector('.onboarding__by')?.textContent ?? ''`)
+    await shot('primeiros-passos')
+    await store(`s.setOnboardingOpen(false)`)
+    return {
+      ok: rows >= 6 && /Claude Code/.test(names) && /Node\.js/.test(names) && /Git/.test(names) && credit.includes("Barney'Dev"),
+      detail: `${rows} itens conferidos: ${names}`
     }
   })
   await check('geração de imagens: a janela de instalar mostra os modelos e o tamanho', async () => {

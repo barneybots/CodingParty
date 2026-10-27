@@ -130,6 +130,7 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
 function AboutField(): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [check, setCheck] = useState<UpdateCheck | 'checking' | null>(null)
+  const [report, setReport] = useState<string | null>(null)
   useEffect(() => {
     void window.spacepart.app.info().then(setInfo)
   }, [])
@@ -159,6 +160,27 @@ function AboutField(): React.JSX.Element {
           </button>
         )}
       </div>
+      <div className="input-row">
+        <button className="button" onClick={() => useWorkspace.getState().setOnboardingOpen(true)}>
+          Primeiros passos
+        </button>
+        <button
+          className="button"
+          title="Gera um relatório na Área de Trabalho (versão, sistema e o fim dos logs) para você mandar"
+          onClick={async () => setReport(await window.spacepart.app.reportProblem())}
+        >
+          Reportar problema
+        </button>
+        <button className="button" onClick={() => window.spacepart.app.openLicenses()}>
+          Licenças de terceiros
+        </button>
+      </div>
+      {report && (
+        <span className="field__hint">
+          Relatório salvo em {report}. Confira o que tem dentro e mande para {CREATOR.name} ({CREATOR.site}) contando o que
+          aconteceu.
+        </span>
+      )}
       {check && check !== 'checking' && (
         <span className={`field__hint${check.state === 'error' ? ' field__hint--error' : ''}`}>
           {check.state === 'available'

@@ -16,6 +16,89 @@ export interface UpdateCheck {
   error?: string
 }
 
+// Primeiros passos: o que o SpacePart usa e como instalar (no terminal, à vista da pessoa).
+// needs: o que precisa estar instalado antes (o npm vem com o Node.js; o Claude Code usa o Git Bash).
+export type SetupItemId = 'claude' | 'opencode' | 'codex' | 'freebuff' | 'node' | 'git'
+
+export interface SetupItem {
+  id: SetupItemId
+  label: string
+  hint: string
+  // Comando que mostra se está instalado
+  bin: string
+  // Como instalar; winget: precisa do instalador de apps do Windows
+  command: string
+  winget?: boolean
+  url: string
+  needs?: SetupItemId[]
+}
+
+export const SETUP_AGENTS: SetupItem[] = [
+  {
+    id: 'claude',
+    label: 'Claude Code',
+    hint: 'Recomendado: o mais completo, com a visão de conversa e o modelo escolhido por agente.',
+    bin: 'claude',
+    command: 'irm https://claude.ai/install.ps1 | iex',
+    url: 'https://claude.com/product/claude-code',
+    needs: ['git']
+  },
+  {
+    id: 'opencode',
+    label: 'OpenCode',
+    hint: 'Aberto, funciona com vários provedores de modelo.',
+    bin: 'opencode',
+    command: 'npm install -g opencode-ai',
+    url: 'https://opencode.ai',
+    needs: ['node']
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    hint: 'O agente da OpenAI, com a sua conta do ChatGPT.',
+    bin: 'codex',
+    command: 'npm install -g @openai/codex',
+    url: 'https://github.com/openai/codex',
+    needs: ['node']
+  },
+  {
+    id: 'freebuff',
+    label: 'Freebuff',
+    hint: 'Agente gratuito, bom para tarefas simples.',
+    bin: 'freebuff',
+    command: 'npm install -g freebuff',
+    url: 'https://www.npmjs.com/package/freebuff',
+    needs: ['node']
+  }
+]
+
+export const SETUP_TOOLS: SetupItem[] = [
+  {
+    id: 'node',
+    label: 'Node.js',
+    hint: 'Necessário para instalar OpenCode, Codex e Freebuff.',
+    bin: 'npm',
+    command: 'winget install -e --id OpenJS.NodeJS.LTS',
+    winget: true,
+    url: 'https://nodejs.org'
+  },
+  {
+    id: 'git',
+    label: 'Git',
+    hint: 'O Claude Code usa o Git Bash no Windows.',
+    bin: 'git',
+    command: 'winget install -e --id Git.Git',
+    winget: true,
+    url: 'https://git-scm.com/download/win'
+  }
+]
+
+export interface SetupCheck {
+  installed: Partial<Record<SetupItemId, boolean>>
+  // O instalador de apps do Windows (winget) existe: Node.js e Git instalam pelo terminal
+  winget: boolean
+}
+
 export interface AppInfo {
   version: string
   portable: boolean
@@ -66,6 +149,8 @@ export interface Prefs {
   accent: AccentId
   terminalFont: string
   terminalSize: TerminalSizePref
+  // A janela de Primeiros passos já apareceu (abre sozinha uma vez só)
+  onboardingDone: boolean
   // Endereço do ComfyUI que os geradores de imagem usam
   comfyUrl: string
   // Pasta do ComfyUI portátil (vazio = procura nas pastas de costume) e se o app liga ele sozinho
@@ -108,6 +193,7 @@ export const DEFAULT_PREFS: Prefs = {
   accent: 'branco',
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal',
+  onboardingDone: false,
   comfyUrl: 'http://127.0.0.1:8188',
   comfyPath: '',
   comfyAutoStart: true
@@ -396,14 +482,14 @@ export interface ImageModelOffer {
 export const IMAGE_MODELS: ImageModelOffer[] = [
   {
     id: 'anime',
-    label: 'Anime (MeinaMix V10)',
+    label: 'Anime (MeinaMix V10, de Meina)',
     file: 'MeinaMix_V10.safetensors',
     url: 'https://huggingface.co/Meina/MeinaMix/resolve/main/Meina%20V10%20-%20baked%20VAE.safetensors',
     sizeGB: 3.5
   },
   {
     id: 'realista',
-    label: 'Realista (AbsoluteReality 1.8.1)',
+    label: 'Realista (AbsoluteReality 1.8.1, de Lykon)',
     file: 'AbsoluteReality_1.8.1_pruned.safetensors',
     url: 'https://huggingface.co/Lykon/AbsoluteReality/resolve/main/AbsoluteReality_1.8.1_pruned.safetensors',
     sizeGB: 2.1
@@ -741,6 +827,9 @@ export const IPC = {
   appInfo: 'app:info',
   updateCheck: 'app:update-check',
   updateInstall: 'app:update-install',
+  setupCheck: 'app:setup-check',
+  reportProblem: 'app:report-problem',
+  openLicenses: 'app:open-licenses',
   imageSetupPending: 'gen:setup-pending',
   imageSetupStart: 'gen:setup-start',
   imageSetupCancel: 'gen:setup-cancel',

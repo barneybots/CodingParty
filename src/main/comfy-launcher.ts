@@ -76,13 +76,14 @@ export class ComfyLauncher {
 
   constructor(private prefs: () => LauncherPrefs) {}
 
-  // Estado do ComfyUI; se estiver desligado e der para ligar, começa a ligar sem esperar
-  async status(url = this.prefs().comfyUrl): Promise<ComfyStatus> {
+  // Estado do ComfyUI; se estiver desligado e der para ligar (e start não for false), começa a
+  // ligar sem esperar. Primeiros passos e a janela de instalar só olham: não ligam nada.
+  async status(url = this.prefs().comfyUrl, start = true): Promise<ComfyStatus> {
     const status = await comfyStatus(url)
     const extra = { managed: Boolean(this.child), install: findComfyInstall(this.prefs().comfyPath) }
     const failure = this.lastFailure
     if (!status.ok && failure && Date.now() - failure.at < RETRY_AFTER_MS) return { ...status, ...extra, error: failure.message }
-    if (status.ok || !this.canStart(url)) return { ...status, ...extra }
+    if (status.ok || !start || !this.canStart(url)) return { ...status, ...extra }
     void this.ensure(url)
     return { ...status, ...extra, starting: true }
   }

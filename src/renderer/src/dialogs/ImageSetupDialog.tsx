@@ -21,7 +21,7 @@ function ImageSetup(): React.JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    void refreshComfy(true)
+    void refreshComfy(true, false)
     dialogRef.current?.focus()
   }, [refreshComfy])
 
