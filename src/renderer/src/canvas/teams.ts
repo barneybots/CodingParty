@@ -1,6 +1,7 @@
 import type {
   AgentKind,
   BoardNodeData,
+  GeneratorNodeData,
   ClaudeModel,
   EdgeData,
   NoteNodeData,
@@ -64,12 +65,12 @@ export const TEAMS: TeamTemplate[] = [
 
 export interface TeamItem {
   key: string
-  type: 'terminal' | 'note' | 'portal' | 'board'
+  type: 'terminal' | 'note' | 'portal' | 'board' | 'generator'
   x: number
   y: number
   width: number
   height: number
-  data: TerminalNodeData | NoteNodeData | PortalNodeData | BoardNodeData
+  data: TerminalNodeData | NoteNodeData | PortalNodeData | BoardNodeData | GeneratorNodeData
 }
 
 export interface TeamBlueprint {
@@ -170,7 +171,12 @@ function buildSavedTeam(t: SavedTeam, choices: MemberChoice[], cwd: string): Tea
         y: x.y,
         width: x.width,
         height: x.height,
-        data: x.type === 'board' ? { ...(x.data as BoardNodeData), tasks: [], nextId: 1 } : x.data
+        data:
+          x.type === 'board'
+            ? { ...(x.data as BoardNodeData), tasks: [], nextId: 1 }
+            : x.type === 'generator'
+              ? { ...(x.data as GeneratorNodeData), images: [] }
+              : x.data
       })
     )
   ]

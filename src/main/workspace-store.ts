@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
-import type { WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
+import type { WorkspaceBackup, WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
 import { getCurrentWorkspaceId, setCurrentWorkspaceId } from './app-settings'
 
 // Um arquivo JSON por workspace em %APPDATA%\SpacePart\workspaces\<id>.json.
@@ -56,24 +56,162 @@ export function peekWorkspace(id: string): WorkspaceFile | null {
 }
 
 // Escreve num arquivo temporário e renomeia: se o app fechar no meio, o arquivo antigo fica inteiro.
-// Cada gravação usa o próprio temporário: duas ao mesmo tempo não disputam o mesmo arquivo.
-let saveSeq = 0
+// As gravações de um workspace vão uma de cada vez; as que chegam enquanto uma grava viram uma
+// só (vale a mais nova). No Windows, renomear por cima de um arquivo que outro programa está
+// lendo (antivírus, indexador) falha por um instante com EPERM/EBUSY: tenta de novo antes de
+// desistir. Cada gravação tem um número; uma mais antiga nunca grava por cima de uma mais nova.
+const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const RETRY_DELAYS_MS = [30, 80, 200, 500, 1000]
 
-export async function saveWorkspace(id: string, ws: WorkspaceFile): Promise<void> {
+let saveSeq = 0
+const written = new Map<string, number>()
+const queued = new Map<string, { ws: WorkspaceFile; seq: number }>()
+const chains = new Map<string, Promise<void>>()
+
+const isRetryable = (err: unknown): boolean => RETRY_CODES.has((err as NodeJS.ErrnoException).code ?? '')
+const stale = (id: string, seq: number): boolean => (written.get(id) ?? 0) > seq
+
+export function saveWorkspace(id: string, ws: WorkspaceFile): Promise<void> {
   assertId(id)
-  await mkdir(dir(), { recursive: true })
-  const tmp = `${fileFor(id)}.${++saveSeq}.tmp`
-  await writeFile(tmp, JSON.stringify(ws, null, 2), 'utf8')
-  await rename(tmp, fileFor(id))
+  const waiting = queued.has(id)
+  queued.set(id, { ws, seq: ++saveSeq })
+  // Já há uma gravação esperando a vez: ela vai pegar estes dados
+  if (waiting) return chains.get(id)!
+  const run = (chains.get(id) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(async () => {
+      const next = queued.get(id)
+      queued.delete(id)
+      if (next && !stale(id, next.seq)) await writeAtomic(id, next.ws, next.seq)
+    })
+  chains.set(id, run)
+  const done = (): void => {
+    if (chains.get(id) === run) chains.delete(id)
+  }
+  run.then(done, done)
+  return run
 }
 
+async function writeAtomic(id: string, ws: WorkspaceFile, seq: number): Promise<void> {
+  await mkdir(dir(), { recursive: true })
+  backupOncePerDay(id)
+  const tmp = `${fileFor(id)}.${seq}.tmp`
+  await writeFile(tmp, JSON.stringify(ws, null, 2), 'utf8')
+  try {
+    for (let attempt = 0; ; attempt++) {
+      // Uma gravação mais nova (a do fechamento do app) já foi para o disco
+      if (stale(id, seq)) return
+      try {
+        await rename(tmp, fileFor(id))
+        written.set(id, seq)
+        return
+      } catch (err) {
+        if (!isRetryable(err) || attempt >= RETRY_DELAYS_MS.length) throw err
+        await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]))
+      }
+    }
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+}
+
+// Usada ao fechar a janela: não dá para esperar, então espera parada entre as tentativas
 export function saveWorkspaceSync(id: string, ws: WorkspaceFile): void {
   assertId(id)
   mkdirSync(dir(), { recursive: true })
-  const tmp = `${fileFor(id)}.${++saveSeq}.tmp`
+  const seq = ++saveSeq
+  // O que estava na fila é mais antigo do que isto
+  queued.delete(id)
+  backupOncePerDay(id)
+  const tmp = `${fileFor(id)}.${seq}.tmp`
   writeFileSync(tmp, JSON.stringify(ws, null, 2), 'utf8')
-  renameSync(tmp, fileFor(id))
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        renameSync(tmp, fileFor(id))
+        written.set(id, seq)
+        return
+      } catch (err) {
+        if (!isRetryable(err) || attempt >= RETRY_DELAYS_MS.length) throw err
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_DELAYS_MS[attempt])
+      }
+    }
+  } finally {
+    rmSync(tmp, { force: true })
+  }
 }
+
+// Temporários que sobraram de uma gravação interrompida (o app fechou ou caiu no meio)
+export function cleanupTempFiles(): void {
+  if (!existsSync(dir())) return
+  for (const f of readdirSync(dir())) if (/\.json(\.\d+)?\.tmp$/.test(f)) rmSync(join(dir(), f), { force: true })
+}
+
+// ---------- Cópias de segurança ----------
+// Na primeira gravação de cada dia, o arquivo como estava vai para backups\<id>\<data>.json.
+// Ficam as 7 mais recentes. Antes de voltar a uma cópia, o estado atual vira antes-de-voltar.json.
+
+const BACKUPS_KEPT = 7
+const BEFORE_RESTORE = 'antes-de-voltar'
+const backupDir = (id: string): string => join(dir(), 'backups', id)
+const backedUp = new Set<string>()
+const today = (): string => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function backupOncePerDay(id: string): void {
+  const key = `${id}:${today()}`
+  if (backedUp.has(key)) return
+  backedUp.add(key)
+  try {
+    if (!existsSync(fileFor(id))) return
+    const target = join(backupDir(id), `${today()}.json`)
+    if (existsSync(target)) return
+    mkdirSync(backupDir(id), { recursive: true })
+    copyFileSync(fileFor(id), target)
+    const dated = readdirSync(backupDir(id))
+      .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+      .sort()
+      .reverse()
+    for (const old of dated.slice(BACKUPS_KEPT)) rmSync(join(backupDir(id), old), { force: true })
+  } catch (err) {
+    console.error(`Não consegui guardar a cópia do dia do workspace ${id}:`, err)
+  }
+}
+
+export function listBackups(id: string): WorkspaceBackup[] {
+  assertId(id)
+  if (!existsSync(backupDir(id))) return []
+  return readdirSync(backupDir(id))
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => {
+      const stat = statSync(join(backupDir(id), f))
+      let nodes = 0
+      try {
+        nodes = readJson<WorkspaceFile>(join(backupDir(id), f)).nodes.length
+      } catch {
+        // cópia ilegível: aparece sem a contagem
+      }
+      return { name: f.slice(0, -'.json'.length), savedAt: stat.mtimeMs, nodes }
+    })
+    .sort((a, b) => b.savedAt - a.savedAt)
+}
+
+// Devolve o conteúdo da cópia; o atual fica guardado como antes-de-voltar (dá para desfazer)
+export function restoreBackup(id: string, name: string): WorkspaceFile {
+  assertId(id)
+  if (!/^(\d{4}-\d{2}-\d{2}|antes-de-voltar)$/.test(name)) throw new Error(`cópia inválida: ${name}`)
+  const data = readJson<WorkspaceFile>(join(backupDir(id), `${name}.json`))
+  if (data.version !== 1) throw new Error(`versão desconhecida: ${data.version}`)
+  if (existsSync(fileFor(id))) {
+    mkdirSync(backupDir(id), { recursive: true })
+    copyFileSync(fileFor(id), join(backupDir(id), `${BEFORE_RESTORE}.json`))
+  }
+  return data
+}
+
+export const backupsFolder = (id: string): string => (existsSync(backupDir(id)) ? backupDir(id) : dir())
 
 export function listWorkspaces(): WorkspaceMeta[] {
   if (!existsSync(dir())) return []

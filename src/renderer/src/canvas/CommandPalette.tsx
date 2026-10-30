@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS } from '@shared/ipc'
+import { redo, undo } from '../store/history'
 import { terminalsInside, useWorkspace, type AppNode } from '../store/workspace'
 import { cycleWorkspace, ensureRole, switchWorkspace } from '../store/persistence'
 import { openPartituraFile } from './PartituraDialogs'
@@ -49,6 +50,9 @@ function Palette(): React.JSX.Element {
         hint: 'Ctrl+Shift+B',
         run: () => ws.createBand(useWorkspace.getState().nodes.filter((n) => n.selected && n.type === 'terminal').map((n) => n.id))
       },
+      { id: 'undo', group: 'Canvas', label: 'Desfazer a última mudança no canvas', hint: 'Ctrl+Z', run: () => undo() },
+      { id: 'redo', group: 'Canvas', label: 'Refazer', hint: 'Ctrl+Y', run: () => redo() },
+      { id: 'backups', group: 'Workspace', label: 'Voltar a uma cópia deste workspace…', run: () => ws.setBackupsDialogOpen(true) },
       { id: 'team-panel', group: 'Ver', label: 'Equipe: todos os agentes do workspace', hint: 'Ctrl+Shift+E', run: () => ws.setTeamPanelOpen(true) },
       { id: 'partitura-open', group: 'Partituras', label: 'Abrir partitura (arquivo .spacepart)…', run: () => void openPartituraFile() },
       { id: 'partitura-export', group: 'Partituras', label: 'Exportar este workspace como partitura', run: () => ws.setPartituraExport({}) },

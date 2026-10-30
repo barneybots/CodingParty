@@ -1,10 +1,10 @@
-import { migrateColor, type AgentKind, type BoardNodeData, type ClaudeModel, type EdgeData, type FlowStage, type Partitura, type Role, type RolePermissions, type SavedTeam } from '@shared/ipc'
+import { DEFAULT_GENERATOR, migrateColor, type AgentKind, type BoardNodeData, type ClaudeModel, type EdgeData, type FlowStage, type GeneratorNodeData, type Partitura, type Role, type RolePermissions, type SavedTeam } from '@shared/ipc'
 
 // Partituras: uma equipe inteira num arquivo (.spacepart). Este módulo valida o que chega de
 // fora (o arquivo pode vir de outra pessoa), resolve os papéis que já existem aqui e traz a
 // galeria de partituras prontas.
 
-const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex', 'shell']
+const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex', 'zcode', 'shell']
 const MODELS: ClaudeModel[] = ['opus', 'sonnet', 'haiku']
 const LIMITS = { members: 30, extras: 30, links: 300, roles: 30, stages: 12 }
 
@@ -98,6 +98,23 @@ export function validatePartitura(raw: unknown): { partitura: Partitura } | { er
         if (stages.length < 2) throw new Invalid('quadro com menos de duas etapas')
         const data: BoardNodeData = { title: str(d.title, 60) ?? 'Quadro', stages, tasks: [], nextId: 1 }
         return { ...base, type: 'board' as const, data }
+      }
+      if (x.type === 'generator') {
+        // Só a receita; o modelo é um nome de arquivo (o ComfyUI de quem abre pode não ter: aí vale o primeiro)
+        const checkpoint = str(d.checkpoint, 200) ?? ''
+        const data: GeneratorNodeData = {
+          title: str(d.title, 60) ?? 'Gerador',
+          prompt: str(d.prompt, 4000) ?? '',
+          negative: str(d.negative, 2000) ?? DEFAULT_GENERATOR.negative,
+          checkpoint: /^[\w .()+-]+\.(safetensors|ckpt)$/i.test(checkpoint) ? checkpoint : '',
+          width: Math.round(num(d.width, 64, 4096, DEFAULT_GENERATOR.width) / 8) * 8,
+          height: Math.round(num(d.height, 64, 4096, DEFAULT_GENERATOR.height) / 8) * 8,
+          steps: Math.round(num(d.steps, 1, 100, DEFAULT_GENERATOR.steps)),
+          cfg: num(d.cfg, 1, 30, DEFAULT_GENERATOR.cfg),
+          seed: Math.round(num(d.seed, -1, 2 ** 48, -1)),
+          images: []
+        }
+        return { ...base, type: 'generator' as const, data }
       }
       throw new Invalid('tipo de item desconhecido')
     })

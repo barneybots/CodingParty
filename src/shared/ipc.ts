@@ -18,7 +18,7 @@ export interface UpdateCheck {
 
 // Primeiros passos: o que o SpacePart usa e como instalar (no terminal, à vista da pessoa).
 // needs: o que precisa estar instalado antes (o npm vem com o Node.js; o Claude Code usa o Git Bash).
-export type SetupItemId = 'claude' | 'opencode' | 'codex' | 'freebuff' | 'node' | 'git'
+export type SetupItemId = 'claude' | 'opencode' | 'codex' | 'freebuff' | 'zcode' | 'node' | 'git'
 
 export interface SetupItem {
   id: SetupItemId
@@ -26,8 +26,8 @@ export interface SetupItem {
   hint: string
   // Comando que mostra se está instalado
   bin: string
-  // Como instalar; winget: precisa do instalador de apps do Windows
-  command: string
+  // Como instalar; winget: precisa do instalador de apps do Windows. Sem comando: só pelo site
+  command?: string
   winget?: boolean
   url: string
   needs?: SetupItemId[]
@@ -69,6 +69,16 @@ export const SETUP_AGENTS: SetupItem[] = [
     command: 'npm install -g freebuff',
     url: 'https://www.npmjs.com/package/freebuff',
     needs: ['node']
+  },
+  {
+    // O comando zcode (a versão de terminal do ZCode) ainda não tem instalador oficial para o
+    // Windows: monta a partir do repositório (Node.js e pnpm), como explica o README de lá
+    id: 'zcode',
+    label: 'ZCode',
+    hint: 'Agente da Z.ai, com os modelos GLM. A versão de terminal se instala pelo repositório (veja o Site).',
+    bin: 'zcode',
+    url: 'https://github.com/zai-org/ZCode',
+    needs: ['node', 'git']
   }
 ]
 
@@ -106,7 +116,7 @@ export interface AppInfo {
   dev: boolean
 }
 
-export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff'
+export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff' | 'zcode'
 
 export interface PtySpawnOptions {
   id: string
@@ -642,6 +652,13 @@ export interface WorkspaceMeta {
   floor?: boolean
 }
 
+// Cópia de segurança de um workspace: uma por dia (name = data) e a de antes de voltar a uma cópia
+export interface WorkspaceBackup {
+  name: string
+  savedAt: number
+  nodes: number
+}
+
 export interface FloorResult {
   meta: WorkspaceMeta
   // Pastas que não estão em repositório git e ficaram como estavam
@@ -680,12 +697,13 @@ export interface SavedTeam {
   }[]
   extras: {
     key: string
-    type: 'note' | 'board' | 'portal'
+    type: 'note' | 'board' | 'portal' | 'generator'
     x: number
     y: number
     width: number
     height: number
-    data: NoteNodeData | BoardNodeData | PortalNodeData
+    // Gerador: a receita (prompt, modelo, tamanho), sem as imagens
+    data: NoteNodeData | BoardNodeData | PortalNodeData | GeneratorNodeData
   }[]
   links: { a: string; b: string; data?: EdgeData }[]
 }
@@ -800,6 +818,10 @@ export const IPC = {
   workspaceLoad: 'workspace:load',
   workspaceSave: 'workspace:save',
   workspaceSaveSync: 'workspace:save-sync',
+  workspaceSaveFailed: 'workspace:save-failed',
+  workspaceBackups: 'workspace:backups',
+  workspaceRestore: 'workspace:restore',
+  workspaceBackupsFolder: 'workspace:backups-folder',
   floorCreate: 'floor:create',
 
   portalRegister: 'portal:register',
@@ -862,7 +884,8 @@ export const AGENT_LABELS: Record<AgentKind, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
   opencode: 'OpenCode',
-  freebuff: 'Freebuff'
+  freebuff: 'Freebuff',
+  zcode: 'ZCode'
 }
 
 export const HOST_LABELS: Record<HostType, string> = {

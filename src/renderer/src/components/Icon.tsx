@@ -44,6 +44,9 @@ const PATHS = {
   arrow: <path d="M5 19L18.5 5.5M10 5h9v9" />,
   text: <path d="M5 6.5V4.5h14v2M12 4.5v15M9 19.5h6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  alert: <path d="M12 4l9 15.5H3zM12 10v4.5M12 17v.01" />,
+  undo: <path d="M9 14L4.5 9.5 9 5M5 9.5h9.5a5 5 0 0 1 0 10H11" />,
+  history: <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4.5v4h4M12 8v4.5l3 2" />,
   chevronLeft: <path d="M14.5 6l-6 6 6 6" />,
   sparkles: (
     <path d="M12 3.5l1.8 4.7 4.7 1.8-4.7 1.8L12 16.5l-1.8-4.7-4.7-1.8 4.7-1.8zM18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />
@@ -154,6 +157,7 @@ const PATHS = {
       <path d="M12 8.5l3.5 3.5-3.5 3.5-3.5-3.5z" />
     </>
   ),
+  'agent-zcode': <path d="M6 6h12L6 18h12" />,
   'agent-shell': <path d="M5 7l5 5-5 5M12.5 17.5h6.5" />
 } as const
 

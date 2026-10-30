@@ -35,13 +35,17 @@ import { Splash } from './splash'
 import { checkForUpdate, offerUpdate } from './updater'
 import { loadTeams, removeTeam, saveTeam } from './teams-store'
 import {
+  backupsFolder,
+  cleanupTempFiles,
   createWorkspace,
   deleteWorkspace,
   getCurrentWorkspace,
+  listBackups,
   listWorkspaces,
   loadWorkspace,
   peekWorkspace,
   renameWorkspace,
+  restoreBackup,
   saveWorkspace,
   saveWorkspaceSync,
   setCurrentWorkspace
@@ -292,11 +296,19 @@ function registerIpc(): void {
     return loadWorkspace(id)
   })
   ipcMain.on(IPC.workspaceSave, (_e, id: string, ws: WorkspaceFile) => {
-    saveWorkspace(id, ws).catch((err) => console.error('Falha ao salvar o workspace:', err))
+    saveWorkspace(id, ws).catch((err) => {
+      console.error('Falha ao salvar o workspace:', err)
+      send(IPC.workspaceSaveFailed, { id, error: (err as Error).message })
+    })
   })
+  ipcMain.handle(IPC.workspaceBackups, (_e, id: string) => listBackups(id))
+  ipcMain.handle(IPC.workspaceRestore, (_e, id: string, name: string) => restoreBackup(id, name))
+  ipcMain.on(IPC.workspaceBackupsFolder, (_e, id: string) => void shell.openPath(backupsFolder(id)))
   ipcMain.on(IPC.workspaceSaveSync, (e, id: string, ws: WorkspaceFile) => {
     try {
       saveWorkspaceSync(id, ws)
+    } catch (err) {
+      console.error('Falha ao salvar o workspace ao fechar:', err)
     } finally {
       e.returnValue = true
     }
@@ -406,6 +418,7 @@ app.whenReady().then(async () => {
   splash.status('Procurando atualizações…')
   if (await offerUpdate(await checkForUpdate(), splash.window, (text) => splash?.status(text))) return
   await bus.start()
+  cleanupTempFiles()
   splash.status('Preparando os terminais…')
   spawnContext = setupCli(bus, findRole, getPrefs)
   ptys = new PtyManager(spawnContext, {

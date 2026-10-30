@@ -19,7 +19,7 @@ function SaveTeamForm({ group }: { group: GroupFlowNode }): React.JSX.Element {
   const close = (): void => setSaveTeamFrom(null)
   const inside = nodesInsideGroup(group, nodes)
   const agents = inside.filter((n) => n.type === 'terminal')
-  const others = inside.filter((n) => n.type === 'note' || n.type === 'board')
+  const others = inside.filter((n) => n.type === 'note' || n.type === 'board' || n.type === 'portal' || n.type === 'generator')
 
   const save = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
@@ -37,7 +37,8 @@ function SaveTeamForm({ group }: { group: GroupFlowNode }): React.JSX.Element {
         <h2 className="dialog__title">Salvar como equipe pronta</h2>
         <p className="dialog__subtitle">
           A equipe aparece em Equipe pronta para criar de novo com um clique, em qualquer workspace. Vão junto os agentes
-          (tipo, modelo e papel), as notas e os quadros (o fluxo, sem as tarefas) e as ligações entre eles.
+          (tipo, modelo e papel), as notas, os quadros (o fluxo, sem as tarefas), os portals, os geradores de imagem (a receita,
+          sem as imagens) e as ligações entre eles.
         </p>
         <label className="field">
           <span className="field__label">Nome</span>

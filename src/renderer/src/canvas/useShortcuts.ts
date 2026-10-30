@@ -1,10 +1,16 @@
 import { useEffect } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useWorkspace, type AppNode } from '../store/workspace'
+import { redo, undo } from '../store/history'
 import { cycleWorkspace } from '../store/persistence'
 import { currentTerminalId, fitAll, focusNode, focusTerminal, openFocus, viewportCenter } from './actions'
 
 const inTerminal = (): boolean => Boolean(document.activeElement?.closest('.xterm'))
+// Campos de texto têm o próprio desfazer (o do navegador)
+const inTextField = (): boolean => {
+  const el = document.activeElement as HTMLElement | null
+  return Boolean(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)))
+}
 
 // Atalhos globais. Quase todos usam Ctrl+Shift para não roubar teclas dos programas
 // que rodam nos terminais (Ctrl+C, Ctrl+K etc. continuam indo para o shell).
@@ -19,6 +25,13 @@ export function useShortcuts(): void {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyK' && !inTerminal()) {
         e.preventDefault()
         ws.setPaletteOpen(true)
+        return
+      }
+      // Desfazer e refazer no canvas: fora dos terminais e dos campos de texto
+      if (e.ctrlKey && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY') && !inTerminal() && !inTextField()) {
+        e.preventDefault()
+        if (e.code === 'KeyZ' && !e.shiftKey) undo()
+        else redo()
         return
       }
       if (!e.ctrlKey || !e.shiftKey || e.altKey) return

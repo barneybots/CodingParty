@@ -1213,6 +1213,47 @@ try {
 
   // ---------- Mouse com zoom ----------
   // 70%: abaixo de 60% o terminal vira cartão
+  // ---------- Desfazer, cópias e salvamento ----------
+  await check('Ctrl+Z desfaz a nota criada e Ctrl+Y põe de volta', async () => {
+    const notes = () => store(`s.nodes.filter(n => n.type === 'note').length`)
+    const before = await notes()
+    await store(`s.addNote({ x: 3000, y: 3000 })`)
+    await sleep(700)
+    await app.evaluate(`document.activeElement?.blur()`)
+    await app.key('z', 'KeyZ', 90, 2)
+    const undone = await waitFor(async () => (await notes()) === before, 3000)
+    await app.key('y', 'KeyY', 89, 2)
+    const redone = await waitFor(async () => (await notes()) === before + 1, 3000)
+    // Seleção não vira passo: desfazer de novo tira a nota, não a seleção
+    await store(`s.onNodesChange([{ type: 'select', id: s.nodes[0].id, selected: true }])`)
+    await sleep(600)
+    await app.key('z', 'KeyZ', 90, 2)
+    const again = await waitFor(async () => (await notes()) === before, 3000)
+    return { ok: Boolean(undone && redone && again), detail: `notas ${before} → +1 → desfez ${Boolean(undone)} → refez ${Boolean(redone)} → seleção ignorada ${Boolean(again)}` }
+  })
+  await check('salvamentos seguidos não falham nem deixam arquivos .tmp', async () => {
+    await app.evaluate(`(() => { const s = window.__spacepart.store.getState(); for (let i = 0; i < 40; i++) window.spacepart.workspace.save(s.workspaceId, s.toFile()) })()`)
+    await sleep(2000)
+    const tmp = ps(`(Get-ChildItem -LiteralPath '${P('perfil', 'workspaces')}' -Filter *.tmp).Count`)
+    const id = await store('s.workspaceId')
+    const saved = JSON.parse(read(P('perfil', 'workspaces', `${id}.json`))).nodes.length
+    const live = await store('s.nodes.length')
+    return { ok: tmp === '0' && saved === live, detail: `${tmp} .tmp; ${saved} nós no disco, ${live} no canvas` }
+  })
+  await check('cópia de segurança do dia aparece e a janela lista ela', async () => {
+    const backups = await app.evaluate(`window.spacepart.workspace.backups(window.__spacepart.store.getState().workspaceId)`)
+    await store('s.setBackupsDialogOpen(true)')
+    const listed = await waitFor(() => app.evaluate(`document.querySelectorAll('.backup-list__row').length`), 3000)
+    await store('s.setBackupsDialogOpen(false)')
+    return { ok: backups.length >= 1 && listed === backups.length, detail: `${backups.map((b) => `${b.name} (${b.nodes} itens)`).join(', ')}; ${listed} na janela` }
+  })
+  await check('ZCode aparece entre os agentes do novo terminal', async () => {
+    await store('s.openNewAgentDialog()')
+    const shown = await waitFor(() => app.evaluate(`document.querySelector('.dialog')?.innerText.includes('ZCode')`), 3000)
+    await store('s.closeNewAgentDialog()')
+    return { ok: Boolean(shown), detail: shown ? '' : 'não apareceu na janela' }
+  })
+
   await check('com zoom de 70%, duplo clique seleciona a palavra certa', async () => {
     await app.switchWorkspace('Mouse')
     await waitFor(async () => ((await app.text('Alvo')) ?? '').includes('PS '), 10_000)

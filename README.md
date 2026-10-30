@@ -59,8 +59,9 @@ carregamento, no instalador e em *Configurações → Sobre*.
 - **Testar sem publicar:** `SPACEPART_UPDATE_URL=<pasta com um latest.yml>` faz o app conferir ali (vale também no
   `npm run dev`), e `SPACEPART_UPDATE_ANSWER=depois|agora` responde a pergunta sozinho.
 - **Primeiros passos:** na primeira vez, uma janela mostra quais agentes estão instalados (Claude Code, OpenCode,
-  Codex, Freebuff) e o que eles precisam (Node.js para os de npm, Git para o Claude Code), com **Instalar**: abre um
-  terminal no canvas com o comando oficial, para a pessoa acompanhar e responder. As pastas onde esses instaladores
+  Codex, Freebuff, ZCode) e o que eles precisam (Node.js para os de npm, Git para o Claude Code), com **Instalar**: abre um
+  terminal no canvas com o comando oficial, para a pessoa acompanhar e responder. O ZCode ainda não tem instalador
+  oficial da versão de terminal no Windows: a linha dele só leva ao repositório, onde está como montar o comando `zcode`. As pastas onde esses instaladores
   põem os comandos (`~\.local\bin`, `%APPDATA%\npm`, `Program Files\nodejs` e `Git\cmd`) estão sempre no PATH dos
   terminais, então o que for instalado com o app aberto já funciona. Reabre pela paleta ou em *Configurações → Sobre*.
 - **Reportar problema** (*Configurações → Sobre* ou a paleta): gera um relatório na Área de Trabalho (versão, Windows,
@@ -140,7 +141,7 @@ Cada papel também tem:
   assim (o Cérebro sugere Claude Code com Sonnet).
 - **O que pode fazer:** rodar comandos, editar arquivos, internet e administrador do Windows. No Claude Code vira
   `--disallowedTools` (inclusive `Bash` e `PowerShell`, e regras como `Bash(*RunAs*)` para administrador); no
-  OpenCode, permissões na configuração dele; no Freebuff e no Codex, uma instrução.
+  OpenCode, permissões na configuração dele; no Freebuff, no Codex e no ZCode, uma instrução.
 - **Modelos prontos:** `+ Novo papel` cria em branco ou a partir de Arquiteto, Designer de interface, Escritor de
   testes, Revisor de segurança, Desempenho, Pesquisador ou DevOps.
 
@@ -172,7 +173,7 @@ Clique numa ligação para ver a etiqueta e mudar o tipo:
 ### Equipes salvas
 
 O botão de salvar no título de um grupo guarda a equipe: agentes (tipo, modelo e papel), notas, quadros (o fluxo,
-sem as tarefas) e as ligações. Ela aparece em *Equipe pronta* com a marca "sua", para criar de novo em qualquer
+sem as tarefas), portals, geradores de imagem (a receita, sem as imagens) e as ligações. Ela aparece em *Equipe pronta* com a marca "sua", para criar de novo em qualquer
 workspace; passe o mouse no cartão para apagá-la.
 
 ### Segundo cérebro (Obsidian)
@@ -251,6 +252,19 @@ Clique no nome do workspace (no canto superior esquerdo) para trocar, criar, ren
 `Ctrl+Shift+PageUp` / `PageDown` alternam entre eles. Os terminais de um workspace continuam rodando enquanto
 você está em outro, e ao voltar o terminal mostra tudo o que aconteceu.
 
+- **Salvamento:** automático, um instante depois de cada mudança. As gravações de um workspace vão uma de cada vez
+  (as que se acumulam viram uma só), e se o Windows segurar o arquivo por um momento (antivírus, indexador) o app
+  tenta de novo. Se mesmo assim não der, aparece um aviso no pé da janela com **Tentar de novo**.
+- **Cópias de segurança:** na primeira mudança de cada dia, o arquivo como estava vai para
+  `workspaces\backups\<workspace>\<data>.json`; ficam as 7 últimas. *Voltar a uma cópia deste workspace…* (no menu do
+  workspace ou na paleta) lista as cópias e troca o canvas pela escolhida. O estado de antes vira "Antes da última
+  volta", então dá para desfazer a volta.
+- **Desfazer:** `Ctrl+Z` desfaz a última mudança no canvas (criar, apagar, mover, redimensionar, ligar, editar uma
+  nota) e `Ctrl+Y` ou `Ctrl+Shift+Z` refaz, até 100 passos. Mudanças seguidas (um arraste, uma frase digitada) viram
+  um passo. Não vale dentro dos terminais nem dos campos de texto, que têm o próprio desfazer. O que os agentes e o
+  ComfyUI escrevem (tarefas dos quadros, imagens dos geradores) não é desfeito. Desfazer a criação de um terminal
+  pede confirmação, como apagar.
+
 ### Equipes prontas
 
 Na tela inicial, no ícone de equipe da barra de ferramentas do alto ou na paleta. Primeiro vêm as **partituras prontas** da galeria,
@@ -265,7 +279,7 @@ que já trazem quadro de tarefas com o fluxo montado:
 Depois, as equipes simples (Dupla e Equipe de código) e as que você salvou ("sua"). A equipe nova sempre aparece num
 lugar livre do canvas.
 
-Você escolhe o tipo de cada agente (Claude Code, OpenCode, Freebuff, Codex ou shell) e, nos Claude Code, o modelo. A
+Você escolhe o tipo de cada agente (Claude Code, OpenCode, Freebuff, Codex, ZCode ou shell) e, nos Claude Code, o modelo. A
 fileira de tipos no alto troca todos de uma vez; depois dá para ajustar cada um. O Cérebro só trava de verdade no
 Claude Code.
 
@@ -298,7 +312,7 @@ configurações e os botões da janela no canto superior direito, zoom e minimap
 linhas cinza finas, e as notas são post-its amarelos. A **cor de destaque** (branco, vermelho, azul, verde, âmbar ou
 violeta) aparece só onde importa: borda do nó em foco, botões principais, ligações com conversa ou selecionadas,
 etiquetas ativas e o ponto de estado dos agentes. As ações do cabeçalho de um terminal aparecem com o mouse em cima. Cada tipo de
-agente tem um símbolo com cor discreta (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul); o resto do
+agente tem um símbolo com cor discreta (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul, ZCode lilás); o resto do
 nó é neutro. Com o canvas afastado (abaixo de 60%), os terminais viram **cartões de leitura**: nome, estado há
 quanto tempo, tipo, modelo e papel no alto, a última coisa trocada pelo SpacePart (com a miniatura, se for uma
 imagem) e, no resto do cartão, o conteúdo em letra de leitura (12,5 px na tela, em qualquer afastamento): no
@@ -313,7 +327,7 @@ nome e as ligações engrossam para continuar visíveis.
 - **Mensagens:** uma luz com rastro corre pela ligação a cada mensagem; enquanto quem recebeu está trabalhando
   no pedido, traços continuam correndo na direção dele.
 - **Minimapa:** quem está trabalhando aparece na cor de destaque, quem espera você em âmbar; o resto fica em cinza.
-- **Terminal estreito:** OpenCode e Freebuff precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
+- **Terminal estreito:** OpenCode, Freebuff e ZCode precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
   abrem com a largura certa; num terminal estreito aparece `↔ estreito` no cabeçalho, e um clique alarga.
 - **Temas** (em Configurações): Grafite (o padrão), Preto (fundo preto de verdade) e Claro (os
   terminais continuam escuros, porque os agentes desenham pensando em fundo escuro), cada um com a cor de destaque
@@ -366,7 +380,8 @@ do app.
 
 Por enquanto a receita é a de texto para imagem padrão (modelo → prompt → KSampler `dpmpp_2m` / `karras` → imagem),
 que serve para modelos SD 1.5 e SDXL. Em placas com 6 GB ou menos, SD 1.5 em 512 × 512 é o mais rápido.
-Geradores ainda não entram nas equipes salvas nem nas partituras.
+Geradores entram nas equipes salvas e nas partituras com a receita (prompt, modelo, tamanho, passos, CFG, seed), sem
+as imagens; se o ComfyUI de quem abre não tiver o modelo, vale o primeiro que houver.
 
 ### Grupos como equipe
 
@@ -421,6 +436,7 @@ Quando um agente trabalha e para enquanto você está olhando outra coisa, ele f
 | `Ctrl+Shift+F` | Abrir o terminal atual grande (modo foco) / voltar ao canvas |
 | `Ctrl+Shift+B` | Juntar os terminais selecionados numa banda |
 | `Ctrl+Shift+E` | Painel da equipe |
+| `Ctrl+Z` / `Ctrl+Y` (fora dos terminais e campos de texto) | Desfazer / refazer no canvas |
 
 Os workspaces ficam em `%APPDATA%\SpacePart\workspaces\` e os papéis em `%APPDATA%\SpacePart\roles.json`.
 
@@ -469,14 +485,14 @@ nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read
 - **OpenCode no Windows:** abre com uma configuração extra (`OPENCODE_CONFIG`), somada à sua, com as instruções
   do SpacePart e do papel e o servidor MCP `spacepart`. Funciona mesmo se você digitar direto no terminal dele.
   Se você já usa `OPENCODE_CONFIG`, o app não mexe e as instruções vão com a primeira mensagem.
-- **Codex, Freebuff e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
+- **Codex, Freebuff, ZCode e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
   recebe pelo SpacePart (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
   login, onde um Enter faria outra coisa.
 - **Agente não instalado:** o terminal mostra como instalar. O SpacePart chama o executável do agente direto
   (não o atalho `.ps1` do npm, que o PowerShell bloqueia) e procura também em `%USERPROFILE%\.local\bin` e
   `%APPDATA%\npm`.
 - **Ao reabrir o app:** cada Claude Code continua a própria conversa (o app guarda o ID da conversa de cada
-  terminal, então dois agentes na mesma pasta não se misturam). OpenCode e Freebuff continuam a última conversa
+  terminal, então dois agentes na mesma pasta não se misturam). OpenCode, Freebuff e ZCode (`--continue`) continuam a última conversa
   da pasta, quando são o único agente do tipo nela. Terminais novos ou reiniciados começam do zero.
   Dá para desligar nas Configurações.
 - **Variáveis de ambiente:** marcas de uma sessão do Claude Code que tenha aberto o SpacePart não passam para os

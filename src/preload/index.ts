@@ -29,6 +29,7 @@ import {
   type Role,
   type SavedTeam,
   type Topology,
+  type WorkspaceBackup,
   type WorkspaceFile,
   type WorkspaceMeta
 } from '@shared/ipc'
@@ -83,7 +84,13 @@ const api = {
     // Usado ao fechar a janela, quando não dá tempo de esperar uma gravação assíncrona
     saveSync: (id: string, ws: WorkspaceFile): void => {
       ipcRenderer.sendSync(IPC.workspaceSaveSync, id, ws)
-    }
+    },
+    // Gravação que falhou mesmo depois das novas tentativas (a mensagem do erro)
+    onSaveFailed: (cb: (e: { id: string; error: string }) => void): (() => void) => subscribe(IPC.workspaceSaveFailed, cb),
+    backups: (id: string): Promise<WorkspaceBackup[]> => ipcRenderer.invoke(IPC.workspaceBackups, id),
+    // Devolve o conteúdo da cópia; o estado atual fica guardado como "antes de voltar"
+    restore: (id: string, name: string): Promise<WorkspaceFile> => ipcRenderer.invoke(IPC.workspaceRestore, id, name),
+    openBackups: (id: string): void => ipcRenderer.send(IPC.workspaceBackupsFolder, id)
   },
 
   roles: {

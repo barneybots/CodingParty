@@ -221,6 +221,8 @@ interface WorkspaceState {
   paletteOpen: boolean
   rolesDialogOpen: boolean
   floorDialogOpen: boolean
+  // Janela das cópias de segurança do workspace
+  backupsDialogOpen: boolean
   settingsOpen: boolean
   prefs: Prefs
   drawTool: DrawTool
@@ -318,6 +320,7 @@ interface WorkspaceState {
   setPaletteOpen(open: boolean): void
   setRolesDialogOpen(open: boolean): void
   setFloorDialogOpen(open: boolean): void
+  setBackupsDialogOpen(open: boolean): void
   setDrawTool(tool: DrawTool): void
   setDrawColor(color: string): void
   setSettingsOpen(open: boolean): void
@@ -480,6 +483,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   paletteOpen: false,
   rolesDialogOpen: false,
   floorDialogOpen: false,
+  backupsDialogOpen: false,
   drawTool: 'select',
   drawColor: NODE_COLORS[0],
   settingsOpen: false,
@@ -918,7 +922,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
     const created: AppNode[] = []
     for (const it of team.items) {
-      const prefix = { terminal: 't', note: 'n', portal: 'p', board: 'q' }[it.type]
+      const prefix = { terminal: 't', note: 'n', portal: 'p', board: 'q', generator: 'i' }[it.type]
       const id = newId(prefix)
       if (it.type === 'terminal') createdThisSession.add(id)
       ids.set(it.key, id)
@@ -1320,6 +1324,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setRolesDialogOpen(rolesDialogOpen) {
     set({ rolesDialogOpen })
+  },
+
+  setBackupsDialogOpen(backupsDialogOpen) {
+    set({ backupsDialogOpen })
   },
 
   setFloorDialogOpen(floorDialogOpen) {

@@ -1,5 +1,6 @@
 import type { FloorResult, SavedNode, WorkspaceMeta } from '@shared/ipc'
 import { applyTheme } from '../components/theme'
+import { clearHistory, initHistory } from './history'
 import { useWorkspace } from './workspace'
 
 // Liga o estado do canvas ao disco e ao AgentBus:
@@ -17,7 +18,7 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 let topologyTimer: ReturnType<typeof setTimeout> | undefined
 let lastTopology = ''
 
-function saveNow(): void {
+export function saveNow(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
   const s = useWorkspace.getState()
@@ -51,6 +52,7 @@ export async function initWorkspace(): Promise<void> {
   await offerNewRole('cerebro')
   await refreshList()
   await openWorkspace(current)
+  initHistory()
 
   useWorkspace.subscribe((s, prev) => {
     if (s.workspaceId !== prev.workspaceId) return // troca de workspace: tratada em switchWorkspace
@@ -146,6 +148,21 @@ function patchInBackground(
 async function openWorkspace(meta: WorkspaceMeta): Promise<void> {
   const ws = await api().workspace.load(meta.id)
   useWorkspace.getState().hydrate(meta.id, ws, meta.name)
+  pushTopology()
+}
+
+// Volta o workspace aberto a uma cópia de segurança. Terminais que não existem na cópia são
+// encerrados (como ao apagar o nó); os que existem continuam rodando.
+export async function restoreBackup(name: string): Promise<void> {
+  const s = useWorkspace.getState()
+  saveNow()
+  const ws = await api().workspace.restore(s.workspaceId, name)
+  const kept = new Set(ws.nodes.map((n) => n.id))
+  const gone = s.nodes.filter((n) => !kept.has(n.id)).map((n) => n.id)
+  if (gone.length) s.removeNodes(gone)
+  useWorkspace.getState().hydrate(s.workspaceId, ws, s.name)
+  clearHistory()
+  saveNow()
   pushTopology()
 }
 

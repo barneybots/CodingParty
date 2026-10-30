@@ -120,25 +120,30 @@ const AGENT_BINARIES: Record<AgentKind, string | null> = {
   claude: 'claude',
   codex: 'codex',
   opencode: 'opencode',
-  freebuff: 'freebuff'
+  freebuff: 'freebuff',
+  zcode: 'zcode'
 }
 
 // Flag para continuar a última conversa na pasta (o Claude Code usa o ID da conversa de cada
 // terminal; o Codex não tem uma equivalente simples)
 const RESUME_FLAGS: Partial<Record<AgentKind, string>> = {
   opencode: '--continue',
-  freebuff: '--continue'
+  freebuff: '--continue',
+  zcode: '--continue'
 }
 
 // Como instalar cada agente (o mesmo catálogo da janela Primeiros passos)
-const INSTALL_HINTS: Partial<Record<AgentKind, string>> = Object.fromEntries(SETUP_AGENTS.map((a) => [a.id, a.command]))
+const INSTALL_HINTS: Partial<Record<AgentKind, string>> = Object.fromEntries(
+  SETUP_AGENTS.map((a) => [a.id, a.command ?? `veja como instalar em ${a.url}`])
+)
 
 const AGENT_NAMES: Record<AgentKind, string> = {
   shell: 'Shell',
   claude: 'Claude Code',
   codex: 'Codex',
   opencode: 'OpenCode',
-  freebuff: 'Freebuff'
+  freebuff: 'Freebuff',
+  zcode: 'ZCode'
 }
 
 // Segundo cérebro do papel, se o papel pedir e a pasta estiver configurada

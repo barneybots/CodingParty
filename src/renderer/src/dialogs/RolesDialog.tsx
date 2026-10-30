@@ -12,7 +12,7 @@ import {
 import { useWorkspace } from '../store/workspace'
 import { ROLE_PRESETS, type RolePreset } from './rolePresets'
 
-const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex']
+const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex', 'zcode']
 
 const slug = (name: string): string =>
   name

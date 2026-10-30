@@ -43,7 +43,7 @@ writeFileSync(
 )
 writeFileSync(P('perfil', 'settings.json'), JSON.stringify({ currentWorkspace: 'default', prefs: { theme: 'grafite', onboardingDone: true } }))
 
-const app = await launch({ appDir, exe, profileDir: P('perfil'), port: 9334 })
+const app = await launch({ appDir, exe, profileDir: P('perfil') })
 const shot = (name) => app.screenshot(P('prints', `${name}.png`))
 const store = (expr) => app.evaluate(`(() => { const s = window.__spacepart.store.getState(); return ${expr} })()`)
 try {

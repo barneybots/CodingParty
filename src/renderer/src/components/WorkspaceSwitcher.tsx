@@ -102,6 +102,16 @@ export function WorkspaceSwitcher(): React.JSX.Element {
           >
             ⎇ Novo andar deste workspace…
           </button>
+          <button
+            className="menu__item"
+            title="Uma cópia por dia, as 7 últimas"
+            onClick={() => {
+              setOpen(false)
+              useWorkspace.getState().setBackupsDialogOpen(true)
+            }}
+          >
+            ↺ Voltar a uma cópia deste workspace…
+          </button>
         </div>
       )}
     </div>

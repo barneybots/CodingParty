@@ -7,16 +7,18 @@ export const AGENT_STYLE: Record<AgentKind, { color: string; glyph: string }> = 
   codex: { color: 'var(--agent-codex)', glyph: '◇' },
   opencode: { color: 'var(--agent-opencode)', glyph: '▣' },
   freebuff: { color: 'var(--agent-freebuff)', glyph: 'ϟ' },
+  zcode: { color: 'var(--agent-zcode)', glyph: 'Z' },
   shell: { color: 'var(--agent-shell)', glyph: '›_' }
 }
 
 // Colunas de que cada agente precisa para a interface dele não se embaralhar
-// (OpenCode e Freebuff desenham painéis que quebram abaixo de ~80 colunas).
+// (OpenCode, Freebuff e ZCode desenham painéis que quebram abaixo de ~80 colunas).
 export const MIN_COLS: Record<AgentKind, number> = {
   claude: 60,
   codex: 70,
   opencode: 80,
   freebuff: 80,
+  zcode: 80,
   shell: 0
 }
 

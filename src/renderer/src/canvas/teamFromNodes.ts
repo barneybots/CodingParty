@@ -1,9 +1,9 @@
-import type { BoardNodeData, EdgeData, NoteNodeData, PortalNodeData, SavedTeam } from '@shared/ipc'
+import type { BoardNodeData, EdgeData, GeneratorNodeData, NoteNodeData, PortalNodeData, SavedTeam } from '@shared/ipc'
 import { nodeSize, type AppNode } from '../store/workspace'
 
 // Monta uma equipe (para salvar ou exportar como partitura) a partir de nós do canvas:
-// terminais (tipo, modelo e papel), notas, quadros (o fluxo, sem as tarefas), portals e as
-// ligações entre eles. Posições ficam relativas a origin.
+// terminais (tipo, modelo e papel), notas, quadros (o fluxo, sem as tarefas), portals, geradores
+// de imagem (a receita, sem as imagens) e as ligações entre eles. Posições ficam relativas a origin.
 export function teamFromNodes(
   nodes: AppNode[],
   edges: { source: string; target: string; data?: unknown }[],
@@ -44,6 +44,10 @@ export function teamFromNodes(
       extras.push({ key: extraKey(n.id), type: 'note', ...place(n), data: { title: n.data.title, text: n.data.text } as NoteNodeData })
     } else if (n.type === 'portal') {
       extras.push({ key: extraKey(n.id), type: 'portal', ...place(n), data: { title: n.data.title, url: n.data.url } as PortalNodeData })
+    } else if (n.type === 'generator') {
+      const { title, prompt, negative, checkpoint, width, height, steps, cfg, seed } = n.data
+      const data: GeneratorNodeData = { title, prompt, negative, checkpoint, width, height, steps, cfg, seed, images: [] }
+      extras.push({ key: extraKey(n.id), type: 'generator', ...place(n), data })
     }
   }
   // Quadros por último: os responsáveis das etapas viram a key do membro (quem não está junto,

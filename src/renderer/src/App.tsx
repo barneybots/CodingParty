@@ -1,8 +1,10 @@
 import { Canvas } from './canvas/Canvas'
 import { Icon } from './components/Icon'
 import { Logo } from './components/Logo'
+import { SaveWarning } from './components/SaveWarning'
 import { WindowControls } from './components/WindowControls'
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
+import { BackupsDialog } from './dialogs/BackupsDialog'
 import { FloorDialog } from './dialogs/FloorDialog'
 import { ImageSetupDialog } from './dialogs/ImageSetupDialog'
 import { OnboardingDialog } from './dialogs/OnboardingDialog'
@@ -66,8 +68,10 @@ export function App(): React.JSX.Element {
         <span className="hud__divider" />
         <WindowControls />
       </div>
+      <SaveWarning />
       <RolesDialog />
       <FloorDialog />
+      <BackupsDialog />
       <SettingsDialog />
       <ImageSetupDialog />
       <OnboardingDialog />

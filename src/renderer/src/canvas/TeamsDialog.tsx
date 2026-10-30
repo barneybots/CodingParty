@@ -10,7 +10,7 @@ import { buildTeam, savedTemplate, TEAMS, type MemberChoice, type TeamTemplate }
 import { GALLERY } from './partituras'
 import { openPartituraFile } from './PartituraDialogs'
 
-const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex']
+const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex', 'zcode']
 
 // Escolha inicial de cada membro: o tipo fixado no modelo de equipe, o sugerido pelo papel ou o padrão
 const initialChoices = (template: TeamTemplate, kind: AgentKind, roles: Role[]): MemberChoice[] =>

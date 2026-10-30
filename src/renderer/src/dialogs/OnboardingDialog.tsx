@@ -43,6 +43,7 @@ function Onboarding(): React.JSX.Element {
   }, [recheck, refreshComfy])
 
   const install = (item: SetupItem): void => {
+    if (!item.command) return
     runInTerminal(`Instalar ${item.label}`, item.command)
     close()
   }
@@ -72,9 +73,11 @@ function Onboarding(): React.JSX.Element {
             <a className="button" href={item.url} target="_blank" rel="noreferrer">
               Site
             </a>
-            <button className="button button--primary" disabled={!canInstall} onClick={() => install(item)} title={item.command}>
-              Instalar
-            </button>
+            {item.command && (
+              <button className="button button--primary" disabled={!canInstall} onClick={() => install(item)} title={item.command}>
+                Instalar
+              </button>
+            )}
           </div>
         )}
       </div>

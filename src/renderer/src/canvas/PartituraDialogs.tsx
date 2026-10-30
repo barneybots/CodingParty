@@ -18,14 +18,14 @@ export function PartituraExportDialog(): React.JSX.Element | null {
   return <ExportForm key={request.groupId ?? 'workspace'} groupId={request.groupId} />
 }
 
-// Exporta um grupo (ou o workspace inteiro) como partitura: agentes, notas, quadros, portals,
+// Exporta um grupo (ou o workspace inteiro) como partitura: agentes, notas, quadros, portals, geradores,
 // ligações e os papéis usados, num arquivo .spacepart para guardar ou mandar para alguém.
 function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
   const { nodes, edges, roles, name: workspaceName, setPartituraExport } = useWorkspace.getState()
   const group = nodes.find((n) => n.id === groupId && n.type === 'frame')
   const included = group
     ? nodesInsideGroup(group, nodes)
-    : nodes.filter((n) => n.type === 'terminal' || n.type === 'note' || n.type === 'board' || n.type === 'portal')
+    : nodes.filter((n) => n.type === 'terminal' || n.type === 'note' || n.type === 'board' || n.type === 'portal' || n.type === 'generator')
   const agents = included.filter((n) => n.type === 'terminal')
   const [name, setName] = useState(group?.data.title ?? workspaceName)
   const [description, setDescription] = useState('')
@@ -49,7 +49,7 @@ function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
         <h2 className="dialog__title">Exportar partitura</h2>
         <p className="dialog__subtitle">
           {group ? `O grupo ${group.data.title}` : 'O workspace inteiro'} vira um arquivo .spacepart: agentes (tipo, modelo e papel),
-          notas, quadros (o fluxo, sem as tarefas), portals, ligações e as instruções dos papéis. As pastas dos projetos não vão
+          notas, quadros (o fluxo, sem as tarefas), portals, geradores de imagem (a receita, sem as imagens), ligações e as instruções dos papéis. As pastas dos projetos não vão
           junto: quem abrir escolhe a dela.
         </p>
         {agents.length === 0 ? (

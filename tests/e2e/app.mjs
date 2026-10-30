@@ -2,6 +2,7 @@
 // (SPACEPART_PROFILE_DIR), para a verificação automática não tocar nos dados de quem usa o app.
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -19,7 +20,22 @@ export async function waitFor(fn, timeoutMs = 10_000, everyMs = 300) {
 
 const CTRL_SHIFT = 2 | 8
 
-export async function launch({ appDir, exe, profileDir, env = {}, port = 9333 }) {
+// Porta livre para a depuração. Uma porta fixa falhava de vez em quando: o processo auxiliar do
+// node-pty (conpty_console_list_agent) às vezes fica para trás depois de o app fechar, herda a
+// porta e a mantém ocupada, e o app seguinte abre sem conseguir escutar nela.
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const server = createServer()
+    server.unref()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+
+export async function launch({ appDir, exe, profileDir, env = {}, port }) {
+  port ??= await freePort()
   const file = exe ?? join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe')
   const args = exe ? [] : [appDir]
   // No Windows "Path" e "PATH" são a mesma variável: remove as versões antigas antes de
@@ -47,10 +63,12 @@ export async function launch({ appDir, exe, profileDir, env = {}, port = 9333 })
       if (list.some((t) => t.url.startsWith('data:'))) splashSeen = true
       return list.find((t) => t.type === 'page' && !t.url.startsWith('data:'))
     },
-    30_000,
+    // A primeira abertura depois de um build (ou com o antivírus conferindo o electron.exe) pode
+    // passar bem de 30 s
+    60_000,
     100
   )
-  if (!target) throw new Error('a janela do SpacePart não apareceu')
+  if (!target) throw new Error('a janela do SpacePart não apareceu em 60 s')
 
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((r) => ws.addEventListener('open', r))
