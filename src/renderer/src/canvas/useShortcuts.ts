@@ -4,6 +4,7 @@ import { useWorkspace, type AppNode } from '../store/workspace'
 import { redo, undo } from '../store/history'
 import { cycleWorkspace } from '../store/persistence'
 import { currentTerminalId, fitAll, focusNode, focusTerminal, openFocus, viewportCenter } from './actions'
+import { closeMesa, focusMesaPane, openMesaSmart } from './MesaView'
 
 const inTerminal = (): boolean => Boolean(document.activeElement?.closest('.xterm'))
 // Campos de texto têm o próprio desfazer (o do navegador)
@@ -33,6 +34,21 @@ export function useShortcuts(): void {
         if (e.code === 'KeyZ' && !e.shiftKey) undo()
         else redo()
         return
+      }
+      // Na mesa: Ctrl+Alt+setas passa de um painel para outro e Ctrl+Alt+1…9 vai direto
+      if (ws.mesa && e.ctrlKey && e.altKey && !e.shiftKey) {
+        const ids = ws.mesa.ids
+        const at = ids.indexOf(currentTerminalId() ?? '')
+        let next: string | undefined
+        if (e.code === 'ArrowRight' || e.code === 'ArrowDown') next = ids[(at + 1) % ids.length]
+        else if (e.code === 'ArrowLeft' || e.code === 'ArrowUp') next = ids[(at - 1 + ids.length) % ids.length]
+        else if (/^Digit[1-9]$/.test(e.code)) next = ids[Number(e.code.slice(5)) - 1]
+        if (next) {
+          e.preventDefault()
+          e.stopPropagation()
+          focusMesaPane(next)
+          return
+        }
       }
       if (!e.ctrlKey || !e.shiftKey || e.altKey) return
 
@@ -70,9 +86,18 @@ export function useShortcuts(): void {
         case 'PageUp':
           cycleWorkspace(-1)
           break
+        case 'KeyM':
+          // Mesa: os agentes do grupo atual em grade, em tamanho real; de novo, volta ao mapa
+          if (ws.mesa) closeMesa()
+          else openMesaSmart(currentTerminalId())
+          break
         case 'KeyF': {
-          // Abre o terminal atual grande ou volta ao canvas
-          if (ws.focused) ws.setFocused(null)
+          // Abre o terminal atual grande ou volta ao canvas (na mesa: abre o painel sozinho)
+          if (ws.mesa) {
+            const id = currentTerminalId() ?? ws.mesa.max ?? ws.mesa.ids[0]
+            ws.setMesa({ max: ws.mesa.max ? null : id })
+            setTimeout(() => focusMesaPane(id), 30)
+          } else if (ws.focused) ws.setFocused(null)
           else {
             const id = currentTerminalId()
             if (id) openFocus(id)

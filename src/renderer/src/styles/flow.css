@@ -648,68 +648,6 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* Com o canvas afastado, a banda vira a lista grande de quem está nela */
-.band-card {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: calc(8px / var(--canvas-zoom));
-  padding: calc(14px / var(--canvas-zoom));
-  overflow: hidden;
-  background: var(--panel);
-  border-radius: var(--radius-lg);
-  cursor: grab;
-}
-
-.band-card__title {
-  font-size: min(calc(20px / var(--canvas-zoom)), 110px);
-  font-weight: 700;
-  text-align: center;
-}
-
-.band-card__list {
-  display: flex;
-  flex-direction: column;
-  gap: calc(5px / var(--canvas-zoom));
-}
-
-.band-card__member {
-  display: flex;
-  align-items: center;
-  gap: calc(8px / var(--canvas-zoom));
-  font-size: min(calc(14px / var(--canvas-zoom)), 72px);
-}
-
-.band-card__member .status-dot {
-  width: calc(9px / var(--canvas-zoom));
-  height: calc(9px / var(--canvas-zoom));
-}
-
-.band-card__glyph {
-  width: min(calc(16px / var(--canvas-zoom)), 80px);
-  height: min(calc(16px / var(--canvas-zoom)), 80px);
-  color: var(--agent-color);
-}
-
-.band-card__name {
-  font-weight: 700;
-}
-
-.band-card__state {
-  margin-left: auto;
-  color: var(--text-muted);
-}
-
-.band-member--working .band-card__state {
-  color: var(--accent);
-}
-
-.band-member--attention .band-card__state {
-  color: var(--warning);
-}
-
 /* ---------- Painel da equipe ---------- */
 .team-panel__totals {
   display: flex;

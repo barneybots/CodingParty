@@ -23,6 +23,8 @@ export function NeonEdge({
   const meaning = (data ?? {}) as EdgeData
   const commands = meaning.kind === 'comanda'
   const pulse = useWorkspace((s) => s.pulses[id])
+  // Com o mouse em cima, a etiqueta discreta mostra o tipo da ligação por extenso
+  const [hover, setHover] = useState(false)
   // Última coisa que passou por esta ligação, para a dica ao passar o mouse
   const last = useWorkspace((s) =>
     s.activity.find((a) => (a.from === source && a.to === target) || (a.from === target && a.to === source))
@@ -77,7 +79,15 @@ export function NeonEdge({
         <path className={`neon-edge__flow${flowTowardTarget ? '' : ' neon-edge__flow--reverse'}`} d={path} />
       )}
       {/* área invisível mais larga, para facilitar clicar e selecionar a ligação */}
-      <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={20}>
+      <path
+        className="react-flow__edge-interaction"
+        d={path}
+        fill="none"
+        strokeOpacity={0}
+        strokeWidth={20}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+      >
         <title>
           {last
             ? `${new Date(last.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${last.fromTitle} → ${last.toTitle}${flowing ? ' (trabalhando nisso)' : ''}\n${last.summary.slice(0, 280)}`
@@ -102,7 +112,16 @@ export function NeonEdge({
       )}
       {(badge || selected) && (
         <EdgeLabelRenderer>
-          <EdgeBadge id={id} source={source} target={target} meaning={meaning} badge={badge} x={labelX} y={labelY} />
+          <EdgeBadge
+            id={id}
+            source={source}
+            target={target}
+            meaning={meaning}
+            badge={badge}
+            quiet={!selected && !hover && !pulse}
+            x={labelX}
+            y={labelY}
+          />
         </EdgeLabelRenderer>
       )}
     </g>
@@ -116,6 +135,7 @@ function EdgeBadge({
   target,
   meaning,
   badge,
+  quiet,
   x,
   y
 }: {
@@ -124,6 +144,8 @@ function EdgeBadge({
   target: string
   meaning: EdgeData
   badge: string
+  // Só um ponto no meio da ligação, para não cobrir os terminais; abre com o mouse em cima
+  quiet: boolean
   x: number
   y: number
 }): React.JSX.Element {
@@ -165,9 +187,9 @@ function EdgeBadge({
   return (
     <div
       ref={ref}
-      className="edge-badge nodrag nopan"
+      className={`edge-badge nodrag nopan${quiet && !open ? ' edge-badge--quiet' : ''}`}
       // Tamanho legível em qualquer zoom (o rótulo fica dentro do canvas, que escala)
-      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(min(calc(1 / var(--canvas-zoom)), 2.5))` }}
+      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(min(calc(1 / var(--canvas-zoom)), 1.6))` }}
     >
       <button className={`edge-badge__pill${badge ? '' : ' edge-badge__pill--empty'}`} title="Tipo da ligação" onClick={() => setOpen((o) => !o)}>
         {badge || 'tipo da ligação'}

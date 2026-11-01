@@ -33,6 +33,10 @@ win:
 nsis:
   # página para escolher os modelos de imagem (ver build/installer.nsh)
   include: build/installer.nsh
+  # o ícone do SpacePart também no instalador e no desinstalador (o padrão seria o do Electron)
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

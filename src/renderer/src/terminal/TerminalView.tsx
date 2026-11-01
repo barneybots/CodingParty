@@ -272,11 +272,17 @@ export function TerminalView({
         ready = true
       })
 
+    // O xterm se ajusta a cada quadro; o processo só recebe o tamanho final (numa animação ou
+    // num arraste de divisória, o agente não redesenha a tela dele dezenas de vezes)
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined
     const resizeObserver = new ResizeObserver(() => {
       if (!el.offsetWidth || !el.offsetHeight) return
       fit.fit()
-      pty.resize(id, term.cols, term.rows)
       latest.current.onCols?.(term.cols)
+      clearTimeout(resizeTimer)
+      resizeTimer = setTimeout(() => {
+        if (!disposed) pty.resize(id, term.cols, term.rows)
+      }, 90)
     })
     resizeObserver.observe(el)
 
@@ -284,6 +290,7 @@ export function TerminalView({
 
     return () => {
       disposed = true
+      clearTimeout(resizeTimer)
       offMouseFix()
       resizeObserver.disconnect()
       el.removeEventListener('contextmenu', onContextMenu)

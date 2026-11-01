@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { NodeResizer, useStore, type NodeProps } from '@xyflow/react'
+import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { AGENT_LABELS, CLAUDE_MODELS } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
@@ -7,7 +7,7 @@ import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { TerminalView } from '../terminal/TerminalView'
 import { useWorkspace, wasCreatedThisSession, type AppNode, type BandFlowNode, type TerminalFlowNode } from '../store/workspace'
-import { CARD_ZOOM } from './TerminalNode'
+import { closeMesa } from './MesaView'
 import { EditableTitle } from './EditableTitle'
 import { ModelChip } from './ModelChip'
 import { NodeHandles } from './NodeHandles'
@@ -33,6 +33,8 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
   const fontSize = useWorkspace((s) => s.prefs.terminalFontSize)
   const fontFamily = useWorkspace((s) => s.prefs.terminalFont)
   const focused = useWorkspace((s) => s.focused)
+  // Membros abertos na mesa também já têm tela
+  const inMesa = useWorkspace(useShallow((s) => s.mesa?.ids ?? []))
   const members = useWorkspace(
     useShallow((s) =>
       data.members
@@ -48,7 +50,6 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
     useShallow((s) => s.nodes.filter((n): n is TerminalFlowNode => n.type === 'terminal' && !n.hidden))
   )
   const roles = useWorkspace((s) => s.roles)
-  const isCard = useStore((s) => s.transform[2] < CARD_ZOOM)
   const { renameNode, setBandActive, addToBand, removeFromBand, dissolveBand, setTerminalRole, setTerminalModel, openComposer, clearAttention } =
     useWorkspace.getState()
   const active = members.find((m) => m.id === data.active) ?? members[0]
@@ -62,7 +63,7 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
   useEffect(() => {
     const nodes = useWorkspace.getState().nodes
     for (const m of members) {
-      if (m.id === active?.id || m.id === focused || started.current.has(m.id)) continue
+      if (m.id === active?.id || m.id === focused || inMesa.includes(m.id) || started.current.has(m.id)) continue
       started.current.add(m.id)
       window.spacepart.pty.spawn({
         id: m.id,
@@ -77,7 +78,7 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
         rows: 32
       })
     }
-  }, [members, active?.id, focused, workspaceId])
+  }, [members, active?.id, focused, inMesa, workspaceId])
 
   const restartActive = (): void => {
     if (!active) return
@@ -159,10 +160,15 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
                 <Icon name="restart" size={15} />
               </button>
             </div>
-            {focused === active.id ? (
+            {focused === active.id || inMesa.includes(active.id) ? (
               <div className="term-node__away">
-                <Icon name="focus" size={28} />
-                <span>Aberto em modo foco</span>
+                <Icon name={focused === active.id ? 'focus' : 'mesa'} size={28} />
+                <span>{focused === active.id ? 'Aberto em modo foco' : 'Aberto na Mesa'}</span>
+                {focused !== active.id && (
+                  <button className="button nodrag" onClick={closeMesa}>
+                    Voltar para cá
+                  </button>
+                )}
               </div>
             ) : (
               <TerminalView
@@ -184,26 +190,6 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
           </section>
         )}
       </div>
-      {isCard && (
-        <div className="band-card node-drag" title="Duplo clique num nome para abrir grande">
-          <div className="band-card__title">{data.title}</div>
-          <div className="band-card__list">
-            {members.map((m, i) => (
-              <div
-                key={m.id}
-                className={`band-card__member band-member--${states[i]}`}
-                style={{ '--agent-color': AGENT_STYLE[m.data.kind].color } as React.CSSProperties}
-                onDoubleClick={() => openFocus(m.id)}
-              >
-                <span className={`status-dot status-dot--${states[i]}`} />
-                <AgentGlyph kind={m.data.kind} className="band-card__glyph" />
-                <span className="band-card__name">{m.data.title}</span>
-                <span className="band-card__state">{STATE_LABEL[states[i]]}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 })

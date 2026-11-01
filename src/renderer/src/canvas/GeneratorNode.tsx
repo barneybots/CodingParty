@@ -1,12 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { NodeResizer, useStore, type NodeProps } from '@xyflow/react'
+import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { IMAGE_SIZES, MODEL_STYLE_LABELS, modelStyle, type GeneratorNodeData, type GeneratorSettings } from '@shared/ipc'
 import { Icon } from '../components/Icon'
 import { nodeSize, useWorkspace, type GeneratorFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
-import { CARD_ZOOM } from './TerminalNode'
 import { useImage } from './useImage'
 
 const STRIP_MAX = 12
@@ -37,7 +36,6 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
   const [dismissed, setDismissed] = useState<typeof job>()
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
-  const isCard = useStore((s) => s.transform[2] < CARD_ZOOM)
   const set = (patch: Partial<GeneratorNodeData>): void => setGeneratorData(id, patch)
 
   // O prompt cresce com o texto (até PROMPT_MAX), sem barra de rolagem para textos curtos
@@ -46,7 +44,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight + 2, PROMPT_MAX)}px`
-  }, [data.prompt, isCard])
+  }, [data.prompt])
 
   // Trocar o tamanho da imagem ajusta a altura do nó, para a prévia ficar na proporção dela
   // (offsetWidth/offsetHeight não sofrem o zoom do canvas)
@@ -321,78 +319,9 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
           {busy ? 'Gerar mais uma' : 'Gerar'}
         </button>
       </div>
-      {isCard && (
-        <GeneratorCard
-          title={data.title}
-          preview={preview}
-          state={
-            busy
-              ? 'busy'
-              : comfy?.starting
-                ? 'starting'
-                : comfy && !comfy.ok
-                  ? 'off'
-                  : job?.state === 'error'
-                    ? 'error'
-                    : 'idle'
-          }
-          label={
-            busy
-              ? `${job.state === 'running' ? `Gerando… ${seconds}s` : 'Na fila…'}${job.pending > 1 ? ` · +${job.pending - 1}` : ''}${job.by ? ` · ${job.by}` : ''}`
-              : comfy?.starting
-                ? 'Ligando o ComfyUI…'
-                : comfy && !comfy.ok
-                  ? 'ComfyUI desligado'
-                  : job?.state === 'error'
-                    ? 'Não conseguiu gerar'
-                    : data.images.length === 1
-                      ? '1 imagem'
-                      : `${data.images.length} imagens`
-          }
-        />
-      )}
     </div>
   )
 })
-
-// Com o canvas afastado: a imagem ocupando o nó e uma barra com o nome e o estado em letra
-// legível (o formulário some). Arrasta pelo cartão todo.
-function GeneratorCard({
-  title,
-  preview,
-  state,
-  label
-}: {
-  title: string
-  preview: string | null
-  state: 'busy' | 'starting' | 'off' | 'error' | 'idle'
-  label: string
-}): React.JSX.Element {
-  return (
-    <div className={`gen-card gen-card--${state} node-drag`}>
-      <div className="gen-card__image">
-        {preview ? (
-          <>
-            <div className="gen-backdrop" style={{ backgroundImage: `url(${preview})` }} />
-            <img src={preview} alt="" draggable={false} />
-          </>
-        ) : (
-          <span className="gen-card__empty">
-            <Icon name="image" size={40} />
-          </span>
-        )}
-      </div>
-      <div className="gen-card__bar">
-        <Icon name="image" size={16} />
-        <span className="gen-card__title">{title}</span>
-        <span className="gen-card__state">
-          {state === 'busy' && <span className="gen-node__spinner" />}
-          {label}
-        </span>
-      </div>
-    </div>
-  )
-}
 
 function Thumb({ path, active, onClick }: { path: string; active: boolean; onClick(): void }): React.JSX.Element {
   const src = useImage(path, 160)

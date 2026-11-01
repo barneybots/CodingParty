@@ -1,17 +1,14 @@
-// Logo SpacePart: planeta com anel orbital, nas cores do tema (planeta no texto, anel apagado,
-// satélites no destaque). Mesma geometria do ícone em build/icon.png.
+// Logo SpacePart: o espaço repartido em painéis, um agente em cada um. Nas cores do tema
+// (painel em destaque no texto com o prompt, painel claro apagado, ponto de estado no destaque).
+// Mesma geometria do ícone em build/icon.png (scripts/make-icon.mjs).
 export function Logo({ className }: { className?: string }): React.JSX.Element {
   return (
     <svg className={className} viewBox="0 0 64 64" aria-hidden="true">
-      <g transform="rotate(-25 32 32)">
-        <path d="M8 32a24 7.5 0 0 1 48 0" fill="none" style={{ stroke: 'var(--text-dim)' }} strokeWidth="3" />
-      </g>
-      <circle cx="32" cy="32" r="14" style={{ fill: 'var(--text)' }} />
-      <g transform="rotate(-25 32 32)">
-        <path d="M56 32a24 7.5 0 0 1-48 0" fill="none" style={{ stroke: 'var(--text-muted)' }} strokeWidth="3" />
-        <circle cx="8" cy="32" r="3.2" style={{ fill: 'var(--accent)' }} />
-        <circle cx="56" cy="32" r="3.2" style={{ fill: 'var(--accent)' }} />
-      </g>
+      <rect x="9" y="11" width="22" height="42" rx="4.5" style={{ fill: 'var(--text)' }} />
+      <path d="M15 26l6 6-6 6M23.5 39H27" fill="none" style={{ stroke: 'var(--bg-elevated)' }} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="35" y="11" width="20" height="18" rx="4.5" style={{ fill: 'var(--text-muted)' }} />
+      <rect x="36.2" y="34.2" width="17.6" height="17.6" rx="3.3" fill="none" style={{ stroke: 'var(--text-dim)' }} strokeWidth="2.4" />
+      <circle cx="45" cy="43" r="3.6" style={{ fill: 'var(--accent)' }} />
     </svg>
   )
 }

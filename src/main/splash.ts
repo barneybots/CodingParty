@@ -11,12 +11,12 @@ const splashHtml = (version: string): string => `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>SpacePart</title>
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-  body { display: grid; place-items: center; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+  body { display: grid; place-items: center; font-family: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
   .card {
     position: relative;
     width: 400px; height: 280px; box-sizing: border-box; border-radius: 14px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-    background: #0c0c0d;
+    background: radial-gradient(120% 90% at 50% 0%, #1d1b26 0%, #111115 55%, #0c0c0d 100%);
     border: 1px solid #2b2b2f;
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
     animation: in 380ms cubic-bezier(.2,.9,.3,1.2);
@@ -24,7 +24,9 @@ const splashHtml = (version: string): string => `<!doctype html>
   }
   body.saindo .card { opacity: 0; transform: scale(0.97); }
   svg { width: 88px; height: 88px; }
-  .planet { animation: pulse 2.4s ease-in-out infinite; transform-origin: 32px 32px; }
+  .pane { animation: pane 520ms cubic-bezier(.16,1,.3,1) backwards; transform-box: fill-box; transform-origin: center; }
+  .p2 { animation-delay: 90ms; } .p3 { animation-delay: 180ms; }
+  .dot { animation: pulse 1.6s ease-in-out 700ms infinite; transform-box: fill-box; transform-origin: center; }
   h1 {
     margin: 4px 0 0; font-size: 24px; font-weight: 600; letter-spacing: 0.01em; color: #ededef;
   }
@@ -40,21 +42,25 @@ const splashHtml = (version: string): string => `<!doctype html>
   .creator b { color: #a1a1a9; font-weight: 600; }
   .version { position: absolute; right: 16px; bottom: 12px; color: #6a6a72; font-size: 10.5px; font-family: 'Cascadia Mono', Consolas, monospace; }
   @keyframes sweep { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
-  @keyframes pulse { 50% { transform: scale(1.05); } }
+  @keyframes pulse { 50% { transform: scale(1.35); opacity: 0.75; } }
+  @keyframes pane { from { opacity: 0; transform: translateY(6px) scale(0.9); } }
   @keyframes in { from { opacity: 0; transform: scale(0.94); } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style></head>
 <body>
   <div class="card">
     <svg viewBox="0 0 64 64" aria-hidden="true">
-      <g transform="rotate(-25 32 32)"><path d="M8 32a24 7.5 0 0 1 48 0" fill="none" stroke="#6a6a72" stroke-width="3"/></g>
-      <circle class="planet" cx="32" cy="32" r="14" fill="#ededef"/>
-      <g transform="rotate(-25 32 32)">
-        <path d="M56 32a24 7.5 0 0 1-48 0" fill="none" stroke="#a1a1a9" stroke-width="3"/>
-        <!-- satélites orbitando o anel -->
-        <circle r="3.2" fill="#ededef"><animateMotion dur="3.2s" repeatCount="indefinite" path="M8 32a24 7.5 0 1 0 48 0a24 7.5 0 1 0-48 0"/></circle>
-        <circle r="3.2" fill="#ededef"><animateMotion dur="3.2s" begin="-1.6s" repeatCount="indefinite" path="M8 32a24 7.5 0 1 0 48 0a24 7.5 0 1 0-48 0"/></circle>
-      </g>
+      <defs>
+        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22e5ff"/>
+        </linearGradient>
+      </defs>
+      <!-- os painéis chegam um de cada vez; o ponto de estado pulsa -->
+      <g class="pane p1"><rect x="9" y="11" width="22" height="42" rx="4.5" fill="url(#g)"/>
+        <path d="M15 26l6 6-6 6M23.5 39H27" fill="none" stroke="#101018" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <rect class="pane p2" x="35" y="11" width="20" height="18" rx="4.5" fill="#ececf2"/>
+      <g class="pane p3"><rect x="36.2" y="34.2" width="17.6" height="17.6" rx="3.3" fill="none" stroke="#6fe9ff" stroke-width="2.4"/>
+        <circle class="dot" cx="45" cy="43" r="3.6" fill="#ff2bd6"/></g>
     </svg>
     <h1>SpacePart</h1>
     <div class="sub">Canvas para orquestrar agentes de IA</div>

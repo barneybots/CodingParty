@@ -158,7 +158,62 @@ const PATHS = {
     </>
   ),
   'agent-zcode': <path d="M6 6h12L6 18h12" />,
-  'agent-shell': <path d="M5 7l5 5-5 5M12.5 17.5h6.5" />
+  'agent-shell': <path d="M5 7l5 5-5 5M12.5 17.5h6.5" />,
+  // Modo Mesa e os arranjos dela
+  mesa: (
+    <>
+      <rect x="3.5" y="4.5" width="7.5" height="15" rx="1.8" />
+      <rect x="13" y="4.5" width="7.5" height="6.5" rx="1.8" />
+      <rect x="13" y="13" width="7.5" height="6.5" rx="1.8" />
+    </>
+  ),
+  map: <path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2zM9 4.5v13M15 6.5v13" />,
+  'layout-auto': (
+    <>
+      <rect x="3.5" y="4.5" width="7.5" height="6.5" rx="1.5" />
+      <rect x="13" y="4.5" width="7.5" height="6.5" rx="1.5" />
+      <rect x="3.5" y="13" width="7.5" height="6.5" rx="1.5" />
+      <rect x="13" y="13" width="7.5" height="6.5" rx="1.5" />
+    </>
+  ),
+  'layout-colunas': (
+    <>
+      <rect x="3" y="4.5" width="5" height="15" rx="1.5" />
+      <rect x="9.5" y="4.5" width="5" height="15" rx="1.5" />
+      <rect x="16" y="4.5" width="5" height="15" rx="1.5" />
+    </>
+  ),
+  'layout-linhas': (
+    <>
+      <rect x="3.5" y="3.5" width="17" height="4.6" rx="1.5" />
+      <rect x="3.5" y="9.7" width="17" height="4.6" rx="1.5" />
+      <rect x="3.5" y="15.9" width="17" height="4.6" rx="1.5" />
+    </>
+  ),
+  'layout-destaque': (
+    <>
+      <rect x="3.5" y="4.5" width="10.5" height="15" rx="1.5" />
+      <rect x="15.5" y="4.5" width="5" height="6.5" rx="1.5" />
+      <rect x="15.5" y="13" width="5" height="6.5" rx="1.5" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M15 4.5v15" />
+    </>
+  ),
+  bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />,
+  grip: (
+    <>
+      <circle cx="9" cy="7" r="1.1" fill="currentColor" />
+      <circle cx="15" cy="7" r="1.1" fill="currentColor" />
+      <circle cx="9" cy="12" r="1.1" fill="currentColor" />
+      <circle cx="15" cy="12" r="1.1" fill="currentColor" />
+      <circle cx="9" cy="17" r="1.1" fill="currentColor" />
+      <circle cx="15" cy="17" r="1.1" fill="currentColor" />
+    </>
+  )
 } as const
 
 export type IconName = keyof typeof PATHS

@@ -381,6 +381,13 @@ function Settings(): React.JSX.Element {
           </div>
         </div>
 
+        <Toggle
+          label="Animações"
+          hint="Painéis, câmera, Mesa e estados dos agentes se movem com suavidade. Com os efeitos de animação do Windows desligados, ficam desligadas também."
+          value={prefs.animations}
+          onChange={(animations) => setPrefs({ animations })}
+        />
+
         <h3 className="settings__section">Agentes</h3>
         <Toggle
           label="Notificações do Windows"

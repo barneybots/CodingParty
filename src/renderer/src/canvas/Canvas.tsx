@@ -21,6 +21,7 @@ import { Composer } from '../composer/Composer'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
 import { useThemeColors } from '../components/theme'
+import { MOTION, motionOn } from '../motion'
 import { nodeSize, useWorkspace, type AppNode } from '../store/workspace'
 import { ActivityPanel } from './ActivityPanel'
 import { BandNode } from './BandNode'
@@ -36,13 +37,14 @@ import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
 import { FileNode } from './FileNode'
 import { FocusView } from './FocusView'
+import { MesaView } from './MesaView'
 import { GeneratorNode } from './GeneratorNode'
 import { GuardPrompt } from './GuardPrompt'
 import { PartituraExportDialog, PartituraImportDialog, startImport } from './PartituraDialogs'
 import { PortalNode } from './PortalNode'
 import { ShapeNode } from './ShapeNode'
 import { snapBox, unionBox, type Guide } from './snap'
-import { confirmRemove, focusTerminal, nodesInsideGroup } from './actions'
+import { confirmRemove, focusTerminal, nodesInsideGroup, registerFlow } from './actions'
 import { GroupNode } from './GroupNode'
 import { NeonEdge } from './NeonEdge'
 import { NewAgentDialog } from './NewAgentDialog'
@@ -86,6 +88,10 @@ const edgeTypes = { neon: NeonEdge }
 
 // Distância (em pixels na tela) em que um nó arrastado encaixa no alinhamento de outro
 const SNAP_DISTANCE = 8
+// Abaixo deste zoom os nós ganham etiquetas legíveis (ver .node-tag)
+const FAR_ZOOM = 0.75
+// Perto de 100% o zoom encaixa em 100%, onde a letra do terminal fica nítida
+const ZOOM_SNAP = 0.06
 
 // Cor com transparência (as cores do tema vêm como #rrggbb)
 const alpha = (hex: string, a: number): string => `color-mix(in srgb, ${hex} ${Math.round(a * 100)}%, transparent)`
@@ -132,16 +138,20 @@ function CanvasInner(): React.JSX.Element {
   const groupDrag = useRef<GroupDrag | null>(null)
   const spaceRef = useRef<HTMLDivElement>(null)
 
-  // Zoom atual como variável CSS: textos que devem ter tamanho fixo na tela (cartões dos
-  // agentes no zoom baixo) se dividem por ele.
+  // Zoom atual como variável CSS: textos que devem ter tamanho fixo na tela (as etiquetas dos
+  // nós e dos grupos com o mapa afastado) se dividem por ele.
   const setZoomVar = useCallback((zoom: number) => {
     spaceRef.current?.style.setProperty('--canvas-zoom', String(zoom))
-    // Abaixo de 60% os terminais viram cartões (ver TerminalNode): o resto do canvas se ajusta junto
-    spaceRef.current?.classList.toggle('is-far', zoom < 0.6)
+    // Abaixo de 75% a letra dos terminais fica pequena: aparecem as etiquetas em tamanho de tela
+    spaceRef.current?.classList.toggle('is-far', zoom < FAR_ZOOM)
   }, [])
   useEffect(() => setZoomVar(viewport.zoom), [setZoomVar]) // eslint-disable-line react-hooks/exhaustive-deps
   useOnViewportChange({ onChange: (vp) => setZoomVar(vp.zoom) })
   useShortcuts()
+  useEffect(() => {
+    registerFlow(rf)
+    return () => registerFlow(null)
+  }, [rf])
 
   // Clique na notificação do Windows: vai até o terminal que parou
   useEffect(
@@ -309,7 +319,16 @@ function CanvasInner(): React.JSX.Element {
         connectionMode={ConnectionMode.Loose}
         connectionLineStyle={{ stroke: colors.line, strokeWidth: 2 }}
         defaultViewport={viewport}
-        onMoveEnd={(_, vp) => setViewport(vp)}
+        onMoveEnd={(event, vp) => {
+          setViewport(vp)
+          // Só depois de um zoom da pessoa (os movimentos do app já vão para o lugar certo)
+          if (event && vp.zoom !== 1 && Math.abs(vp.zoom - 1) < ZOOM_SNAP) {
+            const pane = spaceRef.current?.getBoundingClientRect()
+            if (!pane) return
+            const center = rf.screenToFlowPosition({ x: pane.left + pane.width / 2, y: pane.top + pane.height / 2 })
+            rf.setCenter(center.x, center.y, { zoom: 1, duration: motionOn() ? MOTION.fast : 0 })
+          }
+        }}
         onPaneContextMenu={openMenu}
         onPaneClick={() => setMenu(null)}
         onMoveStart={() => setMenu(null)}
@@ -330,6 +349,7 @@ function CanvasInner(): React.JSX.Element {
       <Toolbar />
       <ZoomBar />
       <FocusView />
+      <MesaView />
       <FlowEditor />
       <GuardPrompt />
       <PartituraExportDialog />

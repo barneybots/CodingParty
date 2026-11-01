@@ -1,7 +1,17 @@
 import type { ReactFlowInstance, XYPosition } from '@xyflow/react'
 import { bandOf, nodeSize, useWorkspace, type AppNode } from '../store/workspace'
+import { motionOn, travelDuration } from '../motion'
 
 const ZOOM_DURATION_MS = 300
+
+// O canvas aberto (para quem fica fora dele, como as barras do topo, poder levar até um agente)
+let flow: ReactFlowInstance<AppNode> | null = null
+export function registerFlow(rf: ReactFlowInstance<AppNode> | null): void {
+  flow = rf
+}
+export function goToAgent(id: string): void {
+  if (flow) focusTerminal(flow, id)
+}
 
 // Centro da área visível, em coordenadas do canvas.
 export function viewportCenter(rf: ReactFlowInstance<AppNode>): XYPosition {
@@ -21,23 +31,38 @@ export function focusNode(rf: ReactFlowInstance<AppNode>, id: string): void {
   if (!node) return
   const w = node.width ?? node.measured?.width ?? 0
   const h = node.height ?? node.measured?.height ?? 0
-  rf.setCenter(node.position.x + w / 2, node.position.y + h / 2, { zoom: 1, duration: ZOOM_DURATION_MS })
+  // A viagem demora conforme a distância na tela (perto é rápido, longe assenta devagar)
+  const cx = node.position.x + w / 2
+  const cy = node.position.y + h / 2
+  const here = viewportCenter(rf)
+  const { zoom } = rf.getViewport()
+  rf.setCenter(cx, cy, { zoom: 1, duration: travelDuration(Math.hypot(cx - here.x, cy - here.y) * zoom) })
 }
 
 // Aproxima e põe o cursor no terminal, pronto para digitar.
 export function focusTerminal(rf: ReactFlowInstance<AppNode>, id: string): void {
+  // Na mesa: põe o cursor no painel dele (se estiver sozinho outro painel, mostra este)
+  const { mesa } = useWorkspace.getState()
+  if (mesa?.ids.includes(id)) {
+    if (mesa.max && mesa.max !== id) useWorkspace.getState().setMesa({ max: id })
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.mesa [data-pane-id="${id}"] .xterm-helper-textarea`)?.focus({ preventScroll: true }), 30)
+    return
+  }
+  // Fora da mesa: volta ao mapa para chegar até ele
+  if (mesa) useWorkspace.getState().closeMesa()
   // Com o modo foco aberto, troca o terminal mostrado nele
   if (useWorkspace.getState().focused) {
     openFocus(id)
     return
   }
   focusNode(rf, id)
+  // O cursor entra já, sem esperar a câmera chegar (preventScroll: o foco não arrasta o canvas)
   setTimeout(() => {
     // Se nesse meio-tempo a pessoa abriu a paleta, um diálogo ou outro campo, não rouba o foco
     const active = document.activeElement
     if (active && active !== document.body && !active.closest('.react-flow__node')) return
-    document.querySelector<HTMLTextAreaElement>(`[data-terminal-id="${id}"] .xterm-helper-textarea`)?.focus()
-  }, ZOOM_DURATION_MS + 20)
+    document.querySelector<HTMLTextAreaElement>(`[data-terminal-id="${id}"] .xterm-helper-textarea`)?.focus({ preventScroll: true })
+  }, 60)
 }
 
 // Terminal "atual": o que tem o cursor (no canvas ou no modo foco), o aberto no modo foco ou o selecionado.
@@ -73,7 +98,7 @@ export function nodesInsideGroup(group: AppNode, nodes: AppNode[]): AppNode[] {
 
 export function fitAll(rf: ReactFlowInstance<AppNode>): void {
   // Folga extra para os nós não ficarem atrás da barra de ferramentas e do minimapa
-  rf.fitView({ padding: 0.22, duration: ZOOM_DURATION_MS, maxZoom: 1 })
+  rf.fitView({ padding: 0.22, duration: motionOn() ? ZOOM_DURATION_MS + 120 : 0, maxZoom: 1 })
 }
 
 // Pede confirmação antes de fechar terminais (fechar encerra o agente que está rodando).

@@ -1,4 +1,5 @@
 import { Canvas } from './canvas/Canvas'
+import { AttentionCenter } from './components/AttentionCenter'
 import { Icon } from './components/Icon'
 import { Logo } from './components/Logo'
 import { SaveWarning } from './components/SaveWarning'
@@ -16,7 +17,6 @@ export function App(): React.JSX.Element {
   const loaded = useWorkspace((s) => s.loaded)
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const agentCount = useWorkspace((s) => s.nodes.filter((n) => n.type === 'terminal').length)
-  const waiting = useWorkspace((s) => s.nodes.filter((n) => s.attention[n.id]).length)
   const working = useWorkspace((s) => s.nodes.filter((n) => s.status[n.id] === 'working').length)
   const activityOpen = useWorkspace((s) => s.activityOpen)
   const teamOpen = useWorkspace((s) => s.teamPanelOpen)
@@ -36,23 +36,21 @@ export function App(): React.JSX.Element {
           {agentCount} {agentCount === 1 ? 'agente' : 'agentes'}
           {working > 0 && <span className="hud__working"> · {working} trabalhando</span>}
         </span>
-        {waiting > 0 && (
-          <span className="hud__attention" title="Ctrl+Shift+A vai até o próximo">
-            {waiting} esperando você
-          </span>
-        )}
+        <AttentionCenter />
       </header>
       <div className="hud hud--right">
         <button
           className={`hud__button${teamOpen ? ' is-active' : ''}`}
-          title="Equipe: todos os agentes · Ctrl+Shift+E"
+          data-tip="Equipe: todos os agentes · Ctrl+Shift+E"
+          data-tip-pos="left"
           onClick={() => useWorkspace.getState().setTeamPanelOpen(!teamOpen)}
         >
           <Icon name="team" size={16} />
         </button>
         <button
           className={`hud__button${activityOpen ? ' is-active' : ''}`}
-          title="Atividade entre os agentes · Ctrl+Shift+L"
+          data-tip="Atividade entre os agentes · Ctrl+Shift+L"
+          data-tip-pos="left"
           onClick={() => useWorkspace.getState().setActivityOpen(!activityOpen)}
         >
           <Icon name="activity" size={16} />
@@ -60,7 +58,8 @@ export function App(): React.JSX.Element {
         </button>
         <button
           className="hud__button hud__settings"
-          title="Configurações"
+          data-tip="Configurações"
+          data-tip-pos="left"
           onClick={() => useWorkspace.getState().setSettingsOpen(true)}
         >
           <Icon name="settings" size={16} />

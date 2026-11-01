@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { AGENT_LABELS, CLAUDE_MODELS } from '@shared/ipc'
@@ -6,10 +7,15 @@ import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { bandOrder, terminalsInside, useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
 import { focusTerminal, openFocus } from './actions'
+import { openMesaForGroup } from './MesaView'
+import { fold } from '../composer/mentions'
 import { PanelTabs } from './PanelTabs'
 
+type Filter = 'all' | 'working' | 'attention' | 'idle'
+
 // Gaveta à direita com todos os agentes do workspace, por banda e por grupo: estado, papel e
-// modelo de cada um. Clicar leva até o agente; duplo clique abre grande.
+// modelo de cada um. Clicar leva até o agente; duplo clique abre grande. A busca e os totais
+// (que também filtram) ajudam com muitos agentes; cada grupo abre inteiro na Mesa.
 export function TeamPanel(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.teamPanelOpen)
   const rf = useReactFlow<AppNode>()
@@ -17,23 +23,25 @@ export function TeamPanel(): React.JSX.Element | null {
   const status = useWorkspace((s) => s.status)
   const attention = useWorkspace((s) => s.attention)
   const roles = useWorkspace((s) => s.roles)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
   if (!open) return null
 
   const terminals = nodes.filter((n): n is TerminalFlowNode => n.type === 'terminal')
   const placed = new Set<string>()
-  const sections: { title: string; kind: 'band' | 'group' | 'loose'; members: TerminalFlowNode[] }[] = []
+  const sections: { id?: string; title: string; kind: 'band' | 'group' | 'loose'; members: TerminalFlowNode[] }[] = []
   for (const n of nodes) {
     if (n.type !== 'band') continue
     const members = n.data.members.map((m) => terminals.find((t) => t.id === m)).filter((t): t is TerminalFlowNode => Boolean(t))
     members.forEach((m) => placed.add(m.id))
-    sections.push({ title: n.data.title, kind: 'band', members: bandOrder(members, roles) })
+    sections.push({ id: n.id, title: n.data.title, kind: 'band', members: bandOrder(members, roles) })
   }
   for (const n of nodes) {
     if (n.type !== 'frame') continue
     const members = terminalsInside(n, terminals).filter((t) => !placed.has(t.id))
     if (!members.length) continue
     members.forEach((m) => placed.add(m.id))
-    sections.push({ title: n.data.title, kind: 'group', members: bandOrder(members, roles) })
+    sections.push({ id: n.id, title: n.data.title, kind: 'group', members: bandOrder(members, roles) })
   }
   const loose = terminals.filter((t) => !placed.has(t.id))
   if (loose.length) sections.push({ title: 'Soltos no canvas', kind: 'loose', members: bandOrder(loose, roles) })
@@ -42,6 +50,21 @@ export function TeamPanel(): React.JSX.Element | null {
     attention[id] ? 'attention' : status[id] === 'working' ? 'working' : 'idle'
   const working = terminals.filter((t) => stateOf(t.id) === 'working').length
   const waiting = terminals.filter((t) => stateOf(t.id) === 'attention').length
+
+  // Busca pelo nome, tipo, modelo ou papel (sem acento e sem maiúsculas)
+  const needle = fold(query.trim())
+  const matches = (t: TerminalFlowNode): boolean => {
+    if (filter !== 'all' && stateOf(t.id) !== filter) return false
+    if (!needle) return true
+    const role = roles.find((r) => r.id === t.data.roleId)?.name ?? ''
+    return fold(`${t.data.title} ${AGENT_LABELS[t.data.kind]} ${t.data.model ?? ''} ${role}`).includes(needle)
+  }
+  const shown = sections.map((sec) => ({ ...sec, members: sec.members.filter(matches) })).filter((sec) => sec.members.length)
+  const toggle = (f: Filter): void => setFilter((current) => (current === f ? 'all' : f))
+  const openSection = (sec: (typeof sections)[number]): void => {
+    if (sec.kind === 'group' && sec.id) openMesaForGroup(sec.id)
+    else useWorkspace.getState().openMesa(sec.members.map((m) => m.id), { title: sec.title })
+  }
 
   return (
     <aside className="activity team-panel">
@@ -52,18 +75,47 @@ export function TeamPanel(): React.JSX.Element | null {
         <span className="activity__count">{terminals.length}</span>
         <span className="node-spacer" />
       </header>
+      <div className="team-panel__search">
+        <Icon name="search" size={14} />
+        <input
+          className="team-panel__input"
+          placeholder="Buscar agente, modelo ou papel"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+        />
+      </div>
       <div className="team-panel__totals">
-        <span className="team-panel__total team-panel__total--working">{working} trabalhando</span>
-        <span className="team-panel__total team-panel__total--attention">{waiting} esperando você</span>
-        <span className="team-panel__total">{terminals.length - working - waiting} parados</span>
+        <button
+          className={`team-panel__total team-panel__total--working${filter === 'working' ? ' is-active' : ''}`}
+          onClick={() => toggle('working')}
+        >
+          {working} trabalhando
+        </button>
+        <button
+          className={`team-panel__total team-panel__total--attention${filter === 'attention' ? ' is-active' : ''}`}
+          onClick={() => toggle('attention')}
+        >
+          {waiting} esperando você
+        </button>
+        <button className={`team-panel__total${filter === 'idle' ? ' is-active' : ''}`} onClick={() => toggle('idle')}>
+          {terminals.length - working - waiting} parados
+        </button>
       </div>
       <div className="activity__list">
         {terminals.length === 0 && <p className="activity__empty">Nenhum agente neste workspace ainda.</p>}
-        {sections.map((sec) => (
-          <section key={`${sec.kind}-${sec.title}`} className="team-panel__section">
+        {terminals.length > 0 && shown.length === 0 && <p className="activity__empty">Nenhum agente com esse filtro.</p>}
+        {shown.map((sec) => (
+          <section key={`${sec.kind}-${sec.id ?? sec.title}`} className="team-panel__section">
             <h3 className="team-panel__heading">
               {sec.title}
               {sec.kind !== 'loose' && <span className="team-panel__tag">{sec.kind === 'band' ? 'banda' : 'grupo'}</span>}
+              <span className="node-spacer" />
+              {sec.members.length > 1 && (
+                <button className="team-panel__mesa" title="Abrir estes agentes na Mesa, em grade e tamanho real" onClick={() => openSection(sec)}>
+                  <Icon name="mesa" size={13} /> Mesa
+                </button>
+              )}
             </h3>
             {sec.members.map((t) => {
               const state = stateOf(t.id)

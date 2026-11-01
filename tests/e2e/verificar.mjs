@@ -522,19 +522,20 @@ try {
       detail: `instruções ${briefing ? 'ok' : 'faltando'}; MCP ${connected ? 'conectado' : 'falhou'}`
     }
   })
-  await check('modo cartão com o canvas afastado', async () => {
+  await check('canvas afastado: o nó continua o terminal, com etiqueta legível (sem cartões)', async () => {
     const cards = await app.evaluate(`document.querySelectorAll('.agent-card').length`)
-    const lines = await waitFor(() => app.evaluate(`document.querySelectorAll('.agent-card__line').length`), 8000)
-    // Texto do cartão no tamanho de leitura na tela (o tamanho compensa o zoom)
+    const far = await app.evaluate(`document.querySelector('.space').classList.contains('is-far')`)
+    const tags = await app.evaluate(`[...document.querySelectorAll('.node-tag')].filter(t => getComputedStyle(t).display !== 'none').length`)
+    const terms = await app.evaluate(`document.querySelectorAll('.react-flow__node .term-node .xterm').length`)
+    // Letra da etiqueta no tamanho de leitura na tela (o tamanho compensa o zoom)
     const onScreen = await app.evaluate(`(() => {
-      const line = document.querySelector('.agent-card__line')
-      const zoom = window.__spacepart.store.getState().viewport.zoom
-      return line ? Math.round(parseFloat(getComputedStyle(line).fontSize) * zoom * 10) / 10 : 0
+      const tag = document.querySelector('.node-tag__title')
+      return tag ? Math.round(tag.getBoundingClientRect().height * 10) / 10 : 0
     })()`)
-    await shot('agentes-cartoes')
+    await shot('agentes-afastado')
     return {
-      ok: cards === 4 && lines > 0 && onScreen >= 11 && onScreen <= 14,
-      detail: `${cards} cartões, ${lines} linhas de conteúdo, letra de ${onScreen}px na tela`
+      ok: cards === 0 && far && tags === 4 && terms === 4 && onScreen >= 13 && onScreen <= 20,
+      detail: `${cards} cartões, afastado ${far}, ${tags} etiquetas, ${terms} terminais, etiqueta de ${onScreen}px na tela`
     }
   })
   await check('OpenCode estreito avisa e se alarga com um clique', async () => {
@@ -599,6 +600,74 @@ try {
     await sleep(800)
     const closed = await app.evaluate(`!document.querySelector('.focus-view') && !!document.querySelector('.react-flow__node[data-id="t-dev"] .xterm')`)
     return { ok: open && Boolean(history) && Boolean(typed) && closed, detail: `abriu ${open}, histórico ${Boolean(history)}, digitou ${Boolean(typed)}, voltou ${closed}` }
+  })
+  await check('Mesa: o grupo abre em grade, em tamanho real, e o terminal funciona lá', async () => {
+    await app.evaluate(`document.querySelector('.react-flow__node[data-id="g-equipe"] .group-node__mesa').click()`)
+    const open = await waitFor(() => app.evaluate(`document.querySelectorAll('.mesa .mesa-pane .xterm').length === 2`), 6000)
+    await sleep(700)
+    // Sem o zoom do canvas: o terminal tem na tela o tamanho que tem de verdade
+    const scale = await app.evaluate(`(() => {
+      const el = document.querySelector('.mesa [data-pane-id="t-ana"] .xterm-screen')
+      return Math.round((el.getBoundingClientRect().width / el.offsetWidth) * 100) / 100
+    })()`)
+    const away = await app.evaluate(`!!document.querySelector('.react-flow__node[data-id="t-ana"] .term-node__away')`)
+    await app.evaluate(`document.querySelector('.mesa [data-pane-id="t-bia"] .xterm-helper-textarea').focus()`)
+    await app.type('echo MESA-OK')
+    await app.enter()
+    const typed = await waitFor(async () => (await app.text('Bia'))?.includes('MESA-OK'), 5000)
+    // Lado a lado: os dois painéis na mesma altura, cada um com metade da largura
+    const side = await app.evaluate(`(() => {
+      const [a, b] = ['t-ana', 't-bia'].map(id => document.querySelector('.mesa [data-pane-id="' + id + '"]').getBoundingClientRect())
+      return Math.abs(a.top - b.top) < 2 && Math.abs(a.width - b.width) < 4 && a.width > 400
+    })()`)
+    await shot('mesa')
+    return {
+      ok: Boolean(open) && scale === 1 && away && Boolean(typed) && side,
+      detail: `abriu ${Boolean(open)}, escala ${scale}, aviso no mapa ${away}, digitou ${Boolean(typed)}, lado a lado ${side}`
+    }
+  })
+  await check('Mesa: arranjo em linhas, divisória e painel sozinho', async () => {
+    await app.evaluate(`document.querySelector('.mesa__layout[title="Linhas"]').click()`)
+    await sleep(700)
+    const stacked = await app.evaluate(`(() => {
+      const [a, b] = ['t-ana', 't-bia'].map(id => document.querySelector('.mesa [data-pane-id="' + id + '"]').getBoundingClientRect())
+      return b.top > a.bottom - 2 && Math.abs(a.left - b.left) < 2
+    })()`)
+    // Divisória: arrasta 120px para baixo e o de cima cresce
+    const gutter = await app.rect(`document.querySelector('.mesa__gutter--h')`)
+    const before = await app.rect(`document.querySelector('.mesa [data-pane-id="t-ana"]')`)
+    const mid = { x: gutter.x + gutter.w / 2, y: gutter.y + gutter.h / 2 }
+    await app.drag(mid, { x: mid.x, y: mid.y + 120 })
+    await sleep(300)
+    const after = await app.rect(`document.querySelector('.mesa [data-pane-id="t-ana"]')`)
+    const grew = after.h > before.h + 100
+    // Painel sozinho (Ctrl+Shift+F com o cursor nele) e de volta
+    await app.evaluate(`document.querySelector('.mesa [data-pane-id="t-ana"] .xterm-helper-textarea').focus()`)
+    await app.shortcut('F', 'KeyF', 70)
+    await sleep(600)
+    const max = await store(`s.mesa?.max`)
+    const hidden = await app.evaluate(`getComputedStyle(document.querySelector('.mesa [data-pane-id="t-bia"]')).visibility === 'hidden'`)
+    await app.shortcut('F', 'KeyF', 70)
+    await sleep(500)
+    const back = await store(`s.mesa?.max === null`)
+    await shot('mesa-linhas')
+    return {
+      ok: stacked && grew && max === 't-ana' && hidden && back,
+      detail: `empilhados ${stacked}, divisória ${Math.round(before.h)}→${Math.round(after.h)}px, sozinho ${max}, outro escondido ${hidden}, voltou ${back}`
+    }
+  })
+  await check('Mesa: Ctrl+Shift+M volta ao mapa e os terminais voltam aos nós', async () => {
+    await app.shortcut('M', 'KeyM', 77)
+    const closed = await waitFor(() => app.evaluate(`!document.querySelector('.mesa')`), 4000)
+    await sleep(500)
+    const back = await app.evaluate(`['t-ana', 't-bia'].every(id => !!document.querySelector('.react-flow__node[data-id="' + id + '"] .xterm'))`)
+    const kept = await waitFor(async () => (await app.text('Bia'))?.includes('MESA-OK'), 4000)
+    // A mesa lembra o arranjo do grupo
+    const saved = await app.evaluate(`Object.keys(localStorage).filter(k => k.startsWith('spacepart.mesa.')).map(k => JSON.parse(localStorage.getItem(k)).layout).join(',')`)
+    return {
+      ok: Boolean(closed) && back && Boolean(kept) && saved.includes('linhas'),
+      detail: `fechou ${Boolean(closed)}, nós de volta ${back}, histórico ${Boolean(kept)}, arranjo guardado ${saved}`
+    }
   })
   await check('arquivo solto no canvas vira nó com prévia; no terminal, digita o caminho', async () => {
     writeFileSync(P('proj', 'leia.md'), '# Leia\nconteudo-do-arquivo')
@@ -1118,19 +1187,19 @@ try {
     const refused = await app.waitText('Artista', 'Não achei o modelo "inexistente"')
     return { ok: listed && ckpt === 'AbsoluteReality-teste.safetensors' && refused, detail: `lista ${listed}, modelo ${ckpt}, recusa ${refused}` }
   })
-  await check('canvas afastado: gerador vira cartão com a imagem e o cartão do agente mostra a miniatura', async () => {
-    // Afasta pelo botão da barra (80% → abaixo de 60%, onde os nós viram cartões)
+  await check('canvas afastado: gerador continua mostrando a imagem, sem cartão', async () => {
+    // Afasta pelo botão da barra (80% → bem afastado)
     for (let i = 0; i < 3; i++) {
-      await app.evaluate(`document.querySelector('.toolbar__icon[title="Diminuir zoom"]').click()`)
+      await app.evaluate(`document.querySelector('.toolbar__icon[aria-label="Diminuir zoom"]').click()`)
       await sleep(350)
     }
-    const card = await waitFor(() => app.evaluate(`${app.nodeSel('Capa')}?.querySelector('.gen-card__title')?.textContent ?? document.querySelectorAll('.gen-card').length`), 5000)
-    const img = await app.evaluate(`!!document.querySelector('.gen-card__image img')`)
-    const thumb = await waitFor(() => app.evaluate(`!!document.querySelector('.agent-card__thumb')`), 5000)
+    const cards = await app.evaluate(`document.querySelectorAll('.gen-card, .agent-card').length`)
+    const img = await waitFor(() => app.evaluate(`!!${app.nodeSel('Capa')}?.querySelector('.gen-node__image')`), 5000)
+    const far = await app.evaluate(`document.querySelector('.space').classList.contains('is-far')`)
     await shot('gerador-afastado')
     await app.evaluate(`document.querySelector('.toolbar__zoom').click()`)
     await sleep(400)
-    return { ok: Boolean(card) && img && thumb, detail: `cartão ${card}, imagem ${img}, miniatura no agente ${thumb}` }
+    return { ok: cards === 0 && Boolean(img) && far, detail: `${cards} cartões, imagem no nó ${Boolean(img)}, afastado ${far}` }
   })
   await check('gerador: com o ComfyUI fora do ar, o nó explica o que fazer', async () => {
     await store(`s.setPrefs({ comfyUrl: 'http://127.0.0.1:9' })`)

@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/inter'
 import '@xterm/xterm/css/xterm.css'
 import '@xyflow/react/dist/style.css'
 import './styles/theme.css'
@@ -12,8 +13,12 @@ import './styles/flow.css'
 import './styles/acabamento.css'
 import './styles/gerador.css'
 import './styles/cartoes.css'
+import './styles/visual.css'
+import './styles/mesa.css'
+import './styles/movimento.css'
 import './styles/themes.css'
 import { App } from './App'
+import { syncMotionClass } from './motion'
 import { initWorkspace } from './store/persistence'
 import { useWorkspace } from './store/workspace'
 import { terminalText } from './terminal/TerminalView'
@@ -33,6 +38,9 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 )
+
+// Animações ligadas ou não (Configurações e "efeitos de animação" do Windows)
+syncMotionClass()
 
 // Quando o workspace estiver na tela, a janela principal pode aparecer
 initWorkspace().finally(() => requestAnimationFrame(() => requestAnimationFrame(() => window.spacepart.app.ready())))

@@ -6,7 +6,7 @@ import type { ChatEntry } from '@shared/ipc'
 const POLL_MS = 1500
 
 // Markdown das respostas vira HTML; o DOMPurify tira scripts e atributos perigosos antes de mostrar
-function renderMarkdown(text: string): string {
+export function renderMarkdown(text: string): string {
   const html = marked.parse(text, { async: false, gfm: true, breaks: true })
   return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] })
 }

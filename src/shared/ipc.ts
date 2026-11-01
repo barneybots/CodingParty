@@ -159,6 +159,8 @@ export interface Prefs {
   accent: AccentId
   terminalFont: string
   terminalSize: TerminalSizePref
+  // Animações da interface (o Windows com "efeitos de animação" desligados também desliga)
+  animations: boolean
   // A janela de Primeiros passos já apareceu (abre sozinha uma vez só)
   onboardingDone: boolean
   // Versão do visual em que as preferências foram gravadas (para migrar o tema uma vez só)
@@ -208,6 +210,7 @@ export const DEFAULT_PREFS: Prefs = {
   accent: 'branco',
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal',
+  animations: true,
   onboardingDone: false,
   visualVersion: VISUAL_VERSION,
   comfyUrl: 'http://127.0.0.1:8188',

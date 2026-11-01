@@ -54,5 +54,9 @@
     ${If} $SpImgRealState == ${BST_CHECKED}
       WriteRegStr HKCU "Software\SpacePart" "ImagensRealista" "1"
     ${EndIf}
+    ; O Windows guarda os ícones dos atalhos num cache: sem isto, quem atualiza continua vendo
+    ; o ícone antigo na barra de tarefas e na área de trabalho até reiniciar o computador
+    nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
+    Pop $0
   !macroend
 !endif

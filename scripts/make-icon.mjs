@@ -1,63 +1,69 @@
 // Gera build/icon.png (512px) e build/icon.ico (16–256px) desenhando o logo SpacePart
 // pixel a pixel, sem dependências. Mesma geometria de src/renderer/src/components/Logo.tsx
 // (coordenadas num quadro de 64 unidades). Uso: npm run icon
+//
+// O logo é a própria ideia do app: o espaço repartido em painéis, um agente em cada um.
+// Um painel alto em degradê (o agente em destaque, com o prompt), um claro e um vazado com
+// o ponto de estado. Nada de anéis ou órbitas, para não lembrar o átomo do Electron.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { deflateSync, crc32 } from 'node:zlib'
 
 const CYAN = [0x22, 0xe5, 0xff]
-const VIOLET = [0xa8, 0x55, 0xf7]
+const VIOLET = [0x8b, 0x5c, 0xf6]
 const PINK = [0xff, 0x2b, 0xd6]
-const BG = [0x0b, 0x0b, 0x16]
-
-const RING_A = 24
-const RING_B = 7.5
-const RING_HALF_WIDTH = 1.6
-const PLANET_R = 14
-const DOT_R = 3.4
-const ANGLE = (25 * Math.PI) / 180
+const LIGHT = [0xec, 0xec, 0xf2]
+const INK = [0x10, 0x10, 0x18]
+const BG = [0x12, 0x12, 0x18]
 
 const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t)
 const clamp01 = (t) => Math.min(1, Math.max(0, t))
 
-// Converte coordenadas do logo para o referencial do anel (que está girado -25°).
-function toRing(x, y) {
-  const dx = x - 32
-  const dy = y - 32
-  return [Math.cos(ANGLE) * dx - Math.sin(ANGLE) * dy, Math.sin(ANGLE) * dx + Math.cos(ANGLE) * dy]
+// Distância assinada até um retângulo de cantos arredondados (negativa dentro)
+function roundBox(x, y, x0, y0, x1, y1, r) {
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const qx = Math.abs(x - cx) - (x1 - x0) / 2 + r
+  const qy = Math.abs(y - cy) - (y1 - y0) / 2 + r
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
 }
 
-// Distância aproximada até a elipse do anel.
-function ringDistance(rx, ry) {
-  const f = (rx * rx) / (RING_A * RING_A) + (ry * ry) / (RING_B * RING_B) - 1
-  const g = 2 * Math.hypot(rx / (RING_A * RING_A), ry / (RING_B * RING_B))
-  return Math.abs(f / (g || 1e-6))
+// Distância até um segmento de reta
+function segment(x, y, ax, ay, bx, by) {
+  const dx = bx - ax
+  const dy = by - ay
+  const t = clamp01(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+  return Math.hypot(x - ax - dx * t, y - ay - dy * t)
 }
+
+const MAIN = [9, 11, 31, 53]
+const TOP = [35, 11, 55, 29]
+const BOTTOM = [35, 33, 55, 53]
+const RADIUS = 4.5
 
 // Cor do logo num ponto (ou null se não houver forma ali), respeitando a ordem das camadas.
 function logoColor(x, y) {
-  const [rx, ry] = toRing(x, y)
-  const ringColor = lerp(PINK, CYAN, clamp01((rx + RING_A) / (2 * RING_A)))
-  const onRing = ringDistance(rx, ry) < RING_HALF_WIDTH
-
-  let color = null
-  if (onRing && ry < 0) color = ringColor // metade de trás
-  if (Math.hypot(x - 32, y - 32) < PLANET_R) {
-    color = lerp(CYAN, VIOLET, clamp01((x - 18 + (y - 18)) / 56))
+  // Painel principal: degradê violeta → ciano, com o prompt ">_" escuro
+  if (roundBox(x, y, ...MAIN, RADIUS) < 0) {
+    const prompt = Math.min(segment(x, y, 15, 26, 21, 32), segment(x, y, 21, 32, 15, 38), segment(x, y, 23.5, 39, 27, 39))
+    if (prompt < 1.7) return INK
+    return lerp(VIOLET, CYAN, clamp01((x - MAIN[0] + (y - MAIN[1]) * 0.6) / 40))
   }
-  if (onRing && ry >= 0) color = ringColor // metade da frente
-  if (Math.hypot(rx + RING_A, ry) < DOT_R) color = PINK
-  if (Math.hypot(rx - RING_A, ry) < DOT_R) color = CYAN
-  return color
+  // Painel de cima: claro
+  if (roundBox(x, y, ...TOP, RADIUS) < 0) return LIGHT
+  // Painel de baixo: só o contorno e o ponto de estado
+  const d = roundBox(x, y, ...BOTTOM, RADIUS)
+  if (Math.abs(d + 1.2) < 1.2) return lerp(CYAN, LIGHT, 0.25)
+  if (Math.hypot(x - 45, y - 43) < 3.6) return PINK
+  return null
 }
 
-// Brilho neon ao redor das formas.
+// Brilho suave ao redor do painel em destaque e do ponto de estado.
 function glow(x, y) {
-  const [rx, ry] = toRing(x, y)
-  const dRing = Math.max(0, ringDistance(rx, ry) - RING_HALF_WIDTH)
-  const dPlanet = Math.max(0, Math.hypot(x - 32, y - 32) - PLANET_R)
-  const ringGlow = lerp(PINK, CYAN, clamp01((rx + RING_A) / (2 * RING_A))).map((c) => c * 0.45 * Math.exp(-dRing / 2.2))
-  const planetGlow = VIOLET.map((c) => c * 0.35 * Math.exp(-dPlanet / 3.5))
-  return ringGlow.map((c, i) => c + planetGlow[i])
+  const dMain = Math.max(0, roundBox(x, y, ...MAIN, RADIUS))
+  const dDot = Math.max(0, Math.hypot(x - 45, y - 43) - 3.6)
+  const mainGlow = lerp(VIOLET, CYAN, clamp01((x - 9) / 30)).map((c) => c * 0.28 * Math.exp(-dMain / 3))
+  const dotGlow = PINK.map((c) => c * 0.3 * Math.exp(-dDot / 2.5))
+  return mainGlow.map((c, i) => c + dotGlow[i])
 }
 
 function insideRoundedSquare(px, py, size, radius) {
@@ -78,7 +84,7 @@ function render(size) {
     for (let px = 0; px < size; px++) {
       const lx = toLogo(px + 0.5)
       const ly = toLogo(py + 0.5)
-      const bgVignette = 1 + 0.6 * Math.exp(-Math.hypot(lx - 32, ly - 26) / 22)
+      const bgVignette = 1 + 0.5 * Math.exp(-Math.hypot(lx - 32, ly - 18) / 26)
       const halo = glow(lx, ly)
       const base = BG.map((c, i) => Math.min(255, c * bgVignette + halo[i]))
 

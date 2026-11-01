@@ -1,0 +1,511 @@
+/* Modo Mesa: os agentes em grade, em tamanho real, ocupando a janela (ver canvas/MesaView.tsx).
+   Fica por cima do mapa (barras flutuantes e minimapa) e abaixo dos painéis laterais, do
+   Composer, dos menus e dos diálogos. */
+
+.mesa {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 58px var(--space-3) var(--space-3);
+  background: var(--bg);
+  animation: mesa-in var(--motion-base) var(--ease-out);
+}
+
+.mesa.is-closing {
+  pointer-events: none;
+  animation: mesa-out var(--motion-base) var(--ease-in-out) forwards;
+}
+
+@keyframes mesa-in {
+  from {
+    background: transparent;
+  }
+}
+
+@keyframes mesa-out {
+  to {
+    background: transparent;
+  }
+}
+
+/* ---------- Barra da mesa ---------- */
+.mesa__bar {
+  flex: none;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.mesa.is-closing .mesa__bar,
+.mesa.is-closing .mesa-side {
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+
+.mesa__bar-icon {
+  color: var(--text-muted);
+}
+
+.mesa__title {
+  font-size: var(--text-md);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.mesa__summary {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.mesa__working {
+  color: var(--text);
+}
+
+.mesa__waiting {
+  color: var(--state-attention);
+  font-weight: 600;
+}
+
+.mesa__layouts {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.mesa__layout {
+  width: 30px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.mesa__layout:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.mesa__layout.is-active {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
+.mesa__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  margin-left: var(--space-1);
+}
+
+/* ---------- Grade ---------- */
+.mesa__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.mesa__board {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  /* Os painéis têm meio espaço de cada lado: assim as bordas de fora encostam na barra */
+  margin: -4px;
+}
+
+.mesa-pane {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--term-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition:
+    left var(--motion-slow) var(--ease-out),
+    top var(--motion-slow) var(--ease-out),
+    width var(--motion-slow) var(--ease-out),
+    height var(--motion-slow) var(--ease-out),
+    border-color var(--motion-base),
+    box-shadow var(--motion-base);
+}
+
+/* Arrastando uma divisória, o painel acompanha o mouse sem atraso */
+.mesa__board.is-resizing .mesa-pane {
+  transition: none;
+}
+
+.mesa__board.is-resizing {
+  cursor: inherit;
+  user-select: none;
+}
+
+.mesa-pane:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border-strong));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
+    var(--shadow-md);
+}
+
+.mesa-pane.is-max {
+  z-index: 3;
+}
+
+.mesa-pane.is-swap-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.mesa-pane--attention {
+  border-color: color-mix(in srgb, var(--state-attention) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--state-attention) 35%, transparent);
+}
+
+.mesa-pane--off {
+  border-style: dashed;
+}
+
+/* Cabeçalho do painel: arrasta para trocar de lugar */
+.mesa-pane__header {
+  position: relative;
+  flex: none;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  background: var(--panel-header);
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+}
+
+.mesa-pane__header:active {
+  cursor: grabbing;
+}
+
+/* Trabalhando: uma faixa corre embaixo do cabeçalho */
+.mesa-pane--working .mesa-pane__header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--agent-color), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: pane-working 1.8s var(--ease-in-out) infinite;
+}
+
+@keyframes pane-working {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+
+.mesa-pane__grip {
+  flex: none;
+  color: var(--text-dim);
+  opacity: 0.6;
+}
+
+.mesa-pane__header:hover .mesa-pane__grip {
+  opacity: 1;
+}
+
+.mesa-pane__glyph {
+  flex: none;
+  color: var(--agent-color);
+}
+
+.mesa-pane__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mesa-pane__rename {
+  width: 160px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.mesa-pane__state {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.mesa-pane__state--working {
+  color: var(--text);
+}
+
+.mesa-pane__state--attention {
+  font-weight: 600;
+  color: var(--state-attention);
+}
+
+.mesa-pane__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mesa-pane__kind {
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* Painéis estreitos: as ações e os detalhes cedem lugar ao nome */
+@container (max-width: 520px) {
+  .mesa-pane__meta,
+  .mesa-pane__state {
+    display: none;
+  }
+}
+
+.mesa-pane {
+  container-type: inline-size;
+}
+
+.mesa-pane .term-node__body {
+  padding: var(--space-3) var(--space-1) var(--space-1) var(--space-3);
+}
+
+.mesa-pane .chat-view {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Divisórias */
+.mesa__gutter {
+  position: absolute;
+  z-index: 4;
+}
+
+.mesa__gutter--v {
+  width: 10px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+}
+
+.mesa__gutter--h {
+  height: 10px;
+  transform: translateY(-50%);
+  cursor: row-resize;
+}
+
+.mesa__gutter::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+
+.mesa__gutter--v::after {
+  top: 25%;
+  bottom: 25%;
+  left: 4px;
+  width: 2px;
+}
+
+.mesa__gutter--h::after {
+  left: 25%;
+  right: 25%;
+  top: 4px;
+  height: 2px;
+}
+
+.mesa__gutter:hover::after,
+.mesa__board.is-resizing .mesa__gutter::after {
+  opacity: 0.7;
+}
+
+/* ---------- Lado: notas e quadros do grupo ---------- */
+.mesa-side {
+  flex: none;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  animation: side-in var(--motion-base) var(--ease-out);
+}
+
+@keyframes side-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+.mesa-side__header {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  font-weight: 650;
+  border-bottom: 1px solid var(--border);
+}
+
+.mesa-side__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  user-select: text;
+}
+
+.mesa-side__empty {
+  margin: var(--space-4) 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.mesa-side__card {
+  padding: var(--space-3);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.mesa-side__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+  font-weight: 650;
+}
+
+.mesa-side__title svg {
+  color: var(--text-muted);
+}
+
+.mesa-side__note {
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.mesa-side__stage + .mesa-side__stage {
+  margin-top: var(--space-3);
+}
+
+.mesa-side__stage-name {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.mesa-side__count {
+  margin-left: var(--space-1);
+  font-weight: 500;
+}
+
+.mesa-side__task {
+  padding: 6px var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.mesa-side__task-id {
+  color: var(--text-dim);
+}
+
+/* ---------- Botão Mesa no cabeçalho do grupo ---------- */
+.group-node__mesa {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: filter var(--motion-fast);
+}
+
+.group-node__mesa:hover {
+  filter: brightness(1.12);
+}
+
+/* Com o mapa afastado o botão continua do tamanho de tela, para ser fácil de achar */
+.space.is-far .group-node__mesa {
+  height: calc(24px / var(--canvas-zoom));
+  padding: 0 calc(8px / var(--canvas-zoom));
+  gap: calc(5px / var(--canvas-zoom));
+  font-size: calc(12px / var(--canvas-zoom));
+  border-radius: calc(6px / var(--canvas-zoom));
+}
+
+.space.is-far .group-node__mesa svg {
+  width: calc(14px / var(--canvas-zoom));
+  height: calc(14px / var(--canvas-zoom));
+}
+
+/* Mapa coberto pela mesa: não precisa ser desenhado */
+.space.is-covered .react-flow,
+.space.is-covered .draw-layer {
+  visibility: hidden;
+}

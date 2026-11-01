@@ -1,11 +1,14 @@
 import { useReactFlow, useViewport } from '@xyflow/react'
 import { Icon, type IconName } from '../components/Icon'
+import { motionOn } from '../motion'
 import { useWorkspace, type AppNode } from '../store/workspace'
-import { fitAll, viewportCenter } from './actions'
+import { currentTerminalId, fitAll, viewportCenter } from './actions'
+import { openMesaSmart } from './MesaView'
 
-function ToolButton({ icon, title, onClick }: { icon: IconName; title: string; onClick(): void }): React.JSX.Element {
+// A dica aparece logo abaixo (ou acima, nas barras de baixo) com o nome e o atalho
+function ToolButton({ icon, title, onClick, tipAbove }: { icon: IconName; title: string; onClick(): void; tipAbove?: boolean }): React.JSX.Element {
   return (
-    <button className="toolbar__icon" title={title} aria-label={title} onClick={onClick}>
+    <button className="toolbar__icon" data-tip={title} data-tip-pos={tipAbove ? 'top' : undefined} aria-label={title} onClick={onClick}>
       <Icon name={icon} size={17} />
     </button>
   )
@@ -19,7 +22,7 @@ export function Toolbar(): React.JSX.Element {
 
   return (
     <div className="toolbar">
-      <button className="toolbar__button toolbar__button--primary" title="Novo agente · Ctrl+Shift+T" onClick={() => ws.openNewAgentDialog()}>
+      <button className="toolbar__button toolbar__button--primary" data-tip="Novo agente · Ctrl+Shift+T" onClick={() => ws.openNewAgentDialog()}>
         <Icon name="plus" size={16} /> Agente
       </button>
       <ToolButton icon="team" title="Equipe pronta" onClick={() => ws.setTeamsDialogOpen(true)} />
@@ -33,6 +36,7 @@ export function Toolbar(): React.JSX.Element {
       <ToolButton icon="board" title="Novo quadro de tarefas (fluxo)" onClick={() => ws.addBoard(viewportCenter(rf))} />
       <ToolButton icon="image" title="Novo gerador de imagens (ComfyUI)" onClick={() => ws.addGenerator(viewportCenter(rf))} />
       <span className="toolbar__divider" />
+      <ToolButton icon="mesa" title="Abrir na Mesa: agentes em grade, tamanho real · Ctrl+Shift+M" onClick={() => openMesaSmart(currentTerminalId())} />
       <ToolButton icon="search" title="Paleta de comandos · Ctrl+Shift+P" onClick={() => ws.setPaletteOpen(true)} />
     </div>
   )
@@ -45,12 +49,12 @@ export function ZoomBar(): React.JSX.Element {
 
   return (
     <div className="toolbar zoombar">
-      <ToolButton icon="minus" title="Diminuir zoom" onClick={() => rf.zoomOut({ duration: 200 })} />
-      <button className="toolbar__zoom" title="Zoom 100%" onClick={() => rf.zoomTo(1, { duration: 200 })}>
+      <ToolButton icon="minus" title="Diminuir zoom" tipAbove onClick={() => rf.zoomOut({ duration: motionOn() ? 200 : 0 })} />
+      <button className="toolbar__zoom" data-tip="Zoom 100%" data-tip-pos="top" onClick={() => rf.zoomTo(1, { duration: motionOn() ? 200 : 0 })}>
         {Math.round(zoom * 100)}%
       </button>
-      <ToolButton icon="plus" title="Aumentar zoom" onClick={() => rf.zoomIn({ duration: 200 })} />
-      <ToolButton icon="fit" title="Visão geral · Ctrl+Shift+0" onClick={() => fitAll(rf)} />
+      <ToolButton icon="plus" title="Aumentar zoom" tipAbove onClick={() => rf.zoomIn({ duration: motionOn() ? 200 : 0 })} />
+      <ToolButton icon="fit" title="Visão geral · Ctrl+Shift+0" tipAbove onClick={() => fitAll(rf)} />
     </div>
   )
 }

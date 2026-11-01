@@ -59,6 +59,11 @@
 
   --error-text: #b4232a;
 
+  --note-bg: #f6edc0;
+  --note-header: #efe2a6;
+  --note-text: #2e2a17;
+  --note-accent: #b8860b;
+
   --agent-claude: #c2582f;
   --agent-codex: #3f62b5;
   --agent-opencode: #52525b;

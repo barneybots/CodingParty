@@ -1,0 +1,641 @@
+/* Visual 0.5: acabamento profissional por cima da base (tokens de theme.css).
+   Nós com cabeçalho limpo, estados claros, etiquetas legíveis no mapa afastado, ligações
+   discretas, notas que não ofuscam e dicas nos botões. Carregado depois de acabamento.css e
+   cartoes.css: estas regras valem sobre as de lá. */
+
+/* ---------- Base ---------- */
+body {
+  font-size: var(--text-base);
+  -webkit-font-smoothing: antialiased;
+  /* Inter: dígitos de mesma largura (contadores e porcentagens não "pulam") */
+  font-feature-settings: 'cv11', 'tnum';
+  letter-spacing: -0.003em;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* Barras de rolagem finas e discretas em todo o app */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* ---------- Nó do agente ---------- */
+.term-node {
+  container-type: inline-size;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+
+.term-node .node-header {
+  position: relative;
+  height: 36px;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-3);
+  background: var(--panel-header);
+  border-bottom: 1px solid var(--border);
+}
+
+.node-glyph {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--agent-color);
+  background: color-mix(in srgb, var(--agent-color) 12%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.term-node .node-title {
+  flex: 0 1 auto;
+  min-width: 40px;
+  font-size: var(--text-md);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* Modelo, papel, máquina e pasta: texto discreto, sem caixas; clicáveis continuam clicáveis */
+.node-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.node-meta .model-chip,
+.node-meta .role-chip,
+.node-meta .host-chip {
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.node-meta .model-chip:hover,
+.node-meta .role-chip:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.node-meta .model-chip--default,
+.node-meta .role-chip--empty {
+  color: var(--text-dim);
+}
+
+.node-meta .node-cwd {
+  padding: 0 6px;
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.node-meta .node-cwd::before {
+  content: '';
+}
+
+/* Nó estreito: a pasta sai primeiro, depois o resto dos detalhes */
+@container (max-width: 560px) {
+  .node-meta .node-cwd {
+    display: none;
+  }
+}
+
+@container (max-width: 440px) {
+  .node-meta {
+    display: none;
+  }
+}
+
+.narrow-chip {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border: none;
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- Estados ---------- */
+/* Trabalhando: uma faixa corre embaixo do cabeçalho, na cor do agente */
+.term-node--working .node-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--agent-color), transparent) no-repeat;
+  background-size: 40% 100%;
+  animation: pane-working 1.8s var(--ease-in-out) infinite;
+}
+
+.term-node.is-working:not(.is-selected):not(:focus-within) {
+  border-color: color-mix(in srgb, var(--agent-color) 40%, var(--border-strong));
+}
+
+/* Esperando você: borda âmbar e um brilho (acende com a transição do .term-node) */
+.term-node.needs-attention:not(.is-selected):not(:focus-within) {
+  border-color: var(--state-attention);
+  box-shadow:
+    0 0 0 1px var(--state-attention),
+    0 0 28px color-mix(in srgb, var(--state-attention) 26%, transparent);
+}
+
+/* O ponto de estado pulsa enquanto espera */
+.status-dot--attention {
+  animation: attention-ring 1.8s var(--ease-out) infinite;
+}
+
+@keyframes attention-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--state-attention) 60%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+.term-node--off .node-header {
+  opacity: 0.7;
+}
+
+.term-node--off .node-glyph {
+  filter: grayscale(1);
+}
+
+.term-node:focus-within,
+.term-node.is-selected {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--shadow-md);
+}
+
+/* Ponto de estado com as cores de estado */
+.status-dot--attention {
+  background: var(--state-attention);
+}
+
+/* ---------- Etiquetas no mapa afastado ---------- */
+/* Acima de cada agente, em tamanho de tela: nome e estado legíveis em qualquer zoom.
+   Aparecem só com o mapa afastado (ver FAR_ZOOM em Canvas.tsx). */
+.node-tag {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  gap: calc(6px / var(--canvas-zoom));
+  max-width: max(100%, calc(320px / var(--canvas-zoom)));
+  margin-bottom: calc(6px / var(--canvas-zoom));
+  padding: calc(4px / var(--canvas-zoom)) calc(10px / var(--canvas-zoom)) calc(4px / var(--canvas-zoom)) calc(8px / var(--canvas-zoom));
+  font-size: calc(13px / var(--canvas-zoom));
+  line-height: 1.25;
+  white-space: nowrap;
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: calc(1px / var(--canvas-zoom)) solid var(--border-strong);
+  border-radius: calc(8px / var(--canvas-zoom));
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+}
+
+.space.is-far .node-tag {
+  display: inline-flex;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+
+.node-tag .status-dot {
+  flex: none;
+  width: calc(8px / var(--canvas-zoom));
+  height: calc(8px / var(--canvas-zoom));
+}
+
+.node-tag__glyph {
+  flex: none;
+  width: calc(14px / var(--canvas-zoom));
+  height: calc(14px / var(--canvas-zoom));
+  color: var(--agent-color);
+}
+
+.node-tag__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 650;
+}
+
+.node-tag__state {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.node-tag--working {
+  border-color: color-mix(in srgb, var(--agent-color) 55%, var(--border-strong));
+}
+
+.node-tag--working .node-tag__state {
+  color: var(--text);
+}
+
+.node-tag--attention {
+  border-color: var(--state-attention);
+}
+
+.node-tag--attention .node-tag__state {
+  font-weight: 650;
+  color: var(--state-attention);
+}
+
+/* Com o mapa afastado, os cabeçalhos dos nós são ilegíveis: as etiquetas falam por eles */
+.space.is-far .term-node .node-header > :not(.status-dot):not(.node-glyph) {
+  visibility: hidden;
+}
+
+/* ---------- Ligações ---------- */
+/* Etiqueta discreta: um ponto no meio; o tipo por extenso com o mouse em cima ou selecionada */
+.edge-badge--quiet .edge-badge__pill {
+  width: 10px;
+  height: 10px;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  color: transparent;
+  background: var(--edge-color);
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+  transition:
+    width var(--motion-fast) var(--ease-out),
+    height var(--motion-fast) var(--ease-out);
+}
+
+.edge-badge--quiet:hover .edge-badge__pill {
+  width: auto;
+  height: auto;
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+}
+
+/* ---------- Notas ---------- */
+.note-node {
+  background: var(--note-bg);
+  border: 1px solid color-mix(in srgb, var(--note-accent) 28%, var(--border-strong));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.note-node .node-header {
+  position: relative;
+  background: var(--note-header);
+  border-bottom: 1px solid color-mix(in srgb, var(--note-accent) 18%, transparent);
+}
+
+/* Uma faixa âmbar no alto lembra o post-it, sem ofuscar */
+.note-node .node-header::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--note-accent);
+  opacity: 0.85;
+}
+
+.note-node .note-icon {
+  color: var(--note-accent);
+}
+
+.note-node .node-header .icon-button:hover {
+  background: color-mix(in srgb, var(--note-text) 10%, transparent);
+}
+
+.note-node:focus-within,
+.note-node.is-selected {
+  border-color: var(--note-accent);
+  box-shadow:
+    0 0 0 1px var(--note-accent),
+    var(--shadow-md);
+}
+
+/* ---------- Grupos ---------- */
+.group-node__header {
+  gap: var(--space-2);
+}
+
+.group-node__count {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* ---------- Dicas dos botões (no lugar da dica lenta do Windows) ---------- */
+[data-tip] {
+  position: relative;
+}
+
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  z-index: 60;
+  padding: 5px 9px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  transform: translate(-50%, -4px);
+  pointer-events: none;
+  transition:
+    opacity var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+[data-tip-pos='top']::after {
+  top: auto;
+  bottom: calc(100% + 10px);
+  transform: translate(-50%, 4px);
+}
+
+/* Na beirada direita a dica abre para a esquerda, para não sair da janela */
+[data-tip-pos='left']::after {
+  left: auto;
+  right: 0;
+  transform: translate(0, -4px);
+}
+
+[data-tip]:hover::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition-delay: 350ms;
+}
+
+[data-tip-pos='left']:hover::after {
+  transform: translate(0, 0);
+}
+
+/* ---------- Barras flutuantes ---------- */
+.toolbar,
+.hud {
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
+}
+
+.toolbar__icon,
+.hud__button {
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.toolbar__icon:active,
+.hud__button:active,
+.toolbar__button:active {
+  transform: scale(0.94);
+}
+
+/* ---------- Diálogos e menus ---------- */
+.dialog {
+  border-radius: var(--radius-xl);
+}
+
+.menu {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+
+.menu__item {
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast);
+}
+
+/* ---------- Quadro de tarefas: letra maior para ler sem aproximar ---------- */
+.task-card__title {
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+/* ---------- Atenção no HUD: lista de quem espera você ---------- */
+.attention-center {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+
+.attention-center__button {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  color: var(--state-attention);
+  background: color-mix(in srgb, var(--state-attention) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-attention) 40%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  animation: attention-pop var(--motion-slow) var(--ease-spring);
+}
+
+.attention-center__button:hover {
+  background: color-mix(in srgb, var(--state-attention) 22%, transparent);
+}
+
+@keyframes attention-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.attention-center__list {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 30;
+  width: 320px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: var(--space-1);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  animation: pop-in var(--motion-base) var(--ease-out);
+  transform-origin: top left;
+}
+
+.attention-center__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.attention-center__item:hover {
+  background: var(--hover);
+}
+
+.attention-center__glyph {
+  flex: none;
+  color: var(--agent-color);
+}
+
+.attention-center__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attention-center__name {
+  font-weight: 650;
+}
+
+.attention-center__detail {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.attention-center__since {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+}
+
+/* ---------- Painel Equipe: busca, filtros e Mesa por grupo ---------- */
+.team-panel__search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--space-3) var(--space-2);
+  padding: 0 var(--space-2);
+  height: 32px;
+  color: var(--text-dim);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--motion-fast);
+}
+
+.team-panel__search:focus-within {
+  border-color: var(--accent);
+}
+
+.team-panel__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+.team-panel__input::placeholder {
+  color: var(--text-dim);
+}
+
+button.team-panel__total {
+  font: inherit;
+  font-size: var(--text-xs);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+button.team-panel__total:hover {
+  background: var(--hover);
+}
+
+button.team-panel__total.is-active {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.team-panel__total--attention.is-active {
+  color: #1a1206;
+  background: var(--state-attention);
+  border-color: var(--state-attention);
+}
+
+.team-panel__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.team-panel__mesa {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-transform: uppercase;
+}
+
+.team-panel__mesa:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+  background: var(--hover);
+}

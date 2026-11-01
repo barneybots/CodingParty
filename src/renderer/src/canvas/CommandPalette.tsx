@@ -6,7 +6,8 @@ import { terminalsInside, useWorkspace, type AppNode } from '../store/workspace'
 import { cycleWorkspace, ensureRole, switchWorkspace } from '../store/persistence'
 import { openPartituraFile } from './PartituraDialogs'
 import { fold } from '../composer/mentions'
-import { fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
+import { currentTerminalId, fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
+import { closeMesa, openMesaForGroup, openMesaSmart } from './MesaView'
 
 interface Command {
   id: string
@@ -64,6 +65,9 @@ function Palette(): React.JSX.Element {
       { id: 'draw-pen', group: 'Desenhar', label: 'Caneta', run: () => ws.setDrawTool('pen') },
       { id: 'draw-text', group: 'Desenhar', label: 'Texto', run: () => ws.setDrawTool('text') },
       { id: 'overview', group: 'Ver', label: 'Visão geral', hint: 'Ctrl+Shift+0', run: () => fitAll(rf) },
+      useWorkspace.getState().mesa
+        ? { id: 'mesa', group: 'Ver', label: 'Voltar ao mapa', hint: 'Ctrl+Shift+M', run: () => closeMesa() }
+        : { id: 'mesa', group: 'Ver', label: 'Abrir na Mesa (agentes em grade, tamanho real)', hint: 'Ctrl+Shift+M', run: () => openMesaSmart(currentTerminalId()) },
       { id: 'roles', group: 'Papéis', label: 'Gerenciar papéis', run: () => ws.setRolesDialogOpen(true) },
       { id: 'settings', group: 'App', label: 'Configurações', run: () => ws.setSettingsOpen(true) },
       { id: 'onboarding', group: 'App', label: 'Primeiros passos: agentes instalados', run: () => ws.setOnboardingOpen(true) },
@@ -100,6 +104,11 @@ function Palette(): React.JSX.Element {
             hint: 'Composer',
             run: () => ws.openComposer(n.id)
           }
+        )
+      } else if (n.type === 'frame' && terminalsInside(n, nodes).length) {
+        list.push(
+          { id: `go-${n.id}`, group: 'Grupos', label: `Ir para ${n.data.title}`, run: () => focusNode(rf, n.id) },
+          { id: `mesa-${n.id}`, group: 'Grupos', label: `Abrir ${n.data.title} na Mesa`, hint: 'Mesa', run: () => openMesaForGroup(n.id) }
         )
       } else if (n.type !== 'shape') {
         list.push({

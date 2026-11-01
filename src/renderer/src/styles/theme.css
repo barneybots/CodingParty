@@ -46,10 +46,12 @@
   --term-text: #e4e4e7;
   --term-cursor: var(--accent-on-dark);
 
-  /* Notas: post-it amarelo claro em todos os temas, a única cor forte do canvas */
-  --note-bg: #f2e6a7;
-  --note-header: #eadc93;
-  --note-text: #2e2a17;
+  /* Notas: cartão escuro com um toque âmbar (o post-it amarelo ofuscava no canvas escuro);
+     o tema Claro volta ao amarelo, que lá combina */
+  --note-bg: #1f1d17;
+  --note-header: #27241b;
+  --note-text: #e9e3cc;
+  --note-accent: #e2b64f;
 
   --error-text: #ffb4b6;
 
@@ -68,12 +70,46 @@
   --agent-zcode: #b59cf5;
   --agent-shell: #a1a1a9;
 
-  --radius-sm: 5px;
+  --radius-sm: 6px;
   --radius: 8px;
-  --radius-lg: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Espaçamento: degraus de 4px. Toda margem e todo espaço interno sai daqui. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Tipografia: poucos tamanhos, sempre os mesmos */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+
+  /* Movimento (ver src/renderer/src/motion.ts, com os mesmos valores) */
+  --motion-fast: 120ms;
+  --motion-base: 220ms;
+  --motion-slow: 380ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Estados dos agentes: as mesmas cores no mapa, na mesa, nos painéis e no minimapa */
+  --state-working: var(--accent);
+  --state-attention: var(--warning);
+  --state-off: var(--text-dim);
+  --state-error: var(--danger);
 
   --titlebar-h: 40px;
 
-  --font-ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  /* Inter vem junto com o app (não depende do que está instalado) */
+  --font-ui: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
 }

@@ -163,6 +163,17 @@ interface DialogState {
 export type AgentStatus = 'working' | 'idle'
 // Modo foco: painel ao lado do canvas ou a tela toda
 export type FocusLayout = 'panel' | 'full'
+// Modo Mesa: os agentes em grade, em tamanho real (sem o zoom do canvas)
+export type MesaLayout = 'auto' | 'colunas' | 'linhas' | 'destaque'
+export interface Mesa {
+  // Grupo de onde vieram os agentes (sem grupo: a seleção ou o workspace inteiro)
+  groupId?: string
+  title: string
+  ids: string[]
+  layout: MesaLayout
+  // Painel aberto sozinho, ocupando a mesa toda
+  max: string | null
+}
 // Painel lateral à direita: uma aba por vez
 export type SidePanel = 'activity' | 'team' | 'economy' | 'brain'
 
@@ -193,6 +204,7 @@ interface WorkspaceState {
   // Terminal aberto grande, fora do canvas (modo foco)
   focused: string | null
   focusLayout: FocusLayout
+  mesa: Mesa | null
   // Quadro com o editor de fluxo aberto
   flowEditor: string | null
   // Grupo sendo salvo como equipe pronta
@@ -298,6 +310,9 @@ interface WorkspaceState {
   clearAttention(id: string): void
   setFocused(id: string | null): void
   setFocusLayout(layout: FocusLayout): void
+  openMesa(ids: string[], options?: { groupId?: string; title?: string; layout?: MesaLayout }): void
+  setMesa(patch: Partial<Mesa>): void
+  closeMesa(): void
   setFlowEditor(boardId: string | null): void
   setSaveTeamFrom(groupId: string | null): void
   setTeamPanelOpen(open: boolean): void
@@ -425,6 +440,21 @@ function terminalsInside(group: AppNode, nodes: AppNode[]): TerminalFlowNode[] {
 
 export { terminalsInside }
 
+// Tira da mesa os terminais que saíram do canvas (sem nenhum, a mesa fecha)
+function withoutMesa(mesa: Mesa | null, gone: Set<string>): Mesa | null {
+  if (!mesa) return null
+  const ids = mesa.ids.filter((id) => !gone.has(id))
+  if (!ids.length) return null
+  return { ...mesa, ids, max: gone.has(mesa.max ?? '') ? null : mesa.max }
+}
+
+// Onde o terminal está aberto fora do canvas: no modo foco ou na mesa
+export function openElsewhere(s: { focused: string | null; mesa: Mesa | null }, id: string): 'focus' | 'mesa' | null {
+  if (s.focused === id) return 'focus'
+  if (s.mesa?.ids.includes(id)) return 'mesa'
+  return null
+}
+
 // Ligação nova entre dois nós, saindo do lado voltado para o outro
 function edgeBetween(na: AppNode, nb: AppNode): Edge {
   const center = (n: AppNode): XYPosition => ({ x: n.position.x + nodeSize(n).width / 2, y: n.position.y + nodeSize(n).height / 2 })
@@ -465,6 +495,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   attention: {},
   focused: null,
   focusLayout: 'panel',
+  mesa: null,
   flowEditor: null,
   saveTeamFrom: null,
   teamPanelOpen: false,
@@ -496,6 +527,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       name: ws?.name ?? fallbackName,
       floor: ws?.floor,
       focused: null,
+      mesa: null,
       drawTool: 'select',
       viewport: ws?.viewport ?? { x: 0, y: 0, zoom: 1 },
       lastCwd: ws?.settings.lastCwd,
@@ -1036,6 +1068,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       edges: get().edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
       drafts,
       focused: gone.has(get().focused ?? '') ? null : get().focused,
+      mesa: withoutMesa(get().mesa, gone),
       composerTarget: gone.has(get().composerTarget ?? '') ? null : get().composerTarget
     })
   },
@@ -1160,12 +1193,46 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   setFocused(focused) {
+    // Terminal que está na mesa: "abrir grande" é ocupar a mesa toda
+    const mesa = get().mesa
+    if (focused && mesa?.ids.includes(focused)) {
+      set({ mesa: { ...mesa, max: focused } })
+      get().clearAttention(focused)
+      return
+    }
     set({ focused })
     if (focused) get().clearAttention(focused)
   },
 
   setFocusLayout(focusLayout) {
     set({ focusLayout })
+  },
+
+  // O mesmo processo não pode estar em dois lugares: abrir a mesa fecha o modo foco
+  openMesa(ids, options = {}) {
+    const terminals = new Set(get().nodes.filter((n) => n.type === 'terminal').map((n) => n.id))
+    const valid = [...new Set(ids)].filter((id) => terminals.has(id))
+    if (!valid.length) return
+    set({
+      focused: null,
+      mesa: {
+        groupId: options.groupId,
+        title: options.title ?? 'Mesa',
+        ids: valid,
+        layout: options.layout ?? 'auto',
+        max: null
+      }
+    })
+    for (const id of valid) get().clearAttention(id)
+  },
+
+  setMesa(patch) {
+    const mesa = get().mesa
+    if (mesa) set({ mesa: { ...mesa, ...patch } })
+  },
+
+  closeMesa() {
+    set({ mesa: null })
   },
 
   setFlowEditor(flowEditor) {
