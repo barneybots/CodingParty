@@ -80,6 +80,8 @@ const api = {
     remove: (id: string, removeWorktrees = false): Promise<string[]> =>
       ipcRenderer.invoke(IPC.workspaceDelete, id, removeWorktrees),
     load: (id: string): Promise<WorkspaceFile | null> => ipcRenderer.invoke(IPC.workspaceLoad, id),
+    // Lê outro workspace sem abrir (visão dos andares)
+    peek: (id: string): Promise<WorkspaceFile | null> => ipcRenderer.invoke(IPC.workspacePeek, id),
     save: (id: string, ws: WorkspaceFile): void => ipcRenderer.send(IPC.workspaceSave, id, ws),
     // Usado ao fechar a janela, quando não dá tempo de esperar uma gravação assíncrona
     saveSync: (id: string, ws: WorkspaceFile): void => {

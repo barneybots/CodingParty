@@ -1,4 +1,4 @@
-// Cliente do AgentBus do SpacePart, usado pela CLI e pelo servidor MCP.
+// Cliente do AgentBus do CodingParty, usado pela CLI e pelo servidor MCP.
 'use strict'
 
 const net = require('node:net')
@@ -11,7 +11,7 @@ class BusError extends Error {}
 function request(cmd, args, timeoutMs = TIMEOUT_MS) {
   const { SPACEPART_BUS: bus, SPACEPART_TOKEN: token, SPACEPART_TERMINAL_ID: from } = process.env
   if (!bus || !token || !from) {
-    return Promise.reject(new BusError('este comando só funciona dentro de um terminal do SpacePart.'))
+    return Promise.reject(new BusError('este comando só funciona dentro de um terminal do CodingParty.'))
   }
 
   return new Promise((resolve, reject) => {
@@ -19,7 +19,7 @@ function request(cmd, args, timeoutMs = TIMEOUT_MS) {
     let response = ''
     const timer = setTimeout(() => {
       socket.destroy()
-      reject(new BusError('o SpacePart não respondeu.'))
+      reject(new BusError('o CodingParty não respondeu.'))
     }, timeoutMs)
 
     socket.setEncoding('utf8')
@@ -27,7 +27,7 @@ function request(cmd, args, timeoutMs = TIMEOUT_MS) {
     socket.on('data', (chunk) => (response += chunk))
     socket.on('error', () => {
       clearTimeout(timer)
-      reject(new BusError('não foi possível falar com o SpacePart. O app está aberto?'))
+      reject(new BusError('não foi possível falar com o CodingParty. O app está aberto?'))
     })
     socket.on('end', () => {
       clearTimeout(timer)
@@ -35,7 +35,7 @@ function request(cmd, args, timeoutMs = TIMEOUT_MS) {
       try {
         reply = JSON.parse(response)
       } catch {
-        return reject(new BusError('resposta inválida do SpacePart.'))
+        return reject(new BusError('resposta inválida do CodingParty.'))
       }
       if (reply.ok) resolve(reply.output)
       else reject(new BusError(reply.error))

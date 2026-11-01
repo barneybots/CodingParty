@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { format } from 'node:util'
 import { app } from 'electron'
 
-// Registro de erros em %APPDATA%\SpacePart\logs\spacepart.log, para investigar problemas
+// Registro de erros em %APPDATA%\CodingParty\logs\spacepart.log, para investigar problemas
 // depois. Guarda também a versão anterior (spacepart.old.log) quando passa de 1 MB.
 
 const MAX_BYTES = 1024 * 1024
@@ -38,5 +38,5 @@ export function installLogging(): void {
   process.on('unhandledRejection', (reason) => writeLog('ERRO', 'Promise rejeitada sem tratamento:', reason))
   app.on('render-process-gone', (_e, _wc, details) => writeLog('ERRO', 'A interface caiu:', details))
   app.on('child-process-gone', (_e, details) => writeLog('ERRO', 'Um processo do app caiu:', details))
-  writeLog('INFO', `SpacePart ${app.getVersion()} iniciado`)
+  writeLog('INFO', `CodingParty ${app.getVersion()} iniciado`)
 }

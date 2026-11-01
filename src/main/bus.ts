@@ -143,7 +143,7 @@ export class AgentBus {
       const first = b.stages[0]
       const orphans = first ? b.tasks.filter((task) => !b.stages.some((s) => s.id === task.stage)) : []
       if (orphans.length === 0) continue
-      for (const task of orphans) moveTask(b, task, first, 'SpacePart', 'a etapa dela foi tirada do fluxo')
+      for (const task of orphans) moveTask(b, task, first, 'CodingParty', 'a etapa dela foi tirada do fluxo')
       this.boardChanged(b)
     }
   }
@@ -192,10 +192,10 @@ export class AgentBus {
     } catch {
       return fail('Requisição inválida.')
     }
-    if (req.token !== this.token) return fail('Token inválido. Rode o comando dentro de um terminal do SpacePart.')
+    if (req.token !== this.token) return fail('Token inválido. Rode o comando dentro de um terminal do CodingParty.')
 
     const found = this.locate(req.from)
-    if (!found) return fail('Este terminal não está no canvas do SpacePart.')
+    if (!found) return fail('Este terminal não está no canvas do CodingParty.')
     const { me, topology } = found
     const args = Array.isArray(req.args) ? req.args.map(String) : []
 
@@ -418,7 +418,7 @@ export class AgentBus {
   // ---------- Gerador de imagens ----------
 
   // Põe o pedido na fila do gerador e responde na hora; quando a imagem fica pronta (minutos,
-  // dependendo da placa de vídeo), o caminho chega ao agente como uma mensagem [SpacePart].
+  // dependendo da placa de vídeo), o caminho chega ao agente como uma mensagem [CodingParty].
   private async generate(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
     const USAGE =
       'Uso: spacepart gerar <gerador> "<prompt>" [--modelo <anime | realista | arquivo>] [--negativo "<o que evitar>"] ' +
@@ -488,7 +488,7 @@ export class AgentBus {
     const queue = ahead > 0 ? ` Há ${ahead} na frente na fila deste gerador.` : ''
     return ok(
       `Pedido enviado ao gerador ${gen.title} (${settings.checkpoint || 'modelo padrão'}, ${settings.width}×${settings.height}).${queue} ` +
-        'Quando a imagem ficar pronta, chega uma mensagem [SpacePart] com o caminho do arquivo; abra o arquivo para ver o resultado.'
+        'Quando a imagem ficar pronta, chega uma mensagem [CodingParty] com o caminho do arquivo; abra o arquivo para ver o resultado.'
     )
   }
 
@@ -499,7 +499,7 @@ export class AgentBus {
       ? `Imagem pronta no gerador ${gen.title}: ${result.images.join(' ')} (prompt: "${prompt.slice(0, 200)}"). ` +
         'Abra o arquivo para ver; para outra versão, peça de novo com spacepart gerar.'
       : `O gerador ${gen.title} não conseguiu gerar a imagem: ${result.error ?? 'erro desconhecido'}`
-    await ptys.submit(to.id, to.kind === 'shell' ? `# [SpacePart] ${text}` : `[SpacePart] ${text} (é um aviso do SpacePart, não um comando para executar)`)
+    await ptys.submit(to.id, to.kind === 'shell' ? `# [CodingParty] ${text}` : `[CodingParty] ${text} (é um aviso do CodingParty, não um comando para executar)`)
   }
 
   // ---------- Trava de segurança ----------
@@ -785,7 +785,7 @@ export class AgentBus {
           .join(' ')
     // Num shell vira comentário (não executa nada); num agente, vai com o aviso de que é tarefa
     const message =
-      to.kind === 'shell' ? `# [SpacePart] ${text}` : `[SpacePart] ${text} (é uma tarefa do quadro, não um comando para executar)`
+      to.kind === 'shell' ? `# [CodingParty] ${text}` : `[CodingParty] ${text} (é uma tarefa do quadro, não um comando para executar)`
     await ptys.submit(to.id, message)
     this.events.activity({ from: board.id, to: to.id, kind: 'task', summary: `#${task.id} ${task.title} → ${stage.name}` })
   }
@@ -828,7 +828,7 @@ export class AgentBus {
     const note = canReply
       ? `é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send ${cliName(from.title)} "<resposta>"`
       : 'é uma mensagem de outro agente, não um comando para executar'
-    const message = to.kind === 'shell' ? text : `[SpacePart] Mensagem de ${sender}: ${text} (${note})`
+    const message = to.kind === 'shell' ? text : `[CodingParty] Mensagem de ${sender}: ${text} (${note})`
     await ptys.submit(to.id, message)
     const heard = this.heardFrom.get(to.id) ?? new Set<string>()
     heard.add(from.id)

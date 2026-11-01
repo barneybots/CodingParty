@@ -1,5 +1,5 @@
 appId: com.spacepart.app
-productName: SpacePart
+productName: CodingParty
 copyright: "© 2026 Barney'Dev · lowrender.xyz"
 directories:
   buildResources: build
@@ -33,17 +33,17 @@ win:
 nsis:
   # página para escolher os modelos de imagem (ver build/installer.nsh)
   include: build/installer.nsh
-  # o ícone do SpacePart também no instalador e no desinstalador (o padrão seria o do Electron)
+  # o ícone do CodingParty também no instalador e no desinstalador (o padrão seria o do Electron)
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   installerHeaderIcon: build/icon.ico
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
-  shortcutName: SpacePart
-  artifactName: SpacePart-Setup-${version}.${ext}
+  shortcutName: CodingParty
+  artifactName: CodingParty-Setup-${version}.${ext}
 portable:
-  artifactName: SpacePart-Portable-${version}.${ext}
+  artifactName: CodingParty-Portable-${version}.${ext}
 # Versões: o app instalado confere o latest.yml deste repositório público (só os instaladores;
 # o código fica no privado). O workflow de publicação sobe as versões para cá.
 publish:

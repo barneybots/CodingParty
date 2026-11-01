@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // CLI `spacepart`: o jeito de um agente falar com os outros agentes do canvas.
-// Roda com o executável do SpacePart em modo Node; fala com o AgentBus pelo named pipe.
+// Roda com o executável do CodingParty em modo Node; fala com o AgentBus pelo named pipe.
 'use strict'
 
 const { request } = require('./bus-client.cjs')
 
-const HELP = `spacepart: colabore com outros agentes do canvas SpacePart
+const HELP = `spacepart: colabore com outros agentes do canvas CodingParty
 
 Uso:
   spacepart whoami                      Seu nome e papel no canvas
@@ -44,7 +44,7 @@ Uso:
 Só terminais, notas, portals, quadros e geradores ligados no canvas podem ser usados.`
 
 // Gancho da trava de segurança (PreToolUse do Claude Code): lê o pedido da ferramenta no stdin.
-// Comando arriscado espera a pessoa aprovar no SpacePart; bloqueado sai com código 2.
+// Comando arriscado espera a pessoa aprovar no CodingParty; bloqueado sai com código 2.
 const GUARD_WAIT_MS = 200000
 
 async function guard() {
@@ -63,7 +63,7 @@ async function guard() {
   try {
     await request('guard', [JSON.stringify({ ...verdict, command })], GUARD_WAIT_MS)
   } catch (err) {
-    process.stderr.write('Bloqueado pela trava de segurança do SpacePart: ' + err.message + '\n')
+    process.stderr.write('Bloqueado pela trava de segurança do CodingParty: ' + err.message + '\n')
     process.exitCode = 2
   }
 }

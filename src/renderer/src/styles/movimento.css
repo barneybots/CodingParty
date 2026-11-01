@@ -120,10 +120,11 @@
   animation: slide-up var(--motion-base) var(--ease-out);
 }
 
+/* translate (e não transform): o Composer já se centraliza com transform */
 @keyframes slide-up {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    translate: 0 12px;
   }
 }
 

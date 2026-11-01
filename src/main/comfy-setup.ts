@@ -17,10 +17,11 @@ import { writeLog } from './log'
 
 // Instala a geração de imagens no computador de quem usa o app: o ComfyUI portátil (a versão
 // certa para a placa de vídeo) e os modelos escolhidos, baixados das páginas oficiais. A escolha
-// vem do instalador do SpacePart (registro do Windows, lida e apagada no primeiro início) ou da
+// vem do instalador do CodingParty (registro do Windows, lida e apagada no primeiro início) ou da
 // janela "Geração de imagens" do app.
 
 const COMFY_RELEASES = 'https://api.github.com/repos/Comfy-Org/ComfyUI/releases/latest'
+// Chave com o nome antigo do app (o instalador continua gravando nela)
 const REG_KEY = 'HKCU\\Software\\SpacePart'
 
 // Dentro do app empacotado, o 7za fica fora do .asar (asarUnpack)
@@ -43,7 +44,7 @@ function detectGpu(): Gpu {
 // Pacote do ComfyUI para a placa: sem placa compatível, o da NVIDIA rodando no processador
 const assetFor = (gpu: Gpu): string => `ComfyUI_windows_portable_${gpu === 'cpu' ? 'nvidia' : gpu}.7z`
 
-// Escolha feita no instalador do SpacePart; apaga depois de ler (vale só uma vez)
+// Escolha feita no instalador do CodingParty; apaga depois de ler (vale só uma vez)
 export function takePendingChoice(): ImageSetupChoice | null {
   const out = spawnSync('reg', ['query', REG_KEY], { windowsHide: true, encoding: 'utf8' }).stdout ?? ''
   const value = (name: string): boolean => new RegExp(`^\\s+${name}\\s+REG_SZ\\s+1\\s*$`, 'mi').test(out)

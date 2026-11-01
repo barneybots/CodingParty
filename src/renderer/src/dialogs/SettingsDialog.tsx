@@ -11,6 +11,7 @@ import {
   type UpdateCheck
 } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
+import { resolveTheme } from '../components/theme'
 
 // Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
 function SecondBrainField({ path, onChange }: { path: string; onChange(path: string): void }): React.JSX.Element {
@@ -106,7 +107,7 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
         {!comfy
           ? 'Conferindo o ComfyUI…'
           : comfy.ok
-            ? `Conectado${comfy.managed ? ' (ligado pelo SpacePart)' : ''}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.vramMB ? ` · ${(comfy.vramMB / 1024).toFixed(1)} GB` : ''} · ${
+            ? `Conectado${comfy.managed ? ' (ligado pelo CodingParty)' : ''}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.vramMB ? ` · ${(comfy.vramMB / 1024).toFixed(1)} GB` : ''} · ${
                 comfy.checkpoints.length === 1 ? '1 modelo' : `${comfy.checkpoints.length} modelos`
               }`
             : comfy.starting
@@ -120,7 +121,7 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
             : 'Sem um ComfyUI aberto nem a versão portátil numa das pastas abaixo. Os modelos (.safetensors) vão na pasta ComfyUI/models/checkpoints.'
           : comfy?.ok && comfy.checkpoints.length === 0
             ? 'O ComfyUI está aberto, mas sem modelos: coloque um arquivo .safetensors na pasta ComfyUI/models/checkpoints e confira de novo.'
-            : 'As imagens geradas vão para Imagens\\SpacePart. Em placas de vídeo com 6 GB ou menos, modelos SD 1.5 em 512 × 512 são os mais rápidos.'}
+            : 'As imagens geradas vão para Imagens\\CodingParty. Em placas de vídeo com 6 GB ou menos, modelos SD 1.5 em 512 × 512 são os mais rápidos.'}
       </span>
     </div>
   )
@@ -141,7 +142,7 @@ function AboutField(): React.JSX.Element {
   return (
     <div className="field about">
       <div className="about__head">
-        <span className="about__name">SpacePart</span>
+        <span className="about__name">CodingParty</span>
         <span className="about__version">{info ? `v${info.version}${info.portable ? ' · portátil' : ''}${info.dev ? ' · desenvolvimento' : ''}` : ''}</span>
       </div>
       <span className="about__creator">
@@ -318,7 +319,7 @@ function Settings(): React.JSX.Element {
               >
                 <span
                   className="accent-option__swatch"
-                  style={{ '--swatch': prefs.theme === 'claro' ? a.onLight : a.color } as React.CSSProperties}
+                  style={{ '--swatch': resolveTheme(prefs.theme) === 'claro' ? a.onLight : a.color } as React.CSSProperties}
                 />
                 {a.label}
               </button>
@@ -391,7 +392,7 @@ function Settings(): React.JSX.Element {
         <h3 className="settings__section">Agentes</h3>
         <Toggle
           label="Notificações do Windows"
-          hint="Avisa quando um agente para de trabalhar e o SpacePart está em segundo plano."
+          hint="Avisa quando um agente para de trabalhar e o CodingParty está em segundo plano."
           value={prefs.notifications}
           onChange={(notifications) => setPrefs({ notifications })}
         />
@@ -402,7 +403,7 @@ function Settings(): React.JSX.Element {
           onChange={(resumeConversations) => setPrefs({ resumeConversations })}
         />
         <Toggle
-          label="Liberar as ferramentas do SpacePart no Claude Code"
+          label="Liberar as ferramentas do CodingParty no Claude Code"
           hint="O Claude Code usa spacepart e as ferramentas spacepart_* sem pedir permissão a cada vez. Vale para agentes iniciados depois da mudança."
           value={prefs.autoAllowSpacepartTools}
           onChange={(autoAllowSpacepartTools) => setPrefs({ autoAllowSpacepartTools })}
@@ -410,7 +411,7 @@ function Settings(): React.JSX.Element {
 
         <Toggle
           label="Trava de segurança"
-          hint="Antes de um agente rodar algo como administrador, mexer no registro do Windows ou apagar fora da pasta do projeto, o SpacePart pede sua aprovação (no OpenCode, a pergunta aparece no terminal dele). Vale para agentes iniciados depois da mudança."
+          hint="Antes de um agente rodar algo como administrador, mexer no registro do Windows ou apagar fora da pasta do projeto, o CodingParty pede sua aprovação (no OpenCode, a pergunta aparece no terminal dele). Vale para agentes iniciados depois da mudança."
           value={prefs.securityGuard}
           onChange={(securityGuard) => setPrefs({ securityGuard })}
         />
@@ -432,7 +433,7 @@ function Settings(): React.JSX.Element {
         </div>
         <Toggle
           label="Ligar o ComfyUI sozinho"
-          hint="Quando um gerador precisa e o ComfyUI está desligado, o SpacePart liga a versão portátil (sem janela) e desliga ao fechar o app."
+          hint="Quando um gerador precisa e o ComfyUI está desligado, o CodingParty liga a versão portátil (sem janela) e desliga ao fechar o app."
           value={prefs.comfyAutoStart}
           onChange={(comfyAutoStart) => {
             setPrefs({ comfyAutoStart })

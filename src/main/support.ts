@@ -29,7 +29,7 @@ export async function reportProblem(check: SetupCheck, comfy: ComfyStatus): Prom
     encoding: 'utf8'
   }).stdout?.trim()
   const lines = [
-    `Relatório do SpacePart · ${new Date().toLocaleString('pt-BR')}`,
+    `Relatório do CodingParty · ${new Date().toLocaleString('pt-BR')}`,
     `Mande este arquivo para ${CREATOR.name} (${CREATOR.url}) contando o que aconteceu.`,
     '',
     `Versão: ${app.getVersion()}${process.env.PORTABLE_EXECUTABLE_DIR ? ' (portátil)' : ''}`,
@@ -45,7 +45,7 @@ export async function reportProblem(check: SetupCheck, comfy: ComfyStatus): Prom
     tail(join(logDir(), 'comfyui.log'), 80)
   ]
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
-  const file = join(app.getPath('desktop'), `SpacePart-relatorio-${stamp}.txt`)
+  const file = join(app.getPath('desktop'), `CodingParty-relatorio-${stamp}.txt`)
   await writeFile(file, lines.join('\r\n'), 'utf8')
   shell.showItemInFolder(file)
   return file

@@ -509,3 +509,176 @@
 .space.is-covered .draw-layer {
   visibility: hidden;
 }
+
+/* ---------- Andares em 3D (ver canvas/FloorsOverview.tsx) ---------- */
+.floors {
+  --floor-node: color-mix(in srgb, var(--term-bg) 85%, var(--panel));
+  --floor-terminal: var(--accent);
+  --floor-board: var(--text-dim);
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 58px var(--space-3) var(--space-3);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(8px);
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+
+.floors__bar {
+  flex: none;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.floors__title {
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.floors__hint {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.floors__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  perspective: 1900px;
+  perspective-origin: 50% 35%;
+}
+
+/* A pilha: inclinada para trás e girada, como uma maquete vista de cima */
+.floors__stack {
+  position: relative;
+  width: 620px;
+  height: 380px;
+  transform-style: preserve-3d;
+  transform: rotateX(56deg) rotateZ(-30deg);
+  animation: stack-in var(--motion-slow) var(--ease-out);
+}
+
+@keyframes stack-in {
+  from {
+    transform: rotateX(20deg) rotateZ(-6deg) scale(0.9);
+  }
+}
+
+.floor-plane {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  transform: translateZ(var(--z));
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent),
+    0 40px 80px rgb(0 0 0 / 0.45);
+  cursor: pointer;
+  transition:
+    transform var(--motion-slow) var(--ease-out),
+    border-color var(--motion-base),
+    opacity var(--motion-base),
+    box-shadow var(--motion-base);
+  animation: plane-in var(--motion-slow) var(--ease-out) backwards;
+  animation-delay: calc(var(--level) * 80ms + 80ms);
+}
+
+@keyframes plane-in {
+  from {
+    opacity: 0;
+    transform: translateZ(calc(var(--z) - 180px));
+  }
+}
+
+.floor-plane:hover,
+.floor-plane:focus-visible {
+  transform: translateZ(calc(var(--z) + 46px));
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 60px 90px rgb(0 0 0 / 0.5);
+  outline: none;
+}
+
+.floor-plane.is-current {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+}
+
+/* Entrando num andar: ele sobe e os outros somem */
+.floor-plane.is-entering {
+  transform: translateZ(calc(var(--z) + 120px)) scale(1.08);
+  border-color: var(--accent);
+}
+
+.floor-plane.is-fading {
+  opacity: 0;
+}
+
+.floor-plane__map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.floor-plane__label {
+  position: absolute;
+  left: 18px;
+  top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.floor-plane__name {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.floor-plane__meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.floors__empty {
+  position: absolute;
+  bottom: var(--space-6);
+  left: 50%;
+  max-width: 520px;
+  margin: 0;
+  transform: translateX(-50%);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+@media (max-height: 820px), (max-width: 1100px) {
+  .floors__stack {
+    scale: 0.72;
+  }
+}

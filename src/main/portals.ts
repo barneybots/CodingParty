@@ -120,7 +120,7 @@ export class PortalManager {
     const id = this.byNode.get(nodeId)
     const wc = id === undefined ? undefined : webContents.fromId(id)
     if (!wc || wc.isDestroyed()) {
-      throw new PortalError('o portal não está carregado. Abra o workspace dele no SpacePart.')
+      throw new PortalError('o portal não está carregado. Abra o workspace dele no CodingParty.')
     }
     return wc
   }

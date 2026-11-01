@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { migrateColor, type Role } from '@shared/ipc'
 
-// Papéis são globais (valem para todos os workspaces) e ficam em %APPDATA%\SpacePart\roles.json.
+// Papéis são globais (valem para todos os workspaces) e ficam em %APPDATA%\CodingParty\roles.json.
 
 export const DEFAULT_ROLES: Role[] = [
   {

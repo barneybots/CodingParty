@@ -99,7 +99,7 @@ function Onboarding(): React.JSX.Element {
           <div>
             <h2 className="dialog__title">Primeiros passos</h2>
             <span className="onboarding__by">
-              SpacePart · criado por {CREATOR.name} ·{' '}
+              CodingParty · criado por {CREATOR.name} ·{' '}
               <a href={CREATOR.url} target="_blank" rel="noreferrer">
                 {CREATOR.site}
               </a>

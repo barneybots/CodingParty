@@ -22,7 +22,11 @@ export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps
   }, [data.text])
 
   return (
-    <div className={`note-node${selected ? ' is-selected' : ''}`}>
+    // Cor escolhida (barra da seleção) vira o tom do cartão; sem cor, o âmbar do tema
+    <div
+      className={`note-node${data.color ? ' note-node--tinted' : ''}${selected ? ' is-selected' : ''}`}
+      style={data.color ? ({ '--note-accent': data.color } as React.CSSProperties) : undefined}
+    >
       <NodeResizer
         minWidth={180}
         minHeight={120}

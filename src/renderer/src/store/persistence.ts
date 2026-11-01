@@ -45,7 +45,14 @@ export async function initWorkspace(): Promise<void> {
   window.addEventListener('error', (e) => api().log.error(`${e.message} (${e.filename}:${e.lineno})`))
   window.addEventListener('unhandledrejection', (e) => api().log.error(`Promise rejeitada: ${String(e.reason)}`))
 
-  const [roles, current, prefs] = await Promise.all([api().roles.load(), api().workspace.current(), api().prefs.get()])
+  const [roles, current, prefs, info] = await Promise.all([
+    api().roles.load(),
+    api().workspace.current(),
+    api().prefs.get(),
+    api().app.info()
+  ])
+  // Janela com Mica: o fundo da página fica transparente onde a interface deixa
+  document.documentElement.classList.toggle('has-mica', info.mica)
   useWorkspace.getState().setRoles(roles)
   applyTheme(prefs.theme, prefs.accent)
   useWorkspace.setState({ prefs })
@@ -112,7 +119,7 @@ export async function initWorkspace(): Promise<void> {
   })
   api().pty.onUsage((report) => useWorkspace.getState().setUsage(report))
   // Geração de imagens: o andamento da instalação e, no primeiro início, a escolha feita no
-  // instalador do SpacePart (o download começa na hora)
+  // instalador do CodingParty (o download começa na hora)
   api().generator.onSetupProgress((p) => useWorkspace.getState().setImageSetupProgress(p))
   const pending = await api().generator.setupPending()
   if (pending) api().generator.setupStart(pending)

@@ -3,6 +3,7 @@ import { AttentionCenter } from './components/AttentionCenter'
 import { Icon } from './components/Icon'
 import { Logo } from './components/Logo'
 import { SaveWarning } from './components/SaveWarning'
+import { Sidebar } from './components/Sidebar'
 import { WindowControls } from './components/WindowControls'
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
 import { BackupsDialog } from './dialogs/BackupsDialog'
@@ -16,6 +17,7 @@ import { useWorkspace } from './store/workspace'
 export function App(): React.JSX.Element {
   const loaded = useWorkspace((s) => s.loaded)
   const workspaceId = useWorkspace((s) => s.workspaceId)
+  const sidebarOpen = useWorkspace((s) => s.prefs.sidebarOpen !== false)
   const agentCount = useWorkspace((s) => s.nodes.filter((n) => n.type === 'terminal').length)
   const working = useWorkspace((s) => s.nodes.filter((n) => s.status[n.id] === 'working').length)
   const activityOpen = useWorkspace((s) => s.activityOpen)
@@ -23,49 +25,65 @@ export function App(): React.JSX.Element {
   const unread = useWorkspace((s) => s.activityUnread)
 
   return (
-    <div className="app">
-      {/* O canvas só monta depois de carregar o workspace, e remonta ao trocar de workspace,
-          para abrir na posição salva */}
-      {loaded ? <Canvas key={workspaceId} /> : <main className="space" />}
-      {/* Sem barra de título: o canvas ocupa a janela toda e os controles flutuam por cima.
-          As pílulas de cima também servem para arrastar a janela. */}
-      <header className="hud hud--left">
-        <Logo className="hud__logo" />
-        <WorkspaceSwitcher />
-        <span className="hud__count">
-          {agentCount} {agentCount === 1 ? 'agente' : 'agentes'}
-          {working > 0 && <span className="hud__working"> · {working} trabalhando</span>}
-        </span>
-        <AttentionCenter />
-      </header>
-      <div className="hud hud--right">
-        <button
-          className={`hud__button${teamOpen ? ' is-active' : ''}`}
-          data-tip="Equipe: todos os agentes · Ctrl+Shift+E"
-          data-tip-pos="left"
-          onClick={() => useWorkspace.getState().setTeamPanelOpen(!teamOpen)}
-        >
-          <Icon name="team" size={16} />
-        </button>
-        <button
-          className={`hud__button${activityOpen ? ' is-active' : ''}`}
-          data-tip="Atividade entre os agentes · Ctrl+Shift+L"
-          data-tip-pos="left"
-          onClick={() => useWorkspace.getState().setActivityOpen(!activityOpen)}
-        >
-          <Icon name="activity" size={16} />
-          {unread > 0 && <span className="hud__badge">{unread > 99 ? '99+' : unread}</span>}
-        </button>
-        <button
-          className="hud__button hud__settings"
-          data-tip="Configurações"
-          data-tip-pos="left"
-          onClick={() => useWorkspace.getState().setSettingsOpen(true)}
-        >
-          <Icon name="settings" size={16} />
-        </button>
-        <span className="hud__divider" />
-        <WindowControls />
+    <div className={`app${sidebarOpen ? ' has-sidebar' : ''}`}>
+      <Sidebar />
+      <div className="app__main">
+        {/* O canvas só monta depois de carregar o workspace, e remonta ao trocar de workspace,
+            para abrir na posição salva */}
+        {loaded ? <Canvas key={workspaceId} /> : <main className="space" />}
+        {/* Sem barra de título: o canvas ocupa a janela toda e os controles flutuam por cima.
+            As pílulas de cima também servem para arrastar a janela. Com a barra lateral aberta,
+            o workspace aparece nela; recolhida, volta para a pílula da esquerda. */}
+        <header className="hud hud--left">
+          {!sidebarOpen && (
+            <>
+              <button
+                className="hud__button hud__expand"
+                data-tip="Mostrar a barra lateral · Ctrl+Shift+S"
+                aria-label="Mostrar a barra lateral"
+                onClick={() => useWorkspace.getState().setPrefs({ sidebarOpen: true })}
+              >
+                <Icon name="sidebar" size={16} />
+              </button>
+              <Logo className="hud__logo" />
+              <WorkspaceSwitcher />
+            </>
+          )}
+          <span className="hud__count">
+            {agentCount} {agentCount === 1 ? 'agente' : 'agentes'}
+            {working > 0 && <span className="hud__working"> · {working} trabalhando</span>}
+          </span>
+          <AttentionCenter />
+        </header>
+        <div className="hud hud--right">
+          <button
+            className={`hud__button${teamOpen ? ' is-active' : ''}`}
+            data-tip="Equipe: todos os agentes · Ctrl+Shift+E"
+            data-tip-pos="left"
+            onClick={() => useWorkspace.getState().setTeamPanelOpen(!teamOpen)}
+          >
+            <Icon name="team" size={16} />
+          </button>
+          <button
+            className={`hud__button${activityOpen ? ' is-active' : ''}`}
+            data-tip="Atividade entre os agentes · Ctrl+Shift+L"
+            data-tip-pos="left"
+            onClick={() => useWorkspace.getState().setActivityOpen(!activityOpen)}
+          >
+            <Icon name="activity" size={16} />
+            {unread > 0 && <span className="hud__badge">{unread > 99 ? '99+' : unread}</span>}
+          </button>
+          <button
+            className="hud__button hud__settings"
+            data-tip="Configurações"
+            data-tip-pos="left"
+            onClick={() => useWorkspace.getState().setSettingsOpen(true)}
+          >
+            <Icon name="settings" size={16} />
+          </button>
+          <span className="hud__divider" />
+          <WindowControls />
+        </div>
       </div>
       <SaveWarning />
       <RolesDialog />

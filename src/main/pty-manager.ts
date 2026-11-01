@@ -31,13 +31,13 @@ interface Listeners {
 export interface SpawnContext {
   // Ambiente de partida dos terminais (o do app, sem marcas de sessões de agentes)
   baseEnv: Record<string, string>
-  // Variáveis do SpacePart acrescentadas por cima
+  // Variáveis do CodingParty acrescentadas por cima
   env: Record<string, string>
   // Pasta com o comando spacepart (vai para o PATH, inclusive dentro do WSL)
   binDir: string
   // Pasta das imagens dos geradores: liberada para o Claude Code abrir o que gerou
   imagesDir: string
-  // Instruções do SpacePart para os agentes (uma linha)
+  // Instruções do CodingParty para os agentes (uma linha)
   agentInstructions: string
   // Versão para terminais por SSH ou Docker, que não têm a CLI spacepart
   remoteInstructions: string
@@ -74,7 +74,7 @@ interface Session {
   state: 'working' | 'idle'
   workStartedAt: number
   idleTimer?: ReturnType<typeof setTimeout>
-  // Instruções do SpacePart que ainda não chegaram ao agente (vão com a primeira mensagem)
+  // Instruções do CodingParty que ainda não chegaram ao agente (vão com a primeira mensagem)
   pendingBriefing?: string
   // Pasta e se roda no Windows (para achar a conversa do Claude Code e medir o consumo)
   cwd: string
@@ -323,7 +323,7 @@ function localAgentCommand(
     return { command: parts.join(' '), running: true, resumed, briefed: true }
   }
   // O OpenCode lê uma configuração extra (OPENCODE_CONFIG), somada à da pessoa: instruções e o
-  // servidor MCP do SpacePart chegam já na abertura, mesmo que a pessoa digite direto no terminal.
+  // servidor MCP do CodingParty chegam já na abertura, mesmo que a pessoa digite direto no terminal.
   // Se a pessoa já usa OPENCODE_CONFIG, não mexe: as instruções vão com a primeira mensagem.
   if (kind === 'opencode' && !Object.keys(ctx.baseEnv).some((k) => k.toUpperCase() === 'OPENCODE_CONFIG')) {
     const briefing = ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role, ctx))
@@ -407,8 +407,8 @@ function launchFor(
       }
     }
     case 'wsl': {
-      // As variáveis do SpacePart atravessam para o Linux pelo WSLENV (/p converte caminhos).
-      // A CLI chama o SpacePart.exe do Windows pela interoperabilidade do WSL.
+      // As variáveis do CodingParty atravessam para o Linux pelo WSLENV (/p converte caminhos).
+      // A CLI chama o CodingParty.exe do Windows pela interoperabilidade do WSL.
       const script = `export PATH="$SPACEPART_BIN:$PATH"; ${agent ? `${agent}; ` : ''}exec bash -l`
       const args = [...(host.distro ? ['-d', host.distro] : []), '--cd', cwd || '~', '--', 'bash', '-lc', script]
       const shared = 'SPACEPART_BIN/p:SPACEPART_EXE/p:SPACEPART_CLI:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID:SPACEPART_AGENT_KIND'
@@ -491,7 +491,7 @@ export class PtyManager {
     this.sessions.set(id, s)
 
     // Sem instruções na abertura (Codex, Freebuff e qualquer agente remoto), o briefing vai junto
-    // com a primeira mensagem que o agente receber pelo SpacePart. Nada é digitado às cegas:
+    // com a primeira mensagem que o agente receber pelo CodingParty. Nada é digitado às cegas:
     // o agente pode estar numa tela de login ou de boas-vindas, onde um Enter faria outra coisa.
     // Não há briefing se o agente não abriu nem se a conversa foi retomada (ele já recebeu).
     const needsBriefing = kind !== 'shell' && launch.agentRunning && !launch.resumed && !launch.briefed
@@ -574,7 +574,7 @@ export class PtyManager {
       }
       return
     }
-    // Primeira mensagem pelo SpacePart: leva junto as instruções (ver spawn)
+    // Primeira mensagem pelo CodingParty: leva junto as instruções (ver spawn)
     if (s.pendingBriefing) {
       text = `${s.pendingBriefing}\n\n---\n\n${text}`
       s.pendingBriefing = undefined

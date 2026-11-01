@@ -3,7 +3,7 @@ import type { ChatEntry } from '@shared/ipc'
 
 // Visão de conversa: lê a conversa que o Claude Code grava (.jsonl) e devolve só o que interessa
 // a quem lê: o que foi pedido, as respostas, as ferramentas usadas (com um resumo do resultado)
-// e as mensagens do SpacePart. Pensamentos e registros internos ficam de fora.
+// e as mensagens do CodingParty. Pensamentos e registros internos ficam de fora.
 
 const MAX_ENTRIES = 200
 const MAX_BYTES = 4 * 1024 * 1024
@@ -80,7 +80,7 @@ export function readChat(transcript: string): ChatEntry[] {
       if (b.type === 'text' && b.text?.trim()) {
         const t = b.text.trim()
         if (row.type === 'user' && INTERNAL.test(t)) continue
-        const role = row.type === 'assistant' ? 'assistant' : t.startsWith('[SpacePart]') || t.startsWith('Você está rodando dentro do SpacePart') ? 'spacepart' : 'user'
+        const role = row.type === 'assistant' ? 'assistant' : /^\[(CodingParty|SpacePart)\]/.test(t) || /^Você está rodando dentro do (CodingParty|SpacePart)/.test(t) ? 'spacepart' : 'user'
         // Respostas seguidas do assistente viram um bloco só
         const last = entries.at(-1)
         if (role === 'assistant' && last?.role === 'assistant') last.text += `\n\n${t}`

@@ -1,4 +1,4 @@
-// Trava de segurança do SpacePart: decide se um comando que o agente quer rodar precisa da
+// Trava de segurança do CodingParty: decide se um comando que o agente quer rodar precisa da
 // aprovação da pessoa. Usado pelo gancho (hook) PreToolUse do Claude Code: `spacepart guard`.
 'use strict'
 

@@ -1,9 +1,11 @@
 import { useReactFlow, useViewport } from '@xyflow/react'
+import { useShallow } from 'zustand/react/shallow'
+import { NODE_COLORS } from '@shared/ipc'
 import { Icon, type IconName } from '../components/Icon'
 import { motionOn } from '../motion'
 import { useWorkspace, type AppNode } from '../store/workspace'
-import { currentTerminalId, fitAll, viewportCenter } from './actions'
-import { openMesaSmart } from './MesaView'
+import { alignSelection, confirmRemove, currentTerminalId, fitAll, focusNode, openFocus, tidySelection, viewportCenter } from './actions'
+import { openMesaForGroup, openMesaSmart } from './MesaView'
 
 // A dica aparece logo abaixo (ou acima, nas barras de baixo) com o nome e o atalho
 function ToolButton({ icon, title, onClick, tipAbove }: { icon: IconName; title: string; onClick(): void; tipAbove?: boolean }): React.JSX.Element {
@@ -46,6 +48,7 @@ export function Toolbar(): React.JSX.Element {
 export function ZoomBar(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
   const { zoom } = useViewport()
+  const minimapOpen = useWorkspace((s) => s.prefs.minimapOpen)
 
   return (
     <div className="toolbar zoombar">
@@ -55,6 +58,88 @@ export function ZoomBar(): React.JSX.Element {
       </button>
       <ToolButton icon="plus" title="Aumentar zoom" tipAbove onClick={() => rf.zoomIn({ duration: motionOn() ? 200 : 0 })} />
       <ToolButton icon="fit" title="Visão geral · Ctrl+Shift+0" tipAbove onClick={() => fitAll(rf)} />
+      <span className="toolbar__divider" />
+      <button
+        className={`toolbar__icon${minimapOpen ? ' is-active' : ''}`}
+        data-tip={minimapOpen ? 'Esconder o minimapa' : 'Mostrar o minimapa'}
+        data-tip-pos="top"
+        aria-label="Minimapa"
+        aria-pressed={minimapOpen}
+        onClick={() => useWorkspace.getState().setPrefs({ minimapOpen: !minimapOpen })}
+      >
+        <Icon name="map" size={17} />
+      </button>
+      <ToolButton icon="layers" title="Andares em 3D" tipAbove onClick={() => useWorkspace.getState().setFloorsOverviewOpen(true)} />
+    </div>
+  )
+}
+
+// Segunda linha da barra de cima, só com algo selecionado: as ações daquela seleção
+// (escrever, abrir na Mesa, arrumar, alinhar, agrupar, cor e apagar)
+export function SelectionBar(): React.JSX.Element | null {
+  const rf = useReactFlow<AppNode>()
+  const selected = useWorkspace(useShallow((s) => s.nodes.filter((n) => n.selected && !n.hidden)))
+  const mesaOpen = useWorkspace((s) => Boolean(s.mesa))
+  if (!selected.length || mesaOpen) return null
+  const ws = useWorkspace.getState()
+  const ids = selected.map((n) => n.id)
+  const terminals = selected.filter((n) => n.type === 'terminal')
+  const groups = selected.filter((n) => n.type === 'frame')
+  const colorable = selected.filter((n) => n.type === 'frame' || n.type === 'note')
+  const single = selected.length === 1 ? selected[0] : null
+  const loose = selected.filter((n) => n.type !== 'frame')
+  const remove = (): void => {
+    if (confirmRemove(ids)) ws.removeNodes(ids)
+  }
+  const label =
+    selected.length === 1
+      ? String(single?.data.title ?? '')
+      : `${selected.length} selecionados`
+
+  return (
+    <div className="selection-bar" role="toolbar" aria-label="Ações da seleção">
+      <span className="selection-bar__label">{label}</span>
+      <span className="toolbar__divider" />
+      {(terminals.length === 1 || (single?.type === 'frame' && groups.length === 1)) && (
+        <ToolButton icon="pencil" title="Escrever (Prompt Composer) · Ctrl+Shift+Espaço" onClick={() => ws.openComposer(single?.id ?? terminals[0].id)} />
+      )}
+      {terminals.length === 1 && single?.type === 'terminal' && (
+        <ToolButton icon="focus" title="Abrir grande · Ctrl+Shift+F" onClick={() => openFocus(single.id)} />
+      )}
+      {(terminals.length > 1 || groups.length === 1) && (
+        <ToolButton
+          icon="mesa"
+          title="Abrir na Mesa · Ctrl+Shift+M"
+          onClick={() => (groups.length === 1 && terminals.length < 2 ? openMesaForGroup(groups[0].id) : openMesaSmart())}
+        />
+      )}
+      {single && <ToolButton icon="target" title="Ir até ele (zoom 100%) · Ctrl+Shift+1" onClick={() => focusNode(rf, single.id)} />}
+      {loose.length > 1 && (
+        <>
+          <ToolButton icon="tidy" title="Arrumar em grade" onClick={() => tidySelection(loose.map((n) => n.id))} />
+          <ToolButton icon="align-top" title="Alinhar pelo alto" onClick={() => alignSelection(loose.map((n) => n.id), 'top')} />
+          <ToolButton icon="align-left" title="Alinhar pela esquerda" onClick={() => alignSelection(loose.map((n) => n.id), 'left')} />
+          <ToolButton icon="group" title="Agrupar · Ctrl+Shift+G" onClick={() => ws.groupSelection()} />
+        </>
+      )}
+      {terminals.length > 1 && (
+        <ToolButton icon="team" title="Juntar numa banda · Ctrl+Shift+B" onClick={() => ws.createBand(terminals.map((n) => n.id))} />
+      )}
+      {colorable.length > 0 && (
+        <span className="selection-bar__colors">
+          {NODE_COLORS.map((c) => (
+            <button
+              key={c}
+              className="selection-bar__swatch"
+              style={{ background: c }}
+              aria-label="Cor"
+              onClick={() => colorable.forEach((n) => ws.setGroupColor(n.id, c))}
+            />
+          ))}
+        </span>
+      )}
+      <span className="toolbar__divider" />
+      <ToolButton icon="trash" title="Apagar · Delete" onClick={remove} />
     </div>
   )
 }

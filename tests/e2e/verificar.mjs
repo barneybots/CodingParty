@@ -1,9 +1,9 @@
-// Verificação de ponta a ponta do SpacePart: abre o app num perfil separado, usa os recursos
+// Verificação de ponta a ponta do CodingParty: abre o app num perfil separado, usa os recursos
 // como uma pessoa faria e confere o resultado. Não manda nada para agentes de IA (não gasta
 // limite de ninguém): as conversas são entre shells, e os agentes só são abertos.
 //
 //   npm run verificar                                   app de desenvolvimento (faz o build antes)
-//   node tests/e2e/verificar.mjs --exe <SpacePart.exe>  app empacotado
+//   node tests/e2e/verificar.mjs --exe <CodingParty.exe>  app empacotado
 //   ... --manter                                        não apaga os arquivos de teste no fim
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -127,13 +127,13 @@ const comfyServer = createServer((req, res) => {
   if (url.pathname.startsWith('/history/')) {
     const job = comfy.prompts.find((p) => p.id === decodeURIComponent(url.pathname.slice(9)))
     if (!job || Date.now() - job.at < 1500) return reply({})
-    return reply({ [job.id]: { status: { status_str: 'success', completed: true }, outputs: { 9: { images: [{ filename: `SpacePart_${job.id}.png`, subfolder: '', type: 'output' }] } } } })
+    return reply({ [job.id]: { status: { status_str: 'success', completed: true }, outputs: { 9: { images: [{ filename: `CodingParty_${job.id}.png`, subfolder: '', type: 'output' }] } } } })
   }
   // Repositório de versões de mentira: anuncia a 9.9.9 (o app só confere; a resposta é "depois")
   if (url.pathname === '/atualizacao/latest.yml') {
     res.writeHead(200, { 'Content-Type': 'text/yaml' })
     return res.end(
-      "version: 9.9.9\nfiles:\n  - url: SpacePart-Setup-9.9.9.exe\n    sha512: AAAA\n    size: 1\npath: SpacePart-Setup-9.9.9.exe\n" +
+      "version: 9.9.9\nfiles:\n  - url: CodingParty-Setup-9.9.9.exe\n    sha512: AAAA\n    size: 1\npath: CodingParty-Setup-9.9.9.exe\n" +
         "sha512: AAAA\nreleaseDate: '2026-10-26T00:00:00.000Z'\nreleaseNotes: Versão de teste\n"
     )
   }
@@ -298,7 +298,7 @@ try {
   await check('tema antigo (Neon) vira o Grafite com destaque branco, e as cores neon salvas viram sóbrias', async () => {
     const prefs = await store(`s.prefs.theme + '/' + s.prefs.accent`)
     const html = await app.evaluate(`document.documentElement.dataset.theme + '/' + document.documentElement.dataset.accent`)
-    const bg = await app.evaluate(`getComputedStyle(document.body).backgroundColor`)
+    const bg = await app.evaluate(`getComputedStyle(document.querySelector('.app__main')).backgroundColor`)
     const group = await store(`s.nodes.find(n => n.id === 'g-equipe').data.color`)
     return {
       ok: prefs === 'grafite/branco' && html === 'grafite/branco' && bg === 'rgb(26, 26, 29)' && group === '#9b8afb',
@@ -480,9 +480,7 @@ try {
     }
   })
   await check('andar apagado remove a worktree e mantém a branch', async () => {
-    await app.evaluate(`document.querySelector('.ws-switcher__button').click()`)
-    await sleep(300)
-    await app.evaluate(`[...document.querySelectorAll('.ws-switcher__menu .menu__row')].find(r => r.textContent.includes('teste andar')).querySelector('.icon-button--danger').click()`)
+    await app.evaluate(`[...document.querySelectorAll('.sidebar__ws')].find(r => r.textContent.includes('teste andar')).querySelector('.icon-button--danger').click()`)
     const gone = await waitFor(() => !execFileSync('git', ['-C', P('repo'), 'worktree', 'list'], { encoding: 'utf8' }).includes('repo.andares'), 15_000)
     const branch = execFileSync('git', ['-C', P('repo'), 'branch'], { encoding: 'utf8' }).includes('spacepart/teste-andar')
     return { ok: Boolean(gone) && branch, detail: `${app.dialogs.length} confirmações` }
@@ -504,7 +502,7 @@ try {
       detail: `abriram: ${opened.join(', ') || 'nenhum'}; Codex ${missing('Codex') ? 'mostra instalação' : 'sem aviso'}`
     }
   })
-  await check('OpenCode abre com as instruções e o MCP do SpacePart', async () => {
+  await check('OpenCode abre com as instruções e o MCP do CodingParty', async () => {
     const file = P('perfil', 'mcp', 't-opencode.opencode.json')
     if (!existsSync(file)) return { ok: false, detail: 'sem configuração do OpenCode' }
     const config = JSON.parse(read(file))
@@ -518,7 +516,7 @@ try {
     }).replace(/\x1b\[[0-9;]*m/g, '')
     const connected = /spacepart\s+connected/.test(list)
     return {
-      ok: briefing.includes('Você está rodando dentro do SpacePart') && connected,
+      ok: briefing.includes('Você está rodando dentro do CodingParty') && connected,
       detail: `instruções ${briefing ? 'ok' : 'faltando'}; MCP ${connected ? 'conectado' : 'falhou'}`
     }
   })
@@ -696,7 +694,7 @@ try {
     return { ok: node === 'leia.md' && Boolean(preview) && Boolean(typed) && Boolean(listed), detail: `nó ${node}, prévia ${Boolean(preview)}, caminho no terminal ${Boolean(typed)}, no list ${Boolean(listed)}` }
   })
   await check('Configurações trocam o tema e a cor de destaque (e guardam a escolha)', async () => {
-    const bg = () => app.evaluate(`getComputedStyle(document.body).backgroundColor`)
+    const bg = () => app.evaluate(`getComputedStyle(document.querySelector('.app__main')).backgroundColor`)
     // Fundo do botão principal da barra de ferramentas: segue a cor de destaque
     const accent = () => app.evaluate(`getComputedStyle(document.querySelector('.toolbar__button--primary')).backgroundColor`)
     const pick = async (selector) => {
@@ -1174,6 +1172,9 @@ try {
     }
   })
   await check('spacepart gerar: gerador não ligado é recusado', async () => {
+    // O aviso de imagem pronta é digitado no shell e o Enter vai um instante depois: espera o
+    // prompt voltar, senão o comando novo entra na mesma linha do aviso
+    await waitFor(async () => /\[CodingParty\][^\n]*\n[\s\S]*PS [^\n]*>\s*$/.test((await app.text('Artista')) ?? ''), 8000)
     await app.typeIn('Artista', `spacepart gerar Solto 'nada'`)
     const refused = await app.waitText('Artista', 'não está ligado a você')
     return { ok: refused && comfy.prompts.length === 2, detail: `${comfy.prompts.length} pedidos no ComfyUI` }
@@ -1240,7 +1241,7 @@ try {
       return t.includes('oi servidor') ? t : ''
     }, 10_000)) || read(P('fakebin', 'ssh-input.txt'))
     return {
-      ok: got.includes('terminal remoto do SpacePart') && got.includes('[SpacePart] Mensagem de Base: oi servidor'),
+      ok: got.includes('terminal remoto do CodingParty') && got.includes('[CodingParty] Mensagem de Base: oi servidor'),
       detail: got ? '' : `Base: ${((await app.text('Base')) ?? '').slice(-160)} | Servidor: ${((await app.text('Servidor')) ?? '').slice(-100)}`
     }
   })
@@ -1321,6 +1322,69 @@ try {
     const shown = await waitFor(() => app.evaluate(`document.querySelector('.dialog')?.innerText.includes('ZCode')`), 3000)
     await store('s.closeNewAgentDialog()')
     return { ok: Boolean(shown), detail: shown ? '' : 'não apareceu na janela' }
+  })
+
+  // ---------- Visual 0.6: barra lateral, seleção, andares, cabos e marca ----------
+  await check('marca: a janela se chama CodingParty e o logo é o computador de festa', async () => {
+    await app.switchWorkspace('Principal')
+    const title = await app.evaluate('document.title')
+    const logo = await app.evaluate(`!!document.querySelector('.sidebar__logo .logo__hat')`)
+    return { ok: title === 'CodingParty' && logo, detail: `título ${title}, chapéu no logo ${logo}` }
+  })
+  await check('barra lateral: lista os workspaces e os agentes, e recolhe com Ctrl+Shift+S', async () => {
+    const workspaces = await app.evaluate(`document.querySelectorAll('.sidebar__ws').length`)
+    const listed = await store('s.workspaces.length')
+    const agents = await app.evaluate(`document.querySelectorAll('.sidebar__agent').length`)
+    const terminals = await store(`s.nodes.filter(n => n.type === 'terminal').length`)
+    await app.shortcut('S', 'KeyS', 83)
+    await sleep(400)
+    const hidden = await app.evaluate(`!document.querySelector('.sidebar') && !!document.querySelector('.hud__expand')`)
+    await app.shortcut('S', 'KeyS', 83)
+    await sleep(400)
+    const back = await app.evaluate(`!!document.querySelector('.sidebar')`)
+    return {
+      ok: workspaces === listed && agents === terminals && hidden && back,
+      detail: `${workspaces}/${listed} workspaces, ${agents}/${terminals} agentes, recolheu ${hidden}, voltou ${back}`
+    }
+  })
+  await check('ligações são cabos que pendem (curva com caimento)', async () => {
+    const d = await app.evaluate(`document.querySelector('.neon-edge__line')?.getAttribute('d') ?? ''`)
+    const nums = (d.match(/-?[\d.]+/g) ?? []).map(Number)
+    // M sx,sy C c1x,c1y c2x,c2y tx,ty: os pontos de controle ficam abaixo das pontas
+    const sags = nums.length === 8 && nums[3] > Math.min(nums[1], nums[7]) && nums[5] > Math.min(nums[1], nums[7])
+    return { ok: d.includes('C') && sags, detail: d.slice(0, 80) || 'sem ligação' }
+  })
+  await check('seleção: a barra de ações aparece e "Arrumar em grade" alinha os nós', async () => {
+    const ids = await store(`s.nodes.filter(n => n.type !== 'frame' && !n.hidden).slice(0, 2).map(n => n.id)`)
+    if (ids.length < 2) return { ok: false, detail: 'menos de dois nós neste workspace' }
+    // Separa os dois em alturas diferentes e seleciona
+    await store(`s.setPositions(new Map([['${ids[0]}', { x: 0, y: 0 }], ['${ids[1]}', { x: 900, y: 260 }]]))`)
+    await store(`s.onNodesChange(s.nodes.map(n => ({ type: 'select', id: n.id, selected: ${JSON.stringify(ids)}.includes(n.id) })))`)
+    const bar = await waitFor(() => app.evaluate(`!!document.querySelector('.selection-bar')`), 3000)
+    await app.evaluate(`document.querySelector('.selection-bar [aria-label="Arrumar em grade"]').click()`)
+    await sleep(900)
+    const ys = await store(`${JSON.stringify(ids)}.map(id => Math.round(s.nodes.find(n => n.id === id).position.y))`)
+    await store(`s.onNodesChange(s.nodes.map(n => ({ type: 'select', id: n.id, selected: false })))`)
+    const gone = await waitFor(() => app.evaluate(`!document.querySelector('.selection-bar')`), 3000)
+    return { ok: Boolean(bar) && ys[0] === ys[1] && Boolean(gone), detail: `barra ${Boolean(bar)}, alturas ${ys.join(' e ')}, sumiu ao tirar a seleção ${Boolean(gone)}` }
+  })
+  await check('andares em 3D: abre com o térreo, e Esc fecha', async () => {
+    await app.evaluate(`document.querySelector('.zoombar [aria-label="Andares em 3D"]').click()`)
+    const planes = await waitFor(() => app.evaluate(`document.querySelectorAll('.floor-plane').length`), 4000)
+    const ground = await app.evaluate(`[...document.querySelectorAll('.floor-plane__name')].some(e => e.textContent === 'Térreo')`)
+    await sleep(700)
+    await shot('andares-3d')
+    await app.key('Escape', 'Escape', 27)
+    const closed = await waitFor(() => app.evaluate(`!document.querySelector('.floors')`), 3000)
+    return { ok: planes >= 1 && ground && Boolean(closed), detail: `${planes} andares, térreo ${ground}, fechou ${Boolean(closed)}` }
+  })
+  await check('Composer abre junto do terminal', async () => {
+    const id = await store(`s.nodes.find(n => n.type === 'terminal' && !n.hidden)?.id`)
+    await store(`s.openComposer('${id}')`)
+    await sleep(500)
+    const anchored = await app.evaluate(`document.querySelector('.composer')?.classList.contains('composer--anchored')`)
+    await store('s.closeComposer()')
+    return { ok: Boolean(anchored), detail: anchored ? '' : 'ficou no meio da tela' }
   })
 
   await check('com zoom de 70%, duplo clique seleciona a palavra certa', async () => {

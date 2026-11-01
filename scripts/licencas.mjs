@@ -1,4 +1,4 @@
-// Gera resources/LICENCAS-TERCEIROS.txt: as licenças das bibliotecas que vão dentro do SpacePart
+// Gera resources/LICENCAS-TERCEIROS.txt: as licenças das bibliotecas que vão dentro do CodingParty
 // (as do processo principal e as que o Vite junta na interface) e o que o app baixa à parte.
 //   node scripts/licencas.mjs
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -42,16 +42,16 @@ const packages = [...found.entries()]
 
 const line = '='.repeat(78)
 const out = [
-  `SpacePart ${pkg.version} · © ${new Date().getFullYear()} Barney'Dev · https://lowrender.xyz`,
+  `CodingParty ${pkg.version} · © ${new Date().getFullYear()} Barney'Dev · https://lowrender.xyz`,
   '',
-  'O SpacePart usa os componentes abaixo, cada um com a sua licença.',
+  'O CodingParty usa os componentes abaixo, cada um com a sua licença.',
   '',
   line,
   'Baixados à parte (não vão dentro do instalador)',
   line,
   '',
   '- ComfyUI (https://github.com/Comfy-Org/ComfyUI): GPL-3.0. Baixado pelo próprio app do GitHub do',
-  '  projeto, na pasta do usuário, e usado só pela API HTTP local; nenhum código dele roda no SpacePart.',
+  '  projeto, na pasta do usuário, e usado só pela API HTTP local; nenhum código dele roda no CodingParty.',
   '- Modelo MeinaMix V10, por Meina (https://huggingface.co/Meina/MeinaMix): CreativeML OpenRAIL-M.',
   '  No Civitai, a autora pede crédito e permite uso comercial das imagens geradas.',
   '- Modelo AbsoluteReality 1.8.1, por Lykon (https://huggingface.co/Lykon/AbsoluteReality): licença',

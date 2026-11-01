@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import type { SavedTeam } from '@shared/ipc'
 
-// Equipes que a pessoa salvou a partir de um grupo do canvas, em %APPDATA%\SpacePart\equipes.json.
+// Equipes que a pessoa salvou a partir de um grupo do canvas, em %APPDATA%\CodingParty\equipes.json.
 // Valem para todos os workspaces, como os papéis.
 
 const file = (): string => join(app.getPath('userData'), 'equipes.json')

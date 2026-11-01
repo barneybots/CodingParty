@@ -10,7 +10,7 @@ import { logDir, writeLog } from './log'
 
 // Liga o ComfyUI sozinho quando um gerador precisa dele, para ninguém ter que abrir nada.
 // Usa a versão portátil para Windows (python_embeded + ComfyUI\main.py): a pasta das
-// Configurações ou, sem ela, uma das pastas de costume. O ComfyUI que o SpacePart ligou é
+// Configurações ou, sem ela, uma das pastas de costume. O ComfyUI que o CodingParty ligou é
 // desligado junto com o app (e libera a memória da placa de vídeo).
 
 const START_TIMEOUT_MS = 3 * 60 * 1000
@@ -19,13 +19,13 @@ const LOG_TAIL = 30
 // Depois de o ComfyUI cair, só liga sozinho de novo passado esse tempo (ou ao gerar)
 const RETRY_AFTER_MS = 60_000
 
-// Onde o próprio SpacePart instala o ComfyUI (dados locais: não vão no perfil itinerante do
+// Onde o próprio CodingParty instala o ComfyUI (dados locais: não vão no perfil itinerante do
 // Windows, são gigabytes)
 export function defaultComfyParent(): string {
   return join(process.env.LOCALAPPDATA ?? join(os.homedir(), 'AppData', 'Local'), 'SpacePart')
 }
 
-// Pastas onde a versão portátil costuma ficar (a do SpacePart primeiro)
+// Pastas onde a versão portátil costuma ficar (a do CodingParty primeiro)
 function usualPlaces(): string[] {
   const home = os.homedir()
   const names = ['ComfyUI_windows_portable', 'ComfyUI']
@@ -33,7 +33,7 @@ function usualPlaces(): string[] {
   return roots.flatMap((root) => names.map((name) => join(root, name)))
 }
 
-// Instalação feita pelo SpacePart num computador sem placa compatível: roda no processador
+// Instalação feita pelo CodingParty num computador sem placa compatível: roda no processador
 function needsCpu(dir: string): boolean {
   try {
     return JSON.parse(readFileSync(join(dir, 'spacepart.json'), 'utf8')).gpu === 'cpu'
@@ -71,7 +71,7 @@ export class ComfyLauncher {
   private child?: ChildProcess
   private starting?: Promise<ComfyStatus>
   private tail: string[] = []
-  // Erro do último ComfyUI que o SpacePart ligou e que caiu
+  // Erro do último ComfyUI que o CodingParty ligou e que caiu
   private lastFailure?: { at: number; message: string }
 
   constructor(private prefs: () => LauncherPrefs) {}

@@ -113,7 +113,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
           className={`gen-node__comfy nodrag${comfy ? (comfy.ok ? ' is-ok' : comfy.starting ? ' is-starting' : ' is-off') : ''}`}
           title={
             comfy?.ok
-              ? `ComfyUI em ${comfy.url}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.managed ? ' · ligado pelo SpacePart' : ''}`
+              ? `ComfyUI em ${comfy.url}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.managed ? ' · ligado pelo CodingParty' : ''}`
               : comfy?.starting
                 ? `Ligando o ComfyUI de ${comfy.install}`
                 : (comfy?.error ?? 'Conferindo o ComfyUI…')

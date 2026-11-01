@@ -1,19 +1,30 @@
-// Gera build/icon.png (512px) e build/icon.ico (16–256px) desenhando o logo SpacePart
+// Gera build/icon.png (512px) e build/icon.ico (16–256px) desenhando o logo CodingParty
 // pixel a pixel, sem dependências. Mesma geometria de src/renderer/src/components/Logo.tsx
 // (coordenadas num quadro de 64 unidades). Uso: npm run icon
 //
-// O logo é a própria ideia do app: o espaço repartido em painéis, um agente em cada um.
-// Um painel alto em degradê (o agente em destaque, com o prompt), um claro e um vazado com
-// o ponto de estado. Nada de anéis ou órbitas, para não lembrar o átomo do Electron.
+// O logo: um computador sorridente de chapéu de festa, com confetes em volta. A tela é o
+// terminal onde os agentes trabalham; a festa é a equipe toda junta.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { deflateSync, crc32 } from 'node:zlib'
 
-const CYAN = [0x22, 0xe5, 0xff]
-const VIOLET = [0x8b, 0x5c, 0xf6]
-const PINK = [0xff, 0x2b, 0xd6]
-const LIGHT = [0xec, 0xec, 0xf2]
-const INK = [0x10, 0x10, 0x18]
-const BG = [0x12, 0x12, 0x18]
+const BG_TOP = [0x2b, 0x17, 0x52]
+const BG_BOTTOM = [0x10, 0x0a, 0x22]
+const BODY = [0xf1, 0xee, 0xfa]
+const BODY_SHADE = [0xc9, 0xc3, 0xe0]
+const SCREEN_TOP = [0x1d, 0x16, 0x3a]
+const SCREEN_BOTTOM = [0x0e, 0x0b, 0x1f]
+const FACE = [0x5c, 0xe8, 0xff]
+const CHEEK = [0xff, 0x6f, 0xb5]
+const HAT_A = [0xff, 0x4f, 0xa3]
+const HAT_B = [0xff, 0xd2, 0x3f]
+const POM = [0xff, 0xf6, 0xc8]
+const CONFETTI = [
+  { x: 8, y: 14, r: 1.9, c: [0xff, 0xd2, 0x3f] },
+  { x: 57, y: 18, r: 1.6, c: [0x5c, 0xe8, 0xff] },
+  { x: 6, y: 37, r: 1.4, c: [0xff, 0x6f, 0xb5] },
+  { x: 58.5, y: 43, r: 1.9, c: [0xff, 0xd2, 0x3f] },
+  { x: 15, y: 6.5, r: 1.3, c: [0x9b, 0x8a, 0xfb] }
+]
 
 const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t)
 const clamp01 = (t) => Math.min(1, Math.max(0, t))
@@ -35,35 +46,76 @@ function segment(x, y, ax, ay, bx, by) {
   return Math.hypot(x - ax - dx * t, y - ay - dy * t)
 }
 
-const MAIN = [9, 11, 31, 53]
-const TOP = [35, 11, 55, 29]
-const BOTTOM = [35, 33, 55, 53]
-const RADIUS = 4.5
+// Ponto dentro do triângulo (a, b, c)
+function inTriangle(x, y, [ax, ay], [bx, by], [cx, cy]) {
+  const s = (px, py, qx, qy, rx, ry) => (px - rx) * (qy - ry) - (qx - rx) * (py - ry)
+  const d1 = s(x, y, ax, ay, bx, by)
+  const d2 = s(x, y, bx, by, cx, cy)
+  const d3 = s(x, y, cx, cy, ax, ay)
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))
+}
+
+const MONITOR = [9, 23, 55, 51]
+const SCREEN = [13.5, 27, 50.5, 46.5]
+// Chapéu inclinado para a direita, apoiado no alto do monitor
+const HAT_APEX = [43, 3.5]
+const HAT_LEFT = [31.5, 25.5]
+const HAT_RIGHT = [50.5, 22.8]
+const SMILE = { x: 32, y: 38.4, r: 4.6 }
 
 // Cor do logo num ponto (ou null se não houver forma ali), respeitando a ordem das camadas.
 function logoColor(x, y) {
-  // Painel principal: degradê violeta → ciano, com o prompt ">_" escuro
-  if (roundBox(x, y, ...MAIN, RADIUS) < 0) {
-    const prompt = Math.min(segment(x, y, 15, 26, 21, 32), segment(x, y, 21, 32, 15, 38), segment(x, y, 23.5, 39, 27, 39))
-    if (prompt < 1.7) return INK
-    return lerp(VIOLET, CYAN, clamp01((x - MAIN[0] + (y - MAIN[1]) * 0.6) / 40))
+  // Confetes
+  for (const c of CONFETTI) if (Math.hypot(x - c.x, y - c.y) < c.r) return c.c
+
+  // Chapéu de festa (na frente do monitor): listras e o pompom
+  if (Math.hypot(x - HAT_APEX[0], y - HAT_APEX[1]) < 3.4) return POM
+  if (inTriangle(x, y, HAT_APEX, HAT_LEFT, HAT_RIGHT)) {
+    const baseMid = [(HAT_LEFT[0] + HAT_RIGHT[0]) / 2, (HAT_LEFT[1] + HAT_RIGHT[1]) / 2]
+    const ax = baseMid[0] - HAT_APEX[0]
+    const ay = baseMid[1] - HAT_APEX[1]
+    const t = ((x - HAT_APEX[0]) * ax + (y - HAT_APEX[1]) * ay) / (ax * ax + ay * ay)
+    return Math.floor(t * 4.5) % 2 === 0 ? HAT_A : HAT_B
   }
-  // Painel de cima: claro
-  if (roundBox(x, y, ...TOP, RADIUS) < 0) return LIGHT
-  // Painel de baixo: só o contorno e o ponto de estado
-  const d = roundBox(x, y, ...BOTTOM, RADIUS)
-  if (Math.abs(d + 1.2) < 1.2) return lerp(CYAN, LIGHT, 0.25)
-  if (Math.hypot(x - 45, y - 43) < 3.6) return PINK
+
+  // Pé do monitor
+  if (roundBox(x, y, 28, 50, 36, 56, 1) < 0) return BODY_SHADE
+  if (roundBox(x, y, 21, 55, 43, 59, 2) < 0) return BODY_SHADE
+
+  const body = roundBox(x, y, ...MONITOR, 6)
+  if (body < 0) {
+    const screen = roundBox(x, y, ...SCREEN, 3.5)
+    if (screen >= 0) return y > 48 ? lerp(BODY, BODY_SHADE, 0.35) : BODY
+    // Rosto na tela: olhos felizes, sorriso e bochechas
+    const eyes = Math.min(
+      segment(x, y, 20.5, 36.5, 23.5, 33.2),
+      segment(x, y, 23.5, 33.2, 26.5, 36.5),
+      segment(x, y, 37.5, 36.5, 40.5, 33.2),
+      segment(x, y, 40.5, 33.2, 43.5, 36.5)
+    )
+    if (eyes < 1.35) return FACE
+    const fromSmile = Math.hypot(x - SMILE.x, y - SMILE.y)
+    if (y > SMILE.y && Math.abs(fromSmile - SMILE.r) < 1.35) return FACE
+    if (Math.hypot(x - 18.5, y - 41) < 2 || Math.hypot(x - 45.5, y - 41) < 2) return lerp(SCREEN_BOTTOM, CHEEK, 0.7)
+    return lerp(SCREEN_TOP, SCREEN_BOTTOM, clamp01((y - SCREEN[1]) / (SCREEN[3] - SCREEN[1])))
+  }
   return null
 }
 
-// Brilho suave ao redor do painel em destaque e do ponto de estado.
+// Brilho suave da tela e do chapéu.
 function glow(x, y) {
-  const dMain = Math.max(0, roundBox(x, y, ...MAIN, RADIUS))
-  const dDot = Math.max(0, Math.hypot(x - 45, y - 43) - 3.6)
-  const mainGlow = lerp(VIOLET, CYAN, clamp01((x - 9) / 30)).map((c) => c * 0.28 * Math.exp(-dMain / 3))
-  const dotGlow = PINK.map((c) => c * 0.3 * Math.exp(-dDot / 2.5))
-  return mainGlow.map((c, i) => c + dotGlow[i])
+  const dScreen = Math.max(0, roundBox(x, y, ...SCREEN, 3.5))
+  const dHat = Math.max(0, Math.hypot(x - 41, y - 15) - 7)
+  const screenGlow = FACE.map((c) => c * 0.12 * Math.exp(-dScreen / 5))
+  const hatGlow = HAT_A.map((c) => c * 0.22 * Math.exp(-dHat / 4))
+  return screenGlow.map((c, i) => c + hatGlow[i])
+}
+
+// Fundo do ícone: degradê violeta, mais claro no alto
+function background(x, y) {
+  const base = lerp(BG_TOP, BG_BOTTOM, clamp01(y / 64))
+  const light = 1 + 0.35 * Math.exp(-Math.hypot(x - 32, y - 12) / 22)
+  return base.map((c) => c * light)
 }
 
 function insideRoundedSquare(px, py, size, radius) {
@@ -84,9 +136,8 @@ function render(size) {
     for (let px = 0; px < size; px++) {
       const lx = toLogo(px + 0.5)
       const ly = toLogo(py + 0.5)
-      const bgVignette = 1 + 0.5 * Math.exp(-Math.hypot(lx - 32, ly - 18) / 26)
       const halo = glow(lx, ly)
-      const base = BG.map((c, i) => Math.min(255, c * bgVignette + halo[i]))
+      const base = background(lx, ly).map((c, i) => Math.min(255, c + halo[i]))
 
       let r = 0, g = 0, b = 0, a = 0
       for (let sy = 0; sy < SS; sy++) {

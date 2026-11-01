@@ -1,4 +1,4 @@
-// Servidor MCP (stdio) do SpacePart: expõe o AgentBus como ferramentas para agentes como o
+// Servidor MCP (stdio) do CodingParty: expõe o AgentBus como ferramentas para agentes como o
 // Claude Code. Protocolo JSON-RPC 2.0, uma mensagem por linha.
 'use strict'
 
@@ -11,7 +11,7 @@ const FALLBACK_PROTOCOL = '2025-06-18'
 const TOOLS = [
   {
     name: 'spacepart_whoami',
-    description: 'Mostra seu nome e papel no canvas do SpacePart.',
+    description: 'Mostra seu nome e papel no canvas do CodingParty.',
     inputSchema: { type: 'object', properties: {} },
     run: () => request('whoami', [])
   },
@@ -85,7 +85,7 @@ const TOOLS = [
     name: 'spacepart_generate_image',
     description:
       'Gera uma imagem num gerador (ComfyUI) ligado a você no canvas. Responde na hora; quando a imagem ficar pronta ' +
-      '(pode levar minutos), o caminho do arquivo chega como uma mensagem [SpacePart]. Abra o arquivo para ver o resultado ' +
+      '(pode levar minutos), o caminho do arquivo chega como uma mensagem [CodingParty]. Abra o arquivo para ver o resultado ' +
       'e, se precisar, peça outra versão ajustando o prompt. Escreva o prompt em inglês: os modelos entendem melhor. ' +
       'Escolha o modelo pelo estilo pedido (spacepart_list mostra os modelos e o estilo de cada um): "anime" para anime, ' +
       'mangá e personagens de desenho (prompt em tags, ex.: "1girl, long pink hair, school uniform, smile"), "realista" ' +
@@ -229,8 +229,8 @@ async function handle(msg) {
           capabilities: { tools: {} },
           serverInfo: SERVER_INFO,
           instructions:
-            'Ferramentas para colaborar com outros agentes no canvas do SpacePart. ' +
-            'Mensagens de outros agentes chegam como prompts começando com [SpacePart] Mensagem de NOME.'
+            'Ferramentas para colaborar com outros agentes no canvas do CodingParty. ' +
+            'Mensagens de outros agentes chegam como prompts começando com [CodingParty] Mensagem de NOME.'
         }
       })
     case 'ping':

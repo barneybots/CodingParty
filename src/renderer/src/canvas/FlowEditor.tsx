@@ -57,7 +57,7 @@ function FlowForm({ board }: { board: BoardFlowNode }): React.JSX.Element {
       <form className="dialog dialog--wide dialog--scroll flow-editor" onSubmit={save} onKeyDown={(e) => e.key === 'Escape' && close()}>
         <h2 className="dialog__title">Fluxo do quadro</h2>
         <p className="dialog__subtitle">
-          Cada etapa é uma coluna do quadro. Quando uma tarefa chega numa etapa com responsável, o SpacePart entrega a
+          Cada etapa é uma coluna do quadro. Quando uma tarefa chega numa etapa com responsável, o CodingParty entrega a
           tarefa a ele; quando ele marca como pronta, ela segue para a próxima. Se não passar, volta.
         </p>
 

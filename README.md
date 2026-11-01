@@ -1,6 +1,9 @@
-# SpacePart
+# CodingParty
 
-Canvas infinito para orquestrar agentes de IA (Claude Code, Codex, OpenCode, shell), cada um no seu terminal.
+<img src="build/icon.png" width="96" alt="Ícone do CodingParty: um computador sorridente de chapéu de festa">
+
+Canvas infinito para orquestrar agentes de IA (Claude Code, Codex, OpenCode, Freebuff, ZCode, shell), cada um no seu terminal.
+Antes se chamava SpacePart: o comando `spacepart` dos agentes, os arquivos `.spacepart` e a pasta de dados continuam com o nome antigo (o comando `codingparty` também funciona).
 Ligue os terminais no canvas e os agentes trocam mensagens entre si, pela CLI `spacepart` ou por ferramentas MCP.
 
 ## Rodar
@@ -18,32 +21,32 @@ npm run dev
 | `npm run typecheck` | Checa os tipos (main, preload e renderer) |
 | `npm run icon` | Gera `build/icon.png` e `build/icon.ico` |
 | `npm run dist` | Gera o instalador e a versão portátil em `dist/` |
-| `npm run verificar` | Verificação de ponta a ponta (60 itens) no app de desenvolvimento |
+| `npm run verificar` | Verificação de ponta a ponta (quase 80 itens) no app de desenvolvimento |
 | `node tests/e2e/prints.mjs` | Prints do visual (temas, cartões, configurações) num perfil separado, só com shells |
 
 ### Verificação automática
 
 `npm run verificar` abre o app num perfil separado (sem tocar nos seus workspaces), usa os recursos como uma pessoa
 faria e confere o resultado: AgentBus e CLI, portals, MCP, Composer, paleta, atividade, copiar/colar, fonte, grupos,
-avisos, andares em git worktree, os agentes abrindo, modo cartão, equipes, regente, desenhos, gerador de imagens
+avisos, andares em git worktree, os agentes abrindo, canvas afastado com etiquetas, Modo Mesa, equipes, regente, desenhos, gerador de imagens
 (com um ComfyUI de mentira: receita, imagem salva, `spacepart gerar` e o aviso de ComfyUI fora do ar), terminais remotos
 (com ssh/docker/wsl de mentira), mouse com zoom, temas e cor de destaque (inclusive a passagem do tema antigo para o
 novo), botões da janela, encaixe ao arrastar com e sem `Ctrl`, tela de carregamento e log sem erros. Nenhuma mensagem vai para
 agentes de IA, então não gasta limite de nenhuma conta. Para testar o app empacotado:
 
 ```bash
-node tests/e2e/verificar.mjs --exe dist/win-unpacked/SpacePart.exe
+node tests/e2e/verificar.mjs --exe dist/win-unpacked/CodingParty.exe
 ```
 
 ## Distribuir e atualizar
 
-O SpacePart é feito por **Barney'Dev** ([lowrender.xyz](https://lowrender.xyz)): o crédito aparece na tela de
+O CodingParty é feito por **Barney'Dev** ([lowrender.xyz](https://lowrender.xyz)): o crédito aparece na tela de
 carregamento, no instalador e em *Configurações → Sobre*.
 
-- **Instalador** (`npm run dist`): `dist/SpacePart-Setup-<versão>.exe`. Uma página dele deixa escolher os modelos de
-  imagem (anime, realista ou os dois); a escolha vai para o registro (`HKCU\Software\SpacePart`) e, no primeiro
+- **Instalador** (`npm run dist`): `dist/CodingParty-Setup-<versão>.exe`. Uma página dele deixa escolher os modelos de
+  imagem (anime, realista ou os dois); a escolha vai para o registro (`HKCU\Software\CodingParty`) e, no primeiro
   início, o app baixa o ComfyUI (a versão para a placa de vídeo: NVIDIA, AMD, Intel Arc ou, sem nenhuma, o processador)
-  e os modelos para `%LOCALAPPDATA%\SpacePart`, com o andamento numa janela. Dá para instalar depois em
+  e os modelos para `%LOCALAPPDATA%\CodingParty`, com o andamento numa janela. Dá para instalar depois em
   *Configurações → Imagens*. Os arquivos vêm das páginas oficiais (GitHub do ComfyUI, Hugging Face dos autores).
 - **Atualizações:** antes de abrir a janela, o app instalado confere o `latest.yml` do repositório público
   [barneybots/SpacePart-releases](https://github.com/barneybots/SpacePart-releases) (só os instaladores; o código
@@ -91,7 +94,7 @@ de carregar.
 - **Copiar e colar no terminal:** como no Windows Terminal. `Ctrl+C` com texto selecionado copia (sem seleção,
   interrompe o programa), `Ctrl+V` cola, e o botão direito copia a seleção ou cola.
 - **Configurações** (ícone de engrenagem na pílula do canto superior direito): tema, cor de destaque, fonte e tamanho dos terminais, notificações,
-  continuar conversas, ferramentas do SpacePart no Claude Code e segundo cérebro. Erros ficam em `%APPDATA%\SpacePart\logs\`.
+  continuar conversas, ferramentas do CodingParty no Claude Code e segundo cérebro. Erros ficam em `%APPDATA%\CodingParty\logs\`.
 - **Zoom 100% no nó:** duplo clique no cabeçalho ou `Ctrl+Shift+1`. O terminal fica nítido e a seleção de texto, precisa.
 
 ### Modo foco
@@ -106,7 +109,7 @@ aparece e nada se perde ao abrir ou fechar.
 
 O botão de balão no cabeçalho de um Claude Code (e no modo foco) troca o terminal por uma **conversa**: as respostas
 formatadas (títulos, listas, tabelas, código), as ferramentas que ele usou (clique para ver o resultado) e as
-mensagens do SpacePart, com um campo para escrever (Enter envia). É a mesma conversa do terminal, lida do arquivo que
+mensagens do CodingParty, com um campo para escrever (Enter envia). É a mesma conversa do terminal, lida do arquivo que
 o próprio Claude Code grava; o terminal continua rodando por baixo e volta com um clique. O texto das respostas passa
 por uma limpeza (DOMPurify) antes de aparecer. O OpenCode e os outros continuam só como terminal por enquanto.
 
@@ -150,7 +153,7 @@ Cada papel também tem:
 Ícone de quadro na barra de ferramentas do alto, menu do canvas ou paleta. Cada coluna é uma etapa do fluxo; em *Fluxo* você
 escolhe, para cada etapa, o responsável, o que conta como pronto e para onde a tarefa volta se não passar.
 
-- Quando uma tarefa chega numa etapa com responsável, o SpacePart **entrega a tarefa a ele**, sem ninguém precisar
+- Quando uma tarefa chega numa etapa com responsável, o CodingParty **entrega a tarefa a ele**, sem ninguém precisar
   mandar mensagem. Ele avisa `spacepart tarefa pronta N "resumo"` e ela segue para a próxima; com
   `spacepart tarefa falhou N "motivo"`, ela volta com o motivo.
 - Arrastar um cartão para outra coluna faz o mesmo. O menu do cartão passa a tarefa para outro agente.
@@ -225,7 +228,7 @@ contexto (ele resume a conversa e esquece detalhes) e um coordenador no Opus (pa
 ### Trava de segurança
 
 Ligada por padrão (Configurações → Agentes). Antes de um agente rodar algo **como administrador**, **mexer no registro
-do Windows** ou **apagar fora da pasta do projeto**, o SpacePart pede sua aprovação:
+do Windows** ou **apagar fora da pasta do projeto**, o CodingParty pede sua aprovação:
 
 - **Claude Code:** um gancho (`PreToolUse`) confere cada comando de Bash e PowerShell. Se for arriscado, aparece um
   cartão no alto da tela (e uma notificação, se o app estiver em segundo plano) com o agente, o motivo e o comando:
@@ -314,7 +317,7 @@ violeta) aparece só onde importa: borda do nó em foco, botões principais, lig
 etiquetas ativas e o ponto de estado dos agentes. As ações do cabeçalho de um terminal aparecem com o mouse em cima. Cada tipo de
 agente tem um símbolo com cor discreta (Claude Code laranja, Freebuff verde, OpenCode cinza, Codex azul, ZCode lilás); o resto do
 nó é neutro. Com o canvas afastado (abaixo de 60%), os terminais viram **cartões de leitura**: nome, estado há
-quanto tempo, tipo, modelo e papel no alto, a última coisa trocada pelo SpacePart (com a miniatura, se for uma
+quanto tempo, tipo, modelo e papel no alto, a última coisa trocada pelo CodingParty (com a miniatura, se for uma
 imagem) e, no resto do cartão, o conteúdo em letra de leitura (12,5 px na tela, em qualquer afastamento): no
 Claude Code, a conversa (seus pedidos, as respostas e as ferramentas usadas); nos outros agentes e shells, as últimas
 linhas do terminal sem as molduras. Dá para acompanhar todos os agentes com o canvas inteiro à vista. O cartão
@@ -349,13 +352,13 @@ Cada portal roda isolado, sem acesso ao app nem ao computador.
 ### Gerador de imagens (ComfyUI)
 
 O botão de imagem na barra (ou *Novo gerador de imagens* na paleta e no botão direito do canvas) cria um nó que gera
-imagens no [ComfyUI](https://github.com/Comfy-Org/ComfyUI) rodando no seu computador. O SpacePart só conversa com ele
+imagens no [ComfyUI](https://github.com/Comfy-Org/ComfyUI) rodando no seu computador. O CodingParty só conversa com ele
 pela API HTTP (padrão `http://127.0.0.1:8188`, muda nas Configurações → Imagens); nenhum código do ComfyUI roda dentro
 do app.
 
 - **Liga sozinho:** se o ComfyUI estiver desligado e houver a versão portátil para Windows (a pasta com
   `python_embeded` e `ComfyUI\main.py`, escolhida nas Configurações ou achada em `D:\`, `C:\`, na pasta do usuário,
-  Área de Trabalho ou Downloads), o SpacePart liga ele sem janela quando um gerador aparece ou alguém pede uma
+  Área de Trabalho ou Downloads), o CodingParty liga ele sem janela quando um gerador aparece ou alguém pede uma
   imagem, e desliga ao fechar o app (liberando a memória da placa de vídeo). O nó mostra "Ligando o ComfyUI…"
   enquanto isso; a saída dele fica em `logs\comfyui.log`. Dá para desligar em *Ligar o ComfyUI sozinho*.
 
@@ -366,7 +369,7 @@ do app.
   arquivo ou tira da galeria (o arquivo continua no disco).
 - **Agentes:** ligue um agente ao gerador e ele gera com `spacepart gerar <gerador> "<prompt>"` (ou a ferramenta
   MCP `spacepart_generate_image`). O pedido entra na fila na hora; quando a imagem fica pronta, o caminho chega ao
-  agente como mensagem `[SpacePart]`, e um Claude Code consegue abrir o arquivo e conferir o resultado antes de
+  agente como mensagem `[CodingParty]`, e um Claude Code consegue abrir o arquivo e conferir o resultado antes de
   pedir outra versão. Numa ligação só leitura, o agente vê as imagens no `spacepart list`, mas não gera.
 - **Modelos por estilo:** cada modelo ganha um estilo pelo nome do arquivo (anime, realista ou geral), que aparece
   na lista do nó e no `spacepart list`. Um agente escolhe com `--modelo anime`, `--modelo realista` ou o nome (ou
@@ -374,7 +377,7 @@ do app.
   para o modelo anime e um de foto para o realista. A receita usa clip skip 2, o recomendado para modelos anime.
 - **Fila:** cada gerador gera uma imagem por vez; dá para pedir mais enquanto uma está rodando, e **Cancelar** para o
   que estiver rodando e esvazia a fila. Apagar o nó também cancela.
-- **Onde ficam:** em `Imagens\SpacePart`, com o nome do gerador, a data e a seed no nome do arquivo.
+- **Onde ficam:** em `Imagens\CodingParty`, com o nome do gerador, a data e a seed no nome do arquivo.
 - **O estado do ComfyUI** aparece no cabeçalho do nó (clique para conferir de novo) e nas Configurações, com a placa
   de vídeo, a memória e quantos modelos ele tem.
 
@@ -438,7 +441,7 @@ Quando um agente trabalha e para enquanto você está olhando outra coisa, ele f
 | `Ctrl+Shift+E` | Painel da equipe |
 | `Ctrl+Z` / `Ctrl+Y` (fora dos terminais e campos de texto) | Desfazer / refazer no canvas |
 
-Os workspaces ficam em `%APPDATA%\SpacePart\workspaces\` e os papéis em `%APPDATA%\SpacePart\roles.json`.
+Os workspaces ficam em `%APPDATA%\CodingParty\workspaces\` e os papéis em `%APPDATA%\CodingParty\roles.json`.
 
 ## Como os agentes conversam
 
@@ -480,27 +483,27 @@ nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read
 
 ### Como cada agente recebe as instruções
 
-- **Claude Code no Windows:** instruções do SpacePart e do papel via `--append-system-prompt-file`, MCP via
+- **Claude Code no Windows:** instruções do CodingParty e do papel via `--append-system-prompt-file`, MCP via
   `--mcp-config`. A pasta das imagens geradas entra com `--add-dir`, para o agente abrir o que pediu. Com a opção ligada nas Configurações, `spacepart` e as ferramentas `spacepart_*` ficam liberadas.
 - **OpenCode no Windows:** abre com uma configuração extra (`OPENCODE_CONFIG`), somada à sua, com as instruções
-  do SpacePart e do papel e o servidor MCP `spacepart`. Funciona mesmo se você digitar direto no terminal dele.
+  do CodingParty e do papel e o servidor MCP `spacepart`. Funciona mesmo se você digitar direto no terminal dele.
   Se você já usa `OPENCODE_CONFIG`, o app não mexe e as instruções vão com a primeira mensagem.
 - **Codex, Freebuff, ZCode e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
-  recebe pelo SpacePart (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
+  recebe pelo CodingParty (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
   login, onde um Enter faria outra coisa.
-- **Agente não instalado:** o terminal mostra como instalar. O SpacePart chama o executável do agente direto
+- **Agente não instalado:** o terminal mostra como instalar. O CodingParty chama o executável do agente direto
   (não o atalho `.ps1` do npm, que o PowerShell bloqueia) e procura também em `%USERPROFILE%\.local\bin` e
   `%APPDATA%\npm`.
 - **Ao reabrir o app:** cada Claude Code continua a própria conversa (o app guarda o ID da conversa de cada
   terminal, então dois agentes na mesma pasta não se misturam). OpenCode, Freebuff e ZCode (`--continue`) continuam a última conversa
   da pasta, quando são o único agente do tipo nela. Terminais novos ou reiniciados começam do zero.
   Dá para desligar nas Configurações.
-- **Variáveis de ambiente:** marcas de uma sessão do Claude Code que tenha aberto o SpacePart não passam para os
+- **Variáveis de ambiente:** marcas de uma sessão do Claude Code que tenha aberto o CodingParty não passam para os
   terminais (fariam os agentes se acharem "sessões filhas"). As que você configurou no Windows passam normalmente.
 - **Emojis no terminal** ocupam duas colunas (tabela Unicode 11), como nos terminais modernos.
 - Para um **agente**, uma mensagem chega como prompt, com o aviso de que é conversa e não um comando (agentes
   mais simples às vezes tentavam executar o texto):
-  `[SpacePart] Mensagem de Lead (Líder): ... (é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send Lead "<resposta>")`
+  `[CodingParty] Mensagem de Lead (Líder): ... (é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send Lead "<resposta>")`
 - As instruções pedem respostas curtas (até 5 linhas) e nenhuma resposta a mensagens que só agradecem, para os
   agentes não ficarem trocando "obrigado" e gastando tokens.
 - Para um **shell**, a mensagem é digitada e executada como comando (uma linha por comando).
@@ -515,7 +518,7 @@ src/main/          processo principal
   bus              AgentBus: servidor local (named pipe) que roteia as mensagens
   portals          ações dos agentes dentro das páginas (ler, clicar, digitar, print)
   comfy            cliente HTTP do ComfyUI (estado, receita de texto para imagem, fila, download)
-  generators       fila de cada gerador de imagens e as imagens salvas em Imagens\SpacePart
+  generators       fila de cada gerador de imagens e as imagens salvas em Imagens\CodingParty
   floors           andares: cópias do workspace em git worktrees
   cli-setup        instala o comando spacepart e a configuração MCP
   roles            papéis padrão e roles.json

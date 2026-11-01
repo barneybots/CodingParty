@@ -10,7 +10,7 @@ export function ImageSetupDialog(): React.JSX.Element | null {
 const gb = (n: number): string => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} GB`
 
 // Instala a geração de imagens: o ComfyUI (se ainda não houver) e os modelos escolhidos.
-// Abre sozinha no primeiro início quando a escolha foi feita no instalador do SpacePart.
+// Abre sozinha no primeiro início quando a escolha foi feita no instalador do CodingParty.
 function ImageSetup(): React.JSX.Element {
   const { choice: initial, autoStart, progress } = useWorkspace((s) => s.imageSetup)
   const comfy = useWorkspace((s) => s.comfy)
@@ -50,7 +50,7 @@ function ImageSetup(): React.JSX.Element {
       <div className="dialog image-setup" ref={dialogRef} tabIndex={-1} onKeyDown={(e) => e.key === 'Escape' && close()}>
         <h2 className="dialog__title">Geração de imagens</h2>
         <p className="image-setup__text">
-          O SpacePart gera imagens com o ComfyUI, que roda no seu computador (na placa de vídeo, se houver uma
+          O CodingParty gera imagens com o ComfyUI, que roda no seu computador (na placa de vídeo, se houver uma
           compatível). Escolha os modelos: cada um tem um estilo, e os agentes escolhem o certo para cada pedido.
         </p>
 

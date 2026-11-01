@@ -65,8 +65,8 @@ function cleanRole(r: unknown): Role {
 // com http(s). Devolve a partitura limpa ou o motivo de não aceitar.
 export function validatePartitura(raw: unknown): { partitura: Partitura } | { error: string } {
   try {
-    if (!isObj(raw) || raw.formato !== 'spacepart-partitura') throw new Invalid('não é uma partitura do SpacePart')
-    if (raw.versao !== 1) throw new Invalid('versão de partitura desconhecida (atualize o SpacePart)')
+    if (!isObj(raw) || raw.formato !== 'spacepart-partitura') throw new Invalid('não é uma partitura do CodingParty')
+    if (raw.versao !== 1) throw new Invalid('versão de partitura desconhecida (atualize o CodingParty)')
     const team = isObj(raw.equipe) ? raw.equipe : {}
     const membersRaw = Array.isArray(team.members) ? team.members.slice(0, LIMITS.members) : []
     if (membersRaw.length === 0) throw new Invalid('a partitura não tem agentes')

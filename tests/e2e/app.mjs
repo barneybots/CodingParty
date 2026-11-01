@@ -1,4 +1,4 @@
-// Conduz o SpacePart pelo protocolo de depuração do Chromium, num perfil separado
+// Conduz o CodingParty pelo protocolo de depuração do Chromium, num perfil separado
 // (SPACEPART_PROFILE_DIR), para a verificação automática não tocar nos dados de quem usa o app.
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -68,7 +68,7 @@ export async function launch({ appDir, exe, profileDir, env = {}, port }) {
     60_000,
     100
   )
-  if (!target) throw new Error('a janela do SpacePart não apareceu em 60 s')
+  if (!target) throw new Error('a janela do CodingParty não apareceu em 60 s')
 
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((r) => ws.addEventListener('open', r))
@@ -154,13 +154,19 @@ export async function launch({ appDir, exe, profileDir, env = {}, port }) {
     await sleep(500)
   }
   const switchWorkspace = async (name) => {
-    // Abre o menu (se já estiver aberto, um clique fecharia)
-    if (!(await evaluate(`!!document.querySelector('.ws-switcher__menu')`))) {
-      await evaluate(`document.querySelector('.ws-switcher__button').click()`)
-      await sleep(250)
+    // Pela barra lateral (aberta por padrão); recolhida, pelo menu da pílula da esquerda
+    const viaSidebar = await evaluate(`!!document.querySelector('.sidebar__ws')`)
+    if (viaSidebar) {
+      await evaluate(`[...document.querySelectorAll('.sidebar__ws')].find(r => r.querySelector('.sidebar__ws-name').textContent.includes(${JSON.stringify(name)})).click()`)
+    } else {
+      // Abre o menu (se já estiver aberto, um clique fecharia)
+      if (!(await evaluate(`!!document.querySelector('.ws-switcher__menu')`))) {
+        await evaluate(`document.querySelector('.ws-switcher__button').click()`)
+        await sleep(250)
+      }
+      await evaluate(`[...document.querySelectorAll('.ws-switcher__menu .menu__item')].find(b => b.textContent.includes(${JSON.stringify(name)})).click()`)
     }
-    await evaluate(`[...document.querySelectorAll('.ws-switcher__menu .menu__item')].find(b => b.textContent.includes(${JSON.stringify(name)})).click()`)
-    await waitFor(() => evaluate(`document.querySelector('.ws-switcher__button')?.textContent.includes(${JSON.stringify(name)})`), 5000)
+    await waitFor(() => evaluate(`window.__spacepart.store.getState().name.includes(${JSON.stringify(name)})`), 5000)
     await sleep(1500)
   }
   const screenshot = async (file) => {

@@ -43,7 +43,7 @@ function BackupsList(): React.JSX.Element {
       <div className="dialog" onKeyDown={(e) => e.key === 'Escape' && close()}>
         <h2 className="dialog__title">Cópias de segurança</h2>
         <p className="dialog__subtitle">
-          O SpacePart guarda uma cópia de <strong>{name}</strong> por dia, na primeira mudança do dia, e mantém as 7 últimas.
+          O CodingParty guarda uma cópia de <strong>{name}</strong> por dia, na primeira mudança do dia, e mantém as 7 últimas.
         </p>
 
         {backups === null ? (

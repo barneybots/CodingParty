@@ -205,6 +205,8 @@ interface WorkspaceState {
   focused: string | null
   focusLayout: FocusLayout
   mesa: Mesa | null
+  // Visão 3D dos andares (o workspace e as cópias dele em git worktrees)
+  floorsOverviewOpen: boolean
   // Quadro com o editor de fluxo aberto
   flowEditor: string | null
   // Grupo sendo salvo como equipe pronta
@@ -313,6 +315,7 @@ interface WorkspaceState {
   openMesa(ids: string[], options?: { groupId?: string; title?: string; layout?: MesaLayout }): void
   setMesa(patch: Partial<Mesa>): void
   closeMesa(): void
+  setFloorsOverviewOpen(open: boolean): void
   setFlowEditor(boardId: string | null): void
   setSaveTeamFrom(groupId: string | null): void
   setTeamPanelOpen(open: boolean): void
@@ -496,6 +499,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   focused: null,
   focusLayout: 'panel',
   mesa: null,
+  floorsOverviewOpen: false,
   flowEditor: null,
   saveTeamFrom: null,
   teamPanelOpen: false,
@@ -1105,9 +1109,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
   },
 
+  // Cor de um grupo ou de uma nota (nas notas, o tom do cartão)
   setGroupColor(id, color) {
     set({
-      nodes: get().nodes.map((n) => (n.id === id && n.type === 'frame' ? { ...n, data: { ...n.data, color } } : n))
+      nodes: get().nodes.map((n) => (n.id === id && (n.type === 'frame' || n.type === 'note') ? ({ ...n, data: { ...n.data, color } } as AppNode) : n))
     })
   },
 
@@ -1233,6 +1238,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   closeMesa() {
     set({ mesa: null })
+  },
+
+  setFloorsOverviewOpen(floorsOverviewOpen) {
+    set({ floorsOverviewOpen })
   },
 
   setFlowEditor(flowEditor) {

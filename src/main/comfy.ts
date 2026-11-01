@@ -1,7 +1,7 @@
 import { DEFAULT_PREFS, type ComfyStatus, type GeneratorSettings } from '@shared/ipc'
 
 // Cliente do ComfyUI, o servidor local de geração de imagens (padrão http://127.0.0.1:8188).
-// O SpacePart só fala com ele pela API HTTP: monta a receita de texto para imagem, põe na fila,
+// O CodingParty só fala com ele pela API HTTP: monta a receita de texto para imagem, põe na fila,
 // espera terminar e baixa as imagens. Nenhum código do ComfyUI roda dentro do app.
 
 const STATUS_TIMEOUT_MS = 4000
@@ -121,7 +121,7 @@ export function textToImage(s: GeneratorSettings, checkpoint: string, seed: numb
       }
     },
     '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } },
-    '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'SpacePart', images: ['8', 0] } }
+    '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'CodingParty', images: ['8', 0] } }
   }
 }
 

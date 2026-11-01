@@ -14,7 +14,7 @@ import { NodeMenu } from './NodeMenu'
 const DRAG_TYPE = 'application/x-spacepart-task'
 
 // Quadro de tarefas: cada coluna é uma etapa do fluxo, com um responsável. Quando uma tarefa
-// chega numa coluna, o SpacePart entrega ao responsável; ele avisa quando terminou e ela segue.
+// chega numa coluna, o CodingParty entrega ao responsável; ele avisa quando terminou e ela segue.
 // As mudanças passam pelo bus (no processo principal), que faz as entregas.
 export const BoardNode = memo(function BoardNode({ id, data, selected }: NodeProps<BoardFlowNode>): React.JSX.Element {
   const workspaceId = useWorkspace((s) => s.workspaceId)

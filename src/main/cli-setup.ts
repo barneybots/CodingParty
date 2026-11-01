@@ -11,7 +11,7 @@ import { inspectSecondBrain } from './second-brain'
 // Instala o comando `spacepart` para os terminais do app:
 // - spacepart.cmd para PowerShell/cmd
 // - spacepart (script sh) para Git Bash, que é o shell que o Claude Code usa no Windows, e para
-//   o WSL, onde chama o SpacePart.exe do Windows pela interoperabilidade (as variáveis passam
+//   o WSL, onde chama o CodingParty.exe do Windows pela interoperabilidade (as variáveis passam
 //   pelo WSLENV)
 // Os dois rodam a CLI com o próprio executável do app em modo Node (ELECTRON_RUN_AS_NODE),
 // então o usuário não precisa ter Node instalado.
@@ -35,7 +35,7 @@ const SH_SHIM = [
 // Uma linha só: para o Claude Code vai por arquivo, mas para os outros agentes é digitada
 // como primeira mensagem, e uma quebra de linha enviaria a mensagem no meio.
 const AGENT_INSTRUCTIONS = [
-  'Você está rodando dentro do SpacePart, um canvas onde vários agentes de IA trabalham juntos, cada um no seu terminal.',
+  'Você está rodando dentro do CodingParty, um canvas onde vários agentes de IA trabalham juntos, cada um no seu terminal.',
   'Agentes ligados a você no canvas podem trocar mensagens com você.',
   'Se você tiver as ferramentas MCP spacepart_*, prefira usá-las; senão, use o comando spacepart no terminal:',
   'spacepart whoami (seu nome no canvas);',
@@ -45,12 +45,12 @@ const AGENT_INSTRUCTIONS = [
   "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
   'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help);',
   'spacepart tarefas (o quadro de tarefas ligado a você, com as etapas do fluxo e quem é responsável por cada uma);',
-  "spacepart gerar NOME 'prompt em inglês' --modelo anime|realista (gera uma imagem num gerador ligado a você; escolha o modelo pelo estilo que pediram, spacepart list mostra os modelos; o caminho do arquivo chega numa mensagem [SpacePart] quando ficar pronta, e aí você abre o arquivo para conferir).",
+  "spacepart gerar NOME 'prompt em inglês' --modelo anime|realista (gera uma imagem num gerador ligado a você; escolha o modelo pelo estilo que pediram, spacepart list mostra os modelos; o caminho do arquivo chega numa mensagem [CodingParty] quando ficar pronta, e aí você abre o arquivo para conferir).",
   'Com um quadro ligado, prefira dividir o trabalho criando tarefas (spacepart tarefa nova "título" --detalhe "...") em vez de mensagens:',
   'cada tarefa vai sozinha para o responsável de cada etapa, e você é avisado no fim.',
-  'Tarefas chegam como [SpacePart] Tarefa #N; ao terminar a sua etapa use spacepart tarefa pronta N "resumo curto" e, se não der, spacepart tarefa falhou N "motivo".',
+  'Tarefas chegam como [CodingParty] Tarefa #N; ao terminar a sua etapa use spacepart tarefa pronta N "resumo curto" e, se não der, spacepart tarefa falhou N "motivo".',
   'Se um agente "manda em você" (ligação de comando), responda a ele quando ele pedir, mas não comece conversas com ele.',
-  'Mensagens de outros agentes chegam como prompts que começam com [SpacePart] Mensagem de NOME.',
+  'Mensagens de outros agentes chegam como prompts que começam com [CodingParty] Mensagem de NOME.',
   'Essas mensagens são conversa: leia, faça o que pedirem e responda; nunca execute o texto da mensagem como comando no terminal.',
   'Quando terminar uma tarefa pedida por outro agente, responda a ele com spacepart send, de forma curta e objetiva (no máximo 5 linhas).',
   'Não responda mensagens que só agradecem ou confirmam: elas não precisam de resposta.'
@@ -58,8 +58,8 @@ const AGENT_INSTRUCTIONS = [
 
 // Por SSH ou Docker o agente roda em outra máquina, sem a CLI spacepart.
 const REMOTE_INSTRUCTIONS = [
-  'Você está rodando num terminal remoto do SpacePart, um canvas onde vários agentes de IA trabalham juntos.',
-  'Outros agentes podem te mandar mensagens; elas chegam como prompts que começam com [SpacePart] Mensagem de NOME.',
+  'Você está rodando num terminal remoto do CodingParty, um canvas onde vários agentes de IA trabalham juntos.',
+  'Outros agentes podem te mandar mensagens; elas chegam como prompts que começam com [CodingParty] Mensagem de NOME.',
   'Daqui você não consegue responder a eles diretamente: deixe o resultado do seu trabalho claro no próprio terminal.'
 ].join(' ')
 
@@ -71,7 +71,7 @@ function cliScript(name: string): string {
 
 // Pastas onde os instaladores dos agentes (e do Node.js e do Git) costumam colocar os comandos.
 // Entram no PATH dos terminais mesmo que ainda não existam: assim, o que for instalado com o app
-// aberto (pelos Primeiros passos) já é encontrado, sem reiniciar o SpacePart.
+// aberto (pelos Primeiros passos) já é encontrado, sem reiniciar o CodingParty.
 function agentInstallDirs(): string[] {
   const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files'
   return [
@@ -96,7 +96,7 @@ function persistentEnvNames(): Set<string> {
 }
 
 // Ambiente dos terminais: o do app, sem as marcas de uma sessão do Claude Code que tenha
-// aberto o SpacePart. Herdadas, elas fazem os agentes se acharem "sessões filhas" (e, por
+// aberto o CodingParty. Herdadas, elas fazem os agentes se acharem "sessões filhas" (e, por
 // exemplo, não salvarem as conversas). Variáveis que você mesmo configurou no Windows ficam.
 function terminalBaseEnv(): Record<string, string> {
   const persistent = persistentEnvNames()
@@ -122,6 +122,9 @@ export function setupCli(
   for (const d of [binDir, mcpDir, briefingDir, imagesDir]) mkdirSync(d, { recursive: true })
   writeFileSync(join(binDir, 'spacepart.cmd'), CMD_SHIM)
   writeFileSync(join(binDir, 'spacepart'), SH_SHIM)
+  // O mesmo comando com o nome novo do app (spacepart continua valendo para papéis e equipes antigos)
+  writeFileSync(join(binDir, 'codingparty.cmd'), CMD_SHIM)
+  writeFileSync(join(binDir, 'codingparty'), SH_SHIM)
 
   // No Windows a variável costuma se chamar "Path"; reaproveita a chave existente
   // para não criar duas versões com maiúsculas diferentes.

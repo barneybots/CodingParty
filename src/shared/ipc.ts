@@ -1,6 +1,6 @@
 // Contrato entre o processo main e o renderer.
 
-// Quem fez o SpacePart (tela Sobre, carregamento e instalador)
+// Quem fez o CodingParty (tela Sobre, carregamento e instalador)
 export const CREATOR = { name: "Barney'Dev", url: 'https://lowrender.xyz', site: 'lowrender.xyz' }
 
 // Repositório público só com os instaladores e o arquivo de versão (o código é privado)
@@ -16,7 +16,7 @@ export interface UpdateCheck {
   error?: string
 }
 
-// Primeiros passos: o que o SpacePart usa e como instalar (no terminal, à vista da pessoa).
+// Primeiros passos: o que o CodingParty usa e como instalar (no terminal, à vista da pessoa).
 // needs: o que precisa estar instalado antes (o npm vem com o Node.js; o Claude Code usa o Git Bash).
 export type SetupItemId = 'claude' | 'opencode' | 'codex' | 'freebuff' | 'zcode' | 'node' | 'git'
 
@@ -114,6 +114,8 @@ export interface AppInfo {
   portable: boolean
   // Rodando do código (npm run dev), não instalado
   dev: boolean
+  // Janela com o material Mica do Windows 11 (a interface deixa a barra lateral translúcida)
+  mica: boolean
 }
 
 export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff' | 'zcode'
@@ -147,7 +149,7 @@ export interface Prefs {
   terminalFontSize: number
   notifications: boolean
   resumeConversations: boolean
-  // Claude Code usa as ferramentas do SpacePart sem pedir permissão a cada vez
+  // Claude Code usa as ferramentas do CodingParty sem pedir permissão a cada vez
   autoAllowSpacepartTools: boolean
   // Pasta do segundo cérebro (notas do Obsidian), usada pelos papéis que pedem
   secondBrainPath: string
@@ -161,6 +163,10 @@ export interface Prefs {
   terminalSize: TerminalSizePref
   // Animações da interface (o Windows com "efeitos de animação" desligados também desliga)
   animations: boolean
+  // Barra lateral com os workspaces e os agentes aberta
+  sidebarOpen: boolean
+  // Minimapa no canto (recolhido por padrão: o botão da barra de zoom abre)
+  minimapOpen: boolean
   // A janela de Primeiros passos já apareceu (abre sozinha uma vez só)
   onboardingDone: boolean
   // Versão do visual em que as preferências foram gravadas (para migrar o tema uma vez só)
@@ -172,14 +178,15 @@ export interface Prefs {
   comfyAutoStart: boolean
 }
 
-export type ThemeId = 'preto' | 'grafite' | 'claro'
+export type ThemeId = 'preto' | 'grafite' | 'claro' | 'sistema'
 export type AccentId = 'branco' | 'vermelho' | 'azul' | 'verde' | 'ambar' | 'violeta'
 export type TerminalSizePref = 'compacto' | 'normal' | 'grande'
 
 export const THEMES: { id: ThemeId; label: string; hint: string }[] = [
   { id: 'grafite', label: 'Grafite', hint: 'Canvas cinza-grafite com grade fina; terminais um degrau mais escuros' },
   { id: 'preto', label: 'Preto', hint: 'Fundo preto de verdade e superfícies em cinza muito escuro' },
-  { id: 'claro', label: 'Claro', hint: 'Fundo claro; os terminais continuam escuros' }
+  { id: 'claro', label: 'Claro', hint: 'Fundo claro; os terminais continuam escuros' },
+  { id: 'sistema', label: 'Do Windows', hint: 'Grafite ou Claro, acompanhando o modo escuro/claro do Windows' }
 ]
 
 // Cor de destaque: bordas em foco, botões, ligações, etiquetas e o ponto de estado.
@@ -211,6 +218,8 @@ export const DEFAULT_PREFS: Prefs = {
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal',
   animations: true,
+  sidebarOpen: true,
+  minimapOpen: false,
   onboardingDone: false,
   visualVersion: VISUAL_VERSION,
   comfyUrl: 'http://127.0.0.1:8188',
@@ -334,6 +343,8 @@ export interface TerminalNodeData {
 export interface NoteNodeData {
   title: string
   text: string
+  // Tom do cartão (uma de NODE_COLORS); sem ela, o âmbar do tema
+  color?: string
   [key: string]: unknown
 }
 
@@ -367,7 +378,7 @@ export interface ShapeNodeData {
 export interface FlowStage {
   id: string
   name: string
-  // Terminal responsável: quando uma tarefa chega aqui, o SpacePart entrega a ele.
+  // Terminal responsável: quando uma tarefa chega aqui, o CodingParty entrega a ele.
   // Sem responsável, a tarefa só espera na coluna (entrada, concluídas…)
   owner?: string
   // O que precisa estar pronto para a tarefa avançar
@@ -553,7 +564,7 @@ export interface ComfyStatus {
   device?: string
   vramMB?: number
   error?: string
-  // O SpacePart está ligando o ComfyUI / foi ele que ligou
+  // O CodingParty está ligando o ComfyUI / foi ele que ligou
   starting?: boolean
   managed?: boolean
   // Pasta da instalação encontrada (a das Configurações ou uma das de costume)
@@ -819,6 +830,7 @@ export const IPC = {
   workspaceRename: 'workspace:rename',
   workspaceDelete: 'workspace:delete',
   workspaceLoad: 'workspace:load',
+  workspacePeek: 'workspace:peek',
   workspaceSave: 'workspace:save',
   workspaceSaveSync: 'workspace:save-sync',
   workspaceSaveFailed: 'workspace:save-failed',

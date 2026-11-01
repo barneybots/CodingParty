@@ -41,19 +41,25 @@ body {
 
 .term-node .node-header {
   position: relative;
-  height: 36px;
-  gap: var(--space-2);
-  padding: 0 var(--space-1) 0 var(--space-3);
+  height: 30px;
+  gap: 6px;
+  padding: 0 var(--space-1) 0 var(--space-2);
   background: var(--panel-header);
   border-bottom: 1px solid var(--border);
+}
+
+/* Cabeçalho fino: os botões aparecem com o mouse em cima, o resto fica só com o essencial */
+.term-node .node-header .icon-button {
+  width: 24px;
+  height: 24px;
 }
 
 .node-glyph {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   color: var(--agent-color);
   background: color-mix(in srgb, var(--agent-color) 12%, transparent);
   border-radius: var(--radius-sm);
@@ -62,7 +68,7 @@ body {
 .term-node .node-title {
   flex: 0 1 auto;
   min-width: 40px;
-  font-size: var(--text-md);
+  font-size: var(--text-base);
   font-weight: 650;
   letter-spacing: -0.01em;
 }
@@ -203,18 +209,20 @@ body {
 }
 
 /* ---------- Etiquetas no mapa afastado ---------- */
-/* Acima de cada agente, em tamanho de tela: nome e estado legíveis em qualquer zoom.
+/* No alto de cada agente, em tamanho de tela: nome e estado legíveis em qualquer zoom.
    Aparecem só com o mapa afastado (ver FAR_ZOOM em Canvas.tsx). */
 .node-tag {
   position: absolute;
   left: 0;
-  bottom: 100%;
+  top: 0;
   z-index: 2;
   display: none;
   align-items: center;
   gap: calc(6px / var(--canvas-zoom));
-  max-width: max(100%, calc(320px / var(--canvas-zoom)));
-  margin-bottom: calc(6px / var(--canvas-zoom));
+  /* Sobre o cabeçalho do próprio nó (que some com o mapa afastado): acima dele, a etiqueta
+     cobria o título do grupo onde o nó está */
+  max-width: calc(100% - 12px / var(--canvas-zoom));
+  margin: calc(6px / var(--canvas-zoom));
   padding: calc(4px / var(--canvas-zoom)) calc(10px / var(--canvas-zoom)) calc(4px / var(--canvas-zoom)) calc(8px / var(--canvas-zoom));
   font-size: calc(13px / var(--canvas-zoom));
   line-height: 1.25;
@@ -329,6 +337,27 @@ body {
   height: 2px;
   background: var(--note-accent);
   opacity: 0.85;
+}
+
+/* Nota com cor: o cartão inteiro ganha um tom suave dela */
+.note-node--tinted {
+  background: color-mix(in srgb, var(--note-accent) 11%, var(--panel));
+}
+
+.note-node--tinted .node-header {
+  background: color-mix(in srgb, var(--note-accent) 17%, var(--panel));
+}
+
+.note-node--tinted .note-node__text {
+  color: var(--text);
+}
+
+:root[data-theme='claro'] .note-node--tinted {
+  background: color-mix(in srgb, var(--note-accent) 13%, #ffffff);
+}
+
+:root[data-theme='claro'] .note-node--tinted .node-header {
+  background: color-mix(in srgb, var(--note-accent) 20%, #ffffff);
 }
 
 .note-node .note-icon {
@@ -638,4 +667,94 @@ button.team-panel__total.is-active {
   color: var(--text);
   border-color: var(--text-dim);
   background: var(--hover);
+}
+
+/* ---------- Barra da seleção (segunda linha da barra de cima) ---------- */
+.selection-bar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  z-index: 5;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px 4px 14px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow-md);
+  animation: selection-in var(--motion-base) var(--ease-spring);
+}
+
+@keyframes selection-in {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.96;
+  }
+}
+
+.selection-bar__label {
+  max-width: 180px;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.selection-bar__colors {
+  display: flex;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.selection-bar__swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 2px solid color-mix(in srgb, var(--bg) 60%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--ease-spring);
+}
+
+.selection-bar__swatch:hover {
+  transform: scale(1.25);
+}
+
+.toolbar__icon.is-active {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
+/* ---------- Composer junto do terminal ---------- */
+.composer--anchored {
+  width: auto;
+}
+
+/* ---------- Ligações: cabos tracejados ---------- */
+.neon-edge__line {
+  stroke-width: 1.6;
+  stroke-dasharray: 6 5;
+  stroke-linecap: round;
+  fill: none;
+  transition:
+    stroke var(--motion-base),
+    stroke-width var(--motion-base);
+}
+
+/* Com conversa passando ou selecionada, o cabo fica contínuo e no destaque */
+.neon-edge.is-active .neon-edge__line,
+.neon-edge.is-selected .neon-edge__line {
+  stroke-dasharray: none;
+  stroke-width: 2;
+}
+
+.react-flow__edge:hover .neon-edge__line {
+  stroke-width: 2.2;
 }

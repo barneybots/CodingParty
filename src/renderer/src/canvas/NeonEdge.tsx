@@ -1,11 +1,78 @@
 import { useEffect, useRef, useState } from 'react'
-import { EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@xyflow/react'
+import { EdgeLabelRenderer, Position, type EdgeProps } from '@xyflow/react'
 import type { EdgeData } from '@shared/ipc'
+import { motionOn } from '../motion'
 import { useWorkspace } from '../store/workspace'
 
-// Ligação com gradiente neon. Quando uma mensagem passa por ela, um cometa de luz corre do
-// remetente até o destinatário; enquanto quem recebeu está trabalhando no pedido, traços
-// continuam correndo na direção dele.
+const SIDE: Record<Position, [number, number]> = {
+  [Position.Left]: [-1, 0],
+  [Position.Right]: [1, 0],
+  [Position.Top]: [0, -1],
+  [Position.Bottom]: [0, 1]
+}
+
+// Caminho de cabo: sai de cada ponta na direção do encaixe e "pende" com o peso, mais quanto
+// mais longa a ligação. sway desloca a barriga do cabo (o balanço quando uma ponta se mexe).
+function ropePath(
+  sx: number,
+  sy: number,
+  sp: Position,
+  tx: number,
+  ty: number,
+  tp: Position,
+  sway: { dx: number; dy: number }
+): [string, number, number] {
+  const dist = Math.hypot(tx - sx, ty - sy)
+  const reach = Math.min(160, Math.max(36, dist * 0.3))
+  const sag = Math.min(140, dist * 0.2)
+  const c1x = sx + SIDE[sp][0] * reach + sway.dx
+  const c1y = sy + SIDE[sp][1] * reach + sag + sway.dy
+  const c2x = tx + SIDE[tp][0] * reach + sway.dx
+  const c2y = ty + SIDE[tp][1] * reach + sag + sway.dy
+  // Ponto do meio da curva (t = 0,5), para a etiqueta
+  const mx = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * tx
+  const my = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ty
+  return [`M${sx},${sy} C${c1x},${c1y} ${c2x},${c2y} ${tx},${ty}`, mx, my]
+}
+
+// Balanço do cabo: quando o meio da ligação anda (um nó arrastado), a barriga fica um pouco
+// para trás e volta como uma mola, até parar
+function useSway(x: number, y: number): { dx: number; dy: number } {
+  const [offset, setOffset] = useState({ dx: 0, dy: 0 })
+  const st = useRef({ px: x, py: y, ox: 0, oy: 0, vx: 0, vy: 0, raf: 0 })
+  useEffect(() => {
+    const s = st.current
+    const mx = x - s.px
+    const my = y - s.py
+    s.px = x
+    s.py = y
+    if (!motionOn() || (mx === 0 && my === 0)) return
+    s.ox = Math.max(-70, Math.min(70, s.ox - mx * 0.5))
+    s.oy = Math.max(-70, Math.min(70, s.oy - my * 0.5))
+    if (s.raf) return
+    const tick = (): void => {
+      s.vx = (s.vx - s.ox * 0.14) * 0.8
+      s.vy = (s.vy - s.oy * 0.14) * 0.8
+      s.ox += s.vx
+      s.oy += s.vy
+      if (Math.abs(s.ox) + Math.abs(s.oy) + Math.abs(s.vx) + Math.abs(s.vy) < 0.4) {
+        s.ox = s.oy = s.vx = s.vy = 0
+        s.raf = 0
+        setOffset({ dx: 0, dy: 0 })
+        return
+      }
+      setOffset({ dx: s.ox, dy: s.oy })
+      s.raf = requestAnimationFrame(tick)
+    }
+    s.raf = requestAnimationFrame(tick)
+  }, [x, y])
+  useEffect(() => () => cancelAnimationFrame(st.current.raf), [])
+  return offset
+}
+
+// Ligação em forma de cabo (pende e balança), com gradiente. Quando uma mensagem passa por
+// ela, um cometa de luz corre do remetente até o destinatário; enquanto quem recebeu está
+// trabalhando no pedido, traços continuam correndo na direção dele.
 export function NeonEdge({
   id,
   source,
@@ -19,7 +86,8 @@ export function NeonEdge({
   selected,
   data
 }: EdgeProps): React.JSX.Element {
-  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+  const sway = useSway((sourceX + targetX) / 2, (sourceY + targetY) / 2)
+  const [path, labelX, labelY] = ropePath(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, sway)
   const meaning = (data ?? {}) as EdgeData
   const commands = meaning.kind === 'comanda'
   const pulse = useWorkspace((s) => s.pulses[id])

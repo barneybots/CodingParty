@@ -1,4 +1,4 @@
-# Publica uma versão do SpacePart: ao criar uma tag v1.2.3 (igual à versão do package.json), monta o
+# Publica uma versão do CodingParty: ao criar uma tag v1.2.3 (igual à versão do package.json), monta o
 # instalador e a versão portátil no Windows e sobe para o repositório público de versões
 # (barneybots/SpacePart-releases), de onde os apps instalados baixam as atualizações.
 #
@@ -42,7 +42,7 @@ jobs:
           notes="novidades/$GITHUB_REF_NAME.md"
           [ -f "$notes" ] || { echo "Melhorias e correções." > /tmp/notas.md; notes=/tmp/notas.md; }
           gh release create "$GITHUB_REF_NAME" --repo barneybots/SpacePart-releases --draft \
-            --title "SpacePart ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+            --title "CodingParty ${GITHUB_REF_NAME#v}" --notes-file "$notes"
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
 

@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
-import { useReactFlow } from '@xyflow/react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useOnViewportChange, useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS } from '@shared/ipc'
 import { terminalsInside, useWorkspace, type AppNode, type GroupFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { focusTerminal } from '../canvas/actions'
@@ -27,8 +27,54 @@ export function Composer(): React.JSX.Element | null {
   return target ? <ComposerPanel key={target} targetId={target} /> : null
 }
 
+// Largura e distância do Composer ancorado no terminal (em pixels de tela)
+const ANCHOR_MIN_WIDTH = 460
+const ANCHOR_MAX_WIDTH = 760
+const ANCHOR_GAP = 10
+// Altura que o Composer costuma ocupar (para decidir se cabe embaixo do terminal)
+const ANCHOR_ROOM = 220
+
+// Posição do Composer junto do terminal de destino: embaixo dele se couber, senão por cima da
+// parte de baixo do terminal (como uma caixa de prompt dele). Acompanha a câmera. Sem o
+// terminal à vista (grupo, outro lugar), fica no meio da parte de baixo, como antes.
+function useAnchor(targetId: string): React.CSSProperties | undefined {
+  const [style, setStyle] = useState<React.CSSProperties>()
+  const frame = useRef(0)
+  const place = useCallback(() => {
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() => {
+      const space = document.querySelector('.space')?.getBoundingClientRect()
+      const el =
+        document.querySelector(`.mesa [data-pane-id="${targetId}"]`) ??
+        document.querySelector(`.react-flow__node[data-id="${targetId}"] .term-node`)
+      const rect = el?.getBoundingClientRect()
+      if (!space || !rect || !rect.width || rect.bottom < space.top || rect.top > space.bottom) return setStyle(undefined)
+      const width = Math.min(ANCHOR_MAX_WIDTH, Math.max(ANCHOR_MIN_WIDTH, rect.width - 24), space.width - 32)
+      const center = rect.left + rect.width / 2 - space.left
+      const left = Math.min(space.width - width / 2 - 16, Math.max(width / 2 + 16, center))
+      const below = rect.bottom - space.top + ANCHOR_GAP
+      setStyle(
+        below + ANCHOR_ROOM < space.height - 16
+          ? { left, top: below, bottom: 'auto', width }
+          : { left, bottom: Math.max(16, space.bottom - rect.bottom + 12), width }
+      )
+    })
+  }, [targetId])
+  useLayoutEffect(() => {
+    place()
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('resize', place)
+      cancelAnimationFrame(frame.current)
+    }
+  }, [place])
+  useOnViewportChange({ onChange: place })
+  return style
+}
+
 function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | null {
   const rf = useReactFlow<AppNode>()
+  const anchor = useAnchor(targetId)
   const nodes = useWorkspace((s) => s.nodes)
   const draft = useWorkspace((s) => s.drafts[targetId] ?? '')
   const { setDraft, closeComposer, openComposer } = useWorkspace.getState()
@@ -141,7 +187,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
   }
 
   return (
-    <div className="composer" onMouseDown={(e) => e.stopPropagation()}>
+    <div className={`composer${anchor ? ' composer--anchored' : ''}`} style={anchor} onMouseDown={(e) => e.stopPropagation()}>
       <header className="composer__header">
         <span className="composer__label">Para</span>
         <select

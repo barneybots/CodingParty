@@ -1,8 +1,9 @@
 import crypto from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { release } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, Notification, screen, shell } from 'electron'
 import {
   IPC,
   type BoardAction,
@@ -54,6 +55,12 @@ import {
 // Perfil alternativo: outra pasta de dados (workspaces, papéis, configurações). Usado nos
 // testes para não mexer nos dados de quem está usando o app ao mesmo tempo.
 if (process.env.SPACEPART_PROFILE_DIR) app.setPath('userData', process.env.SPACEPART_PROFILE_DIR)
+// O app se chamava SpacePart: quem já usava continua com os dados na pasta antiga
+// (%APPDATA%\SpacePart: workspaces, papéis, equipes, configurações e cópias de segurança)
+else {
+  const legacy = join(app.getPath('appData'), 'SpacePart')
+  if (existsSync(legacy) && !existsSync(join(app.getPath('appData'), app.getName()))) app.setPath('userData', legacy)
+}
 
 installLogging()
 
@@ -135,8 +142,18 @@ function restoredBounds(): { x?: number; y?: number; width: number; height: numb
   return visible ? saved : { width: saved.width, height: saved.height, maximized: saved.maximized }
 }
 
+// Windows 11 22H2 ou mais novo: a janela usa o material Mica (a barra lateral deixa ver um tom
+// do papel de parede, como nos apps do próprio Windows). No 10, fundo sólido.
+const MICA = process.platform === 'win32' && Number(release().split('.')[2] ?? 0) >= 22621 && !process.env.SPACEPART_NO_MICA
+
+// O Mica segue o tema claro/escuro do Windows; aqui ele segue o tema do app
+function syncNativeTheme(theme: Prefs['theme']): void {
+  nativeTheme.themeSource = theme === 'claro' ? 'light' : theme === 'sistema' ? 'system' : 'dark'
+}
+
 function createWindow(): void {
   const bounds = restoredBounds()
+  syncNativeTheme(getPrefs().theme)
   mainWindow = new BrowserWindow({
     x: bounds.x,
     y: bounds.y,
@@ -145,7 +162,8 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 500,
     show: false,
-    backgroundColor: '#000000',
+    backgroundColor: MICA ? '#00000000' : '#000000',
+    ...(MICA ? { backgroundMaterial: 'mica' as const } : {}),
     // Empacotado, a janela usa o ícone do .exe
     icon: app.isPackaged ? undefined : join(__dirname, '../../build/icon.png'),
     // Sem a barra do Windows: minimizar, maximizar e fechar são desenhados pela interface,
@@ -243,7 +261,10 @@ function registerIpc(): void {
 
   // Preferências e log
   ipcMain.handle(IPC.prefsGet, () => getPrefs())
-  ipcMain.handle(IPC.prefsSet, (_e, patch: Partial<Prefs>) => setPrefs(patch))
+  ipcMain.handle(IPC.prefsSet, (_e, patch: Partial<Prefs>) => {
+    if (patch.theme) syncNativeTheme(patch.theme)
+    return setPrefs(patch)
+  })
   ipcMain.on(IPC.logError, (_e, message: string) => writeLog('ERRO', 'Interface:', message))
   ipcMain.on(IPC.openLogs, () => shell.openPath(logDir()))
   // Só pastas que existem: openPath também abriria (executaria) arquivos
@@ -291,6 +312,7 @@ function registerIpc(): void {
     await deleteWorkspace(id)
     return floor ? removeFloor(floor) : []
   })
+  ipcMain.handle(IPC.workspacePeek, (_e, id: string) => peekWorkspace(id))
   ipcMain.handle(IPC.workspaceLoad, (_e, id: string) => {
     setCurrentWorkspace(id)
     return loadWorkspace(id)
@@ -352,7 +374,12 @@ function registerIpc(): void {
   )
 
   // Versão do app e atualizações (Configurações → Sobre)
-  ipcMain.handle(IPC.appInfo, () => ({ version: app.getVersion(), portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR), dev: !app.isPackaged }))
+  ipcMain.handle(IPC.appInfo, () => ({
+    version: app.getVersion(),
+    portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
+    dev: !app.isPackaged,
+    mica: MICA
+  }))
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.updateInstall, async () => offerUpdate(await checkForUpdate(), mainWindow, () => undefined))
 
@@ -367,7 +394,7 @@ function registerIpc(): void {
   ipcMain.on(IPC.imageSetupCancel, () => comfySetup.cancel())
 
   // Geradores de imagem (ComfyUI)
-  // Desligado e com uma instalação por perto: o SpacePart liga sozinho (status vem com starting)
+  // Desligado e com uma instalação por perto: o CodingParty liga sozinho (status vem com starting)
   ipcMain.handle(IPC.comfyStatus, (_e, start?: boolean) => comfy.status(undefined, start !== false))
   ipcMain.handle(IPC.generatorRun, (_e, run: GeneratorRun) => generators.run(run))
   ipcMain.on(IPC.generatorCancel, (_e, nodeId: string) => generators.cancel(nodeId))

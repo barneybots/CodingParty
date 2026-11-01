@@ -32,7 +32,7 @@ function Entry({ e }: { e: ChatEntry }): React.JSX.Element {
   return (
     <div className={`chat-msg chat-msg--${e.role}`}>
       <div className="chat-msg__meta">
-        {e.role === 'user' ? 'Você' : e.role === 'spacepart' ? 'SpacePart' : 'Claude'} · {time(e.at)}
+        {e.role === 'user' ? 'Você' : e.role === 'spacepart' ? 'CodingParty' : 'Claude'} · {time(e.at)}
       </div>
       {e.role === 'assistant' ? (
         // eslint-disable-next-line react/no-danger

@@ -113,6 +113,10 @@ export function useShortcuts(): void {
         case 'KeyE':
           ws.setTeamPanelOpen(!ws.teamPanelOpen)
           break
+        case 'KeyS':
+          // Barra lateral com os workspaces e os agentes
+          ws.setPrefs({ sidebarOpen: ws.prefs.sidebarOpen === false })
+          break
         case 'Digit0':
           fitAll(rf)
           break

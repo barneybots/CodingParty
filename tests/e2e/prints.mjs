@@ -1,5 +1,5 @@
 // Prints do visual (temas, cartões, barra de título) num perfil separado, só com shells: nenhum
-// agente de IA é aberto. Uso: npm run build && node tests/e2e/prints.mjs [--exe <SpacePart.exe>]
+// agente de IA é aberto. Uso: npm run build && node tests/e2e/prints.mjs [--exe <CodingParty.exe>]
 // Os prints ficam em %TEMP%\spacepart-prints.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

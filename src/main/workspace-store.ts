@@ -6,7 +6,7 @@ import { app, shell } from 'electron'
 import type { WorkspaceBackup, WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
 import { getCurrentWorkspaceId, setCurrentWorkspaceId } from './app-settings'
 
-// Um arquivo JSON por workspace em %APPDATA%\SpacePart\workspaces\<id>.json.
+// Um arquivo JSON por workspace em %APPDATA%\CodingParty\workspaces\<id>.json.
 // O workspace aberto por último fica em settings.json.
 
 const dir = (): string => join(app.getPath('userData'), 'workspaces')

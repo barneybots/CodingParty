@@ -1,4 +1,4 @@
-// Ícones de traço (24×24), desenhados para o SpacePart. Herdam a cor do texto.
+// Ícones de traço (24×24), desenhados para o CodingParty. Herdam a cor do texto.
 
 const PATHS = {
   plus: <path d="M12 5v14M5 12h14" />,
@@ -204,6 +204,40 @@ const PATHS = {
     </>
   ),
   bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />,
+  chevronDown: <path d="M6 9.5l6 6 6-6" />,
+  'align-top': (
+    <>
+      <path d="M4 4h16" />
+      <rect x="6" y="7.5" width="4.5" height="12" rx="1.2" />
+      <rect x="13.5" y="7.5" width="4.5" height="7" rx="1.2" />
+    </>
+  ),
+  'align-left': (
+    <>
+      <path d="M4 4v16" />
+      <rect x="7.5" y="6" width="12" height="4.5" rx="1.2" />
+      <rect x="7.5" y="13.5" width="7" height="4.5" rx="1.2" />
+    </>
+  ),
+  layers: <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" />,
+  tidy: (
+    <>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  palette: (
+    <>
+      <path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 1.8-1 1.3-2.1-.6-1.2.2-2.4 1.6-2.4h1.6a4 4 0 0 0 4-4c0-4.7-3.8-8.5-8.5-8.5z" />
+      <circle cx="7.5" cy="11" r="1.1" fill="currentColor" />
+      <circle cx="10.5" cy="7.2" r="1.1" fill="currentColor" />
+      <circle cx="15" cy="7.8" r="1.1" fill="currentColor" />
+    </>
+  ),
+  trash: <path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5" />,
+  link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
   grip: (
     <>
       <circle cx="9" cy="7" r="1.1" fill="currentColor" />

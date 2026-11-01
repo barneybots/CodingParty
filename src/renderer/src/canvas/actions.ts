@@ -112,3 +112,62 @@ export function confirmRemove(ids: string[]): boolean {
       : `Fechar ${terminals.length} terminais (${names})? Os processos serão encerrados.`
   )
 }
+
+// Muda posições com uma animação curta: os nós deslizam até o lugar novo, quadro a quadro
+// (as ligações acompanham; o desfazer guarda tudo como um passo só, ver history.ts)
+const ARRANGE_MS = 420
+export function moveAnimated(positions: Map<string, XYPosition>): void {
+  const ws = useWorkspace.getState()
+  if (!motionOn()) return ws.setPositions(positions)
+  const start = new Map(ws.nodes.filter((n) => positions.has(n.id)).map((n) => [n.id, n.position]))
+  const began = performance.now()
+  const step = (now: number): void => {
+    const t = Math.min(1, (now - began) / ARRANGE_MS)
+    const k = 1 - Math.pow(1 - t, 4)
+    const frame = new Map<string, XYPosition>()
+    for (const [id, to] of positions) {
+      const from = start.get(id) ?? to
+      frame.set(id, { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k })
+    }
+    useWorkspace.getState().setPositions(frame)
+    if (t < 1) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+
+// Espaço entre os nós arrumados
+const TIDY_GAP = 40
+
+// Arruma os nós em grade, na ordem de leitura, a partir do canto de cima à esquerda deles
+export function tidySelection(ids: string[]): void {
+  const nodes = useWorkspace.getState().nodes.filter((n) => ids.includes(n.id) && !n.hidden)
+  if (nodes.length < 2) return
+  const sorted = [...nodes].sort((a, b) => Math.round(a.position.y / 150) - Math.round(b.position.y / 150) || a.position.x - b.position.x)
+  const cols = Math.ceil(Math.sqrt(sorted.length))
+  const originX = Math.min(...nodes.map((n) => n.position.x))
+  const originY = Math.min(...nodes.map((n) => n.position.y))
+  const colWidth: number[] = []
+  const rowHeight: number[] = []
+  sorted.forEach((n, i) => {
+    const { width, height } = nodeSize(n)
+    colWidth[i % cols] = Math.max(colWidth[i % cols] ?? 0, width)
+    rowHeight[Math.floor(i / cols)] = Math.max(rowHeight[Math.floor(i / cols)] ?? 0, height)
+  })
+  const positions = new Map<string, XYPosition>()
+  sorted.forEach((n, i) => {
+    const c = i % cols
+    const r = Math.floor(i / cols)
+    const x = originX + colWidth.slice(0, c).reduce((a, w) => a + w + TIDY_GAP, 0)
+    const y = originY + rowHeight.slice(0, r).reduce((a, h) => a + h + TIDY_GAP, 0)
+    positions.set(n.id, { x, y })
+  })
+  moveAnimated(positions)
+}
+
+// Alinha os nós pela borda de cima ou pela esquerda do primeiro
+export function alignSelection(ids: string[], edge: 'top' | 'left'): void {
+  const nodes = useWorkspace.getState().nodes.filter((n) => ids.includes(n.id) && !n.hidden)
+  if (nodes.length < 2) return
+  const value = Math.min(...nodes.map((n) => (edge === 'top' ? n.position.y : n.position.x)))
+  moveAnimated(new Map(nodes.map((n) => [n.id, edge === 'top' ? { x: n.position.x, y: value } : { x: value, y: n.position.y }])))
+}

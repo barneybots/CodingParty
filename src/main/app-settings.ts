@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { normalizePrefs, type Prefs } from '@shared/ipc'
 
-// Configurações do app em %APPDATA%\SpacePart\settings.json:
+// Configurações do app em %APPDATA%\CodingParty\settings.json:
 // workspace aberto por último, posição da janela e preferências.
 
 export interface WindowState {

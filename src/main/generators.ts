@@ -6,7 +6,7 @@ import type { ComfyStatus, GeneratorEvent, GeneratorRun } from '@shared/ipc'
 import { cancelPrompt, ComfyError, download, queuePrompt, textToImage, waitForImages } from './comfy'
 
 // Fila dos geradores de imagem do canvas. Cada nó Gerador tem a sua: os pedidos (da pessoa ou
-// de agentes) rodam um de cada vez no ComfyUI, e as imagens vão para Imagens\SpacePart.
+// de agentes) rodam um de cada vez no ComfyUI, e as imagens vão para Imagens\CodingParty.
 
 const JOB_TIMEOUT_MS = 20 * 60 * 1000
 
@@ -30,7 +30,7 @@ interface NodeQueue {
 
 // Num perfil alternativo (testes), as imagens ficam dentro dele, longe da pasta Imagens de verdade
 export function imagesFolder(): string {
-  return process.env.SPACEPART_PROFILE_DIR ? join(app.getPath('userData'), 'imagens') : join(app.getPath('pictures'), 'SpacePart')
+  return process.env.SPACEPART_PROFILE_DIR ? join(app.getPath('userData'), 'imagens') : join(app.getPath('pictures'), 'CodingParty')
 }
 
 // Nome de arquivo a partir do título do nó: "Capa do app" → capa-do-app

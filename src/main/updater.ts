@@ -100,8 +100,8 @@ export async function offerUpdate(
   const answer = process.env.SPACEPART_UPDATE_ANSWER
   const options = {
     type: 'info' as const,
-    title: 'Atualização do SpacePart',
-    message: `O SpacePart ${check.version} está disponível (você tem o ${app.getVersion()}).`,
+    title: 'Atualização do CodingParty',
+    message: `O CodingParty ${check.version} está disponível (você tem o ${app.getVersion()}).`,
     detail: portable
       ? 'A versão portátil não se atualiza sozinha: baixe a nova na página de versões.'
       : `${check.notes ? `O que mudou:\n${check.notes}\n\n` : ''}A atualização leva menos de um minuto e o app reabre sozinho.`,
@@ -133,9 +133,9 @@ export async function offerUpdate(
     writeLog('AVISO', 'Falha ao baixar a atualização:', err)
     await dialog.showMessageBox({
       type: 'warning',
-      title: 'Atualização do SpacePart',
+      title: 'Atualização do CodingParty',
       message: 'Não deu para baixar a atualização agora.',
-      detail: `${(err as Error).message}\n\nO SpacePart abre na versão atual; dá para tentar de novo em Configurações → Sobre.`
+      detail: `${(err as Error).message}\n\nO CodingParty abre na versão atual; dá para tentar de novo em Configurações → Sobre.`
     })
     return false
   }

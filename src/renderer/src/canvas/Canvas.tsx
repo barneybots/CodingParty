@@ -36,6 +36,7 @@ import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
 import { FileNode } from './FileNode'
+import { FloorsOverview } from './FloorsOverview'
 import { FocusView } from './FocusView'
 import { MesaView } from './MesaView'
 import { GeneratorNode } from './GeneratorNode'
@@ -50,7 +51,7 @@ import { NeonEdge } from './NeonEdge'
 import { NewAgentDialog } from './NewAgentDialog'
 import { NoteNode } from './NoteNode'
 import { TerminalNode } from './TerminalNode'
-import { Toolbar, ZoomBar } from './Toolbar'
+import { SelectionBar, Toolbar, ZoomBar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
 // "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
@@ -88,6 +89,8 @@ const edgeTypes = { neon: NeonEdge }
 
 // Distância (em pixels na tela) em que um nó arrastado encaixa no alinhamento de outro
 const SNAP_DISTANCE = 8
+// Camada das ligações: abaixo dos grupos (zIndex -1, ver withNodeDefaults) e dos outros nós
+const EDGE_Z = -2
 // Abaixo deste zoom os nós ganham etiquetas legíveis (ver .node-tag)
 const FAR_ZOOM = 0.75
 // Perto de 100% o zoom encaixa em 100%, onde a letra do terminal fica nítida
@@ -120,19 +123,27 @@ function CanvasInner(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
   const { nodes, edges, viewport, onNodesChange, onEdgesChange, onConnect, setViewport, setPositions } = useWorkspace()
   const colors = useThemeColors()
+  const minimapOpen = useWorkspace((s) => s.prefs.minimapOpen)
 
   // Membros de uma banda ficam escondidos: as ligações deles são desenhadas a partir da banda
   // (mesmo id, então selecionar e apagar continuam valendo); as de dentro da banda não aparecem.
+  //
+  // As ligações ficam numa camada abaixo dos grupos (EDGE_Z): os cabos pendem e passavam por
+  // cima do cabeçalho do grupo, roubando o clique de arrastar. O corpo do grupo deixa o clique
+  // passar, então os cabos continuam clicáveis por dentro dele.
   const displayEdges = useMemo(() => {
     const bandOfMember = new Map<string, string>()
     for (const n of nodes) if (n.type === 'band') for (const m of n.data.members) bandOfMember.set(m, n.id)
-    if (bandOfMember.size === 0) return edges
-    return edges.flatMap((e) => {
-      const source = bandOfMember.get(e.source) ?? e.source
-      const target = bandOfMember.get(e.target) ?? e.target
-      if (source === target) return []
-      return source === e.source && target === e.target ? [e] : [{ ...e, source, target }]
-    })
+    const shown =
+      bandOfMember.size === 0
+        ? edges
+        : edges.flatMap((e) => {
+            const source = bandOfMember.get(e.source) ?? e.source
+            const target = bandOfMember.get(e.target) ?? e.target
+            if (source === target) return []
+            return source === e.source && target === e.target ? [e] : [{ ...e, source, target }]
+          })
+    return shown.map((e) => ({ ...e, zIndex: EDGE_Z }))
   }, [nodes, edges])
   const [menu, setMenu] = useState<PaneMenu | null>(null)
   const groupDrag = useRef<GroupDrag | null>(null)
@@ -148,6 +159,7 @@ function CanvasInner(): React.JSX.Element {
   useEffect(() => setZoomVar(viewport.zoom), [setZoomVar]) // eslint-disable-line react-hooks/exhaustive-deps
   useOnViewportChange({ onChange: (vp) => setZoomVar(vp.zoom) })
   useShortcuts()
+  const inertia = useInertia(rf)
   useEffect(() => {
     registerFlow(rf)
     return () => registerFlow(null)
@@ -319,8 +331,10 @@ function CanvasInner(): React.JSX.Element {
         connectionMode={ConnectionMode.Loose}
         connectionLineStyle={{ stroke: colors.line, strokeWidth: 2 }}
         defaultViewport={viewport}
+        onMove={(event, vp) => inertia.track(event, vp)}
         onMoveEnd={(event, vp) => {
           setViewport(vp)
+          inertia.release(event)
           // Só depois de um zoom da pessoa (os movimentos do app já vão para o lugar certo)
           if (event && vp.zoom !== 1 && Math.abs(vp.zoom - 1) < ZOOM_SNAP) {
             const pane = spaceRef.current?.getBoundingClientRect()
@@ -331,7 +345,10 @@ function CanvasInner(): React.JSX.Element {
         }}
         onPaneContextMenu={openMenu}
         onPaneClick={() => setMenu(null)}
-        onMoveStart={() => setMenu(null)}
+        onMoveStart={(event) => {
+          setMenu(null)
+          inertia.stop(event)
+        }}
         minZoom={0.15}
         maxZoom={1.5}
         deleteKeyCode={['Delete']}
@@ -339,7 +356,7 @@ function CanvasInner(): React.JSX.Element {
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Lines} gap={28} lineWidth={1} color={colors.grid} />
-        <StateMiniMap colors={colors} />
+        {minimapOpen && <StateMiniMap colors={colors} />}
         <SnapGuides guides={guides} />
       </ReactFlow>
 
@@ -347,9 +364,11 @@ function CanvasInner(): React.JSX.Element {
       {nodes.length === 0 && <EmptyState />}
       <DrawTools />
       <Toolbar />
+      <SelectionBar />
       <ZoomBar />
       <FocusView />
       <MesaView />
+      <FloorsOverview />
       <FlowEditor />
       <GuardPrompt />
       <PartituraExportDialog />
@@ -392,6 +411,60 @@ function CanvasInner(): React.JSX.Element {
       )}
     </div>
   )
+}
+
+// Inércia ao arrastar o canvas: soltando com o mouse em movimento, a câmera continua deslizando
+// e para devagar. Só para o arraste com o mouse (não para a roda, o zoom ou os movimentos do app).
+const INERTIA_FRICTION = 0.92
+const INERTIA_MIN_SPEED = 0.03
+function useInertia(rf: ReturnType<typeof useReactFlow<AppNode>>): {
+  track(event: MouseEvent | TouchEvent | null, vp: { x: number; y: number; zoom: number }): void
+  release(event: MouseEvent | TouchEvent | null): void
+  stop(event: MouseEvent | TouchEvent | null): void
+} {
+  const samples = useRef<{ x: number; y: number; t: number }[]>([])
+  const frame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  return useMemo(() => {
+    const dragging = (event: MouseEvent | TouchEvent | null): boolean =>
+      Boolean(event && !(event instanceof WheelEvent) && /^(mouse|pointer|touch)/.test(event.type))
+    return {
+      track(event, vp) {
+        if (!dragging(event)) return
+        const now = performance.now()
+        samples.current = [...samples.current.filter((p) => now - p.t < 90), { x: vp.x, y: vp.y, t: now }]
+      },
+      stop(event) {
+        // Um novo arraste (ou um zoom da pessoa) segura a câmera onde está
+        if (event) cancelAnimationFrame(frame.current)
+        samples.current = []
+      },
+      release(event) {
+        const pts = samples.current
+        samples.current = []
+        if (!dragging(event) || !motionOn() || pts.length < 2) return
+        const a = pts[0]
+        const b = pts[pts.length - 1]
+        const dt = b.t - a.t
+        if (dt <= 0 || performance.now() - b.t > 60) return
+        let vx = (b.x - a.x) / dt
+        let vy = (b.y - a.y) / dt
+        let last = performance.now()
+        const step = (now: number): void => {
+          const elapsed = Math.min(40, now - last)
+          last = now
+          const vp = rf.getViewport()
+          rf.setViewport({ x: vp.x + vx * elapsed, y: vp.y + vy * elapsed, zoom: vp.zoom })
+          const decay = Math.pow(INERTIA_FRICTION, elapsed / 16)
+          vx *= decay
+          vy *= decay
+          if (Math.hypot(vx, vy) > INERTIA_MIN_SPEED) frame.current = requestAnimationFrame(step)
+          else useWorkspace.getState().setViewport(rf.getViewport())
+        }
+        frame.current = requestAnimationFrame(step)
+      }
+    }
+  }, [rf])
 }
 
 // Minimapa colorido pelo estado de cada agente: quem trabalha aparece no destaque, quem espera

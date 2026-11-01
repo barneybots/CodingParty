@@ -7,7 +7,7 @@ import { app, dialog, type BrowserWindow } from 'electron'
 // feita na interface antes de qualquer coisa ir para o canvas.
 
 const MAX_BYTES = 2 * 1024 * 1024
-const FILTERS = [{ name: 'Partitura do SpacePart', extensions: ['spacepart'] }]
+const FILTERS = [{ name: 'Partitura do CodingParty', extensions: ['spacepart'] }]
 
 const safeName = (name: string): string => name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').trim().slice(0, 80) || 'partitura'
 
