@@ -36,6 +36,7 @@ import { TeamsDialog } from './TeamsDialog'
 import { DrawLayer } from './DrawLayer'
 import { DrawTools } from './DrawTools'
 import { FileNode } from './FileNode'
+import { Dashboard } from './Dashboard'
 import { FloorsOverview } from './FloorsOverview'
 import { FocusView } from './FocusView'
 import { MesaView } from './MesaView'
@@ -369,6 +370,7 @@ function CanvasInner(): React.JSX.Element {
       <FocusView />
       <MesaView />
       <FloorsOverview />
+      <Dashboard />
       <FlowEditor />
       <GuardPrompt />
       <PartituraExportDialog />

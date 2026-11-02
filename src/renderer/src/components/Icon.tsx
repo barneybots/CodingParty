@@ -1,6 +1,7 @@
 // Ícones de traço (24×24), desenhados para o CodingParty. Herdam a cor do texto.
 
 const PATHS = {
+  home: <path d="M4 11l8-7 8 7M6 9.5V20h4.5v-5.5h3V20H18V9.5" />,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   note: (

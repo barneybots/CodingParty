@@ -427,6 +427,8 @@ Quando um agente trabalha e para enquanto você está olhando outra coisa, ele f
 | Atalho | Ação |
 |---|---|
 | `Ctrl+Shift+P` (ou `Ctrl+K` fora dos terminais) | Paleta de comandos |
+| `Ctrl+Shift+H` | Tela inicial (resumo dos workspaces e dos agentes) / voltar ao canvas |
+| `Ctrl +` / `Ctrl -` / `Ctrl+0` | Aumentar, diminuir e voltar ao normal o zoom da interface |
 | `Ctrl+Shift+T` | Novo agente |
 | `Ctrl+Shift+N` | Nova nota |
 | `Ctrl+Shift+G` | Agrupar seleção |

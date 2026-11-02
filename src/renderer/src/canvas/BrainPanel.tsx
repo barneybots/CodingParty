@@ -8,7 +8,7 @@ import { PanelTabs } from './PanelTabs'
 
 const REFRESH_MS = 10_000
 
-function ago(at: number): string {
+export function ago(at: number): string {
   const min = Math.floor((Date.now() - at) / 60_000)
   if (min < 1) return 'agora'
   if (min < 60) return `há ${min} min`

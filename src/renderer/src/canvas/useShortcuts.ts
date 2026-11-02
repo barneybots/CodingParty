@@ -57,6 +57,9 @@ export function useShortcuts(): void {
         case 'KeyP':
           ws.setPaletteOpen(!ws.paletteOpen)
           break
+        case 'KeyH':
+          ws.setDashboardOpen(!ws.dashboardOpen)
+          break
         case 'KeyT':
           ws.openNewAgentDialog()
           break

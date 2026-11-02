@@ -207,7 +207,9 @@ interface WorkspaceState {
   mesa: Mesa | null
   // Visão 3D dos andares (o workspace e as cópias dele em git worktrees)
   floorsOverviewOpen: boolean
-  // Quadro com o editor de fluxo aberto
+  // Tela inicial por cima do canvas (os terminais continuam rodando embaixo dela)
+  dashboardOpen: boolean
+  //Quadro com o editor de fluxo aberto
   flowEditor: string | null
   // Grupo sendo salvo como equipe pronta
   saveTeamFrom: string | null
@@ -316,6 +318,7 @@ interface WorkspaceState {
   setMesa(patch: Partial<Mesa>): void
   closeMesa(): void
   setFloorsOverviewOpen(open: boolean): void
+  setDashboardOpen(open: boolean): void
   setFlowEditor(boardId: string | null): void
   setSaveTeamFrom(groupId: string | null): void
   setTeamPanelOpen(open: boolean): void
@@ -500,6 +503,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   focusLayout: 'panel',
   mesa: null,
   floorsOverviewOpen: false,
+  dashboardOpen: false,
   flowEditor: null,
   saveTeamFrom: null,
   teamPanelOpen: false,
@@ -1242,6 +1246,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setFloorsOverviewOpen(floorsOverviewOpen) {
     set({ floorsOverviewOpen })
+  },
+
+  setDashboardOpen(dashboardOpen) {
+    // Ao abrir, sai das telas que cobrem o canvas e das ferramentas que estavam em uso
+    if (dashboardOpen) set({ dashboardOpen, focused: null, mesa: null, floorsOverviewOpen: false, flowEditor: null, composerTarget: null, drawTool: 'select' })
+    else set({ dashboardOpen })
   },
 
   setFlowEditor(flowEditor) {

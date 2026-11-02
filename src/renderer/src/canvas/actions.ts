@@ -22,6 +22,7 @@ export function viewportCenter(rf: ReactFlowInstance<AppNode>): XYPosition {
 
 // Aproxima a câmera para o nó em 100%, onde o terminal fica nítido e a seleção de texto é precisa.
 export function focusNode(rf: ReactFlowInstance<AppNode>, id: string): void {
+  useWorkspace.getState().setDashboardOpen(false)
   const band = bandOf(useWorkspace.getState().nodes, id)
   if (band) {
     useWorkspace.getState().setBandActive(band.id, id)
@@ -41,6 +42,7 @@ export function focusNode(rf: ReactFlowInstance<AppNode>, id: string): void {
 
 // Aproxima e põe o cursor no terminal, pronto para digitar.
 export function focusTerminal(rf: ReactFlowInstance<AppNode>, id: string): void {
+  useWorkspace.getState().setDashboardOpen(false)
   // Na mesa: põe o cursor no painel dele (se estiver sozinho outro painel, mostra este)
   const { mesa } = useWorkspace.getState()
   if (mesa?.ids.includes(id)) {

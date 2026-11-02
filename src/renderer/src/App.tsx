@@ -45,6 +45,14 @@ export function App(): React.JSX.Element {
               >
                 <Icon name="sidebar" size={16} />
               </button>
+              <button
+                className="hud__button"
+                data-tip="Início · Ctrl+Shift+H"
+                aria-label="Início"
+                onClick={() => useWorkspace.getState().setDashboardOpen(true)}
+              >
+                <Icon name="home" size={16} />
+              </button>
               <Logo className="hud__logo" />
               <WorkspaceSwitcher />
             </>

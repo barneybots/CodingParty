@@ -295,6 +295,72 @@ try {
     const n = await waitFor(() => store('s.nodes.length'), 10_000)
     return { ok: n === 7, detail: `${n} nós` }
   })
+  await check('abre na tela inicial, com o resumo de todos os workspaces, e Esc vai para o canvas', async () => {
+    const tiles = () => app.evaluate(`[...document.querySelectorAll('.dashboard__tile-value')].map(e => e.textContent).join('/')`)
+    await waitFor(async () => (await tiles()).startsWith('9/21/'), 8000)
+    const values = await tiles()
+    const rows = await app.evaluate(`document.querySelectorAll('.dashboard__ws').length`)
+    const first = await app.evaluate(`document.querySelector('.dashboard__ws .dashboard__row-name')?.textContent`)
+    const agents = await app.evaluate(`document.querySelectorAll('.dashboard__agent').length`)
+    await sleep(500)
+    await shot('tela-inicial')
+    await app.key('Escape', 'Escape', 27)
+    const closed = await waitFor(() => app.evaluate(`!document.querySelector('.dashboard')`), 3000)
+    return {
+      ok: values.startsWith('9/21/') && rows === 9 && first === 'Principal' && agents === 4 && Boolean(closed),
+      detail: `resumo ${values}; ${rows} workspaces, o primeiro é ${first}; ${agents} agentes; fechou ${Boolean(closed)}`
+    }
+  })
+  // Logo no começo: depois de um window.confirm respondido pelo protocolo de depuração, as teclas de
+  // verdade param de chegar à janela (com a confirmação nativa, respondida no teclado, isso não acontece)
+  await check('zoom pelo teclado: Ctrl - diminui; Ctrl + (com e sem Shift e no numérico) aumenta; Ctrl 0 volta', async () => {
+    // Teclas de verdade, pelo Windows: as do protocolo de depuração não passam pelo before-input-event.
+    // Só aperta com a janela do app na frente, para nada cair em outro programa.
+    const title = await app.evaluate('document.title')
+    const pressReal = (...vks) =>
+      ps(`Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class K {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+}
+'@
+[void](New-Object -ComObject WScript.Shell).AppActivate('${title.replace(/'/g, "''")}')
+Start-Sleep -Milliseconds 250
+$p = 0; [void][K]::GetWindowThreadProcessId([K]::GetForegroundWindow(), [ref]$p)
+if ((Get-Process -Id $p).ProcessName -notin 'electron', 'CodingParty') { Write-Output 'fora-da-frente'; exit 0 }
+$keys = @(${vks.join(',')})
+foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+[array]::Reverse($keys)
+foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }`)
+    const [CTRL, SHIFT, EQUAL, MINUS, ADD, SUBTRACT, ZERO] = [0x11, 0x10, 0xbb, 0xbd, 0x6b, 0x6d, 0x30]
+    const ratio = () => app.evaluate('window.devicePixelRatio')
+    const start = await ratio()
+    const press = async (up, ...vks) => {
+      const from = await ratio()
+      if (pressReal(...vks)) throw new Error('a janela do app não veio para a frente')
+      return Boolean(await waitFor(async () => (up ? (await ratio()) > from : (await ratio()) < from), 2000, 50))
+    }
+    const steps = {
+      'Ctrl -': await press(false, CTRL, MINUS),
+      'Ctrl - de novo': await press(false, CTRL, MINUS),
+      'Ctrl =': await press(true, CTRL, EQUAL),
+      'Ctrl Shift +': await press(true, CTRL, SHIFT, EQUAL),
+      'Ctrl + numérico': await press(true, CTRL, ADD),
+      'Ctrl - numérico': await press(false, CTRL, SUBTRACT)
+    }
+    pressReal(CTRL, EQUAL)
+    await sleep(200)
+    const away = await ratio()
+    pressReal(CTRL, ZERO)
+    const reset = await waitFor(async () => (await ratio()) === start, 2000, 50)
+    const failed = Object.entries(steps).filter(([, ok]) => !ok).map(([name]) => name)
+    return {
+      ok: failed.length === 0 && away !== start && Boolean(reset),
+      detail: `${failed.length ? `falharam: ${failed.join(', ')}; ` : ''}zoom ${away.toFixed(2)} volta para ${start} com Ctrl 0: ${Boolean(reset)}`
+    }
+  })
   await check('tema antigo (Neon) vira o Grafite com destaque branco, e as cores neon salvas viram sóbrias', async () => {
     const prefs = await store(`s.prefs.theme + '/' + s.prefs.accent`)
     const html = await app.evaluate(`document.documentElement.dataset.theme + '/' + document.documentElement.dataset.accent`)
@@ -1407,6 +1473,28 @@ try {
     await sleep(500)
     const copied = ps('Get-Clipboard -Raw')
     return { ok: copied === 'ALVO', detail: `copiado ${JSON.stringify(copied)}; ${cols}x${rows}; clique em "${hit}"` }
+  })
+
+  await check('tela inicial: volta pelo atalho, leva até o agente e troca de workspace', async () => {
+    const open = () => app.evaluate(`!!document.querySelector('.dashboard')`)
+    await app.shortcut('H', 'KeyH', 72)
+    const opened = await waitFor(open, 3000)
+    await app.evaluate(`document.querySelector('.dashboard__agent').click()`)
+    const toAgent = await waitFor(async () => !(await open()), 3000)
+    await app.evaluate(`document.querySelector('.sidebar__home').click()`)
+    await waitFor(open, 3000)
+    await waitFor(() => app.evaluate(`[...document.querySelectorAll('.dashboard__ws')].length === 9`), 5000)
+    await app.evaluate(`[...document.querySelectorAll('.dashboard__ws')].find(b => b.textContent.includes('Canvas')).click()`)
+    const switched = await waitFor(() => store(`s.name === 'Canvas' && !s.dashboardOpen`), 5000)
+    // Nó criado pela paleta com a tela aberta nasce no canvas: a tela sai da frente
+    await store('s.setDashboardOpen(true)')
+    await waitFor(open, 3000)
+    await store(`s.addNote({ x: 0, y: 0 })`)
+    const leftForNote = await waitFor(async () => !(await open()), 3000)
+    return {
+      ok: Boolean(opened && toAgent && switched && leftForNote),
+      detail: `abriu ${Boolean(opened)}, foi ao agente ${Boolean(toAgent)}, trocou ${Boolean(switched)}, saiu com nó novo ${Boolean(leftForNote)}`
+    }
   })
 } finally {
   await app.close()

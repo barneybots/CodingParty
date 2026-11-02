@@ -51,6 +51,7 @@ import {
   saveWorkspaceSync,
   setCurrentWorkspace
 } from './workspace-store'
+import { handleZoomKeys } from './zoom'
 
 // Perfil alternativo: outra pasta de dados (workspaces, papéis, configurações). Usado nos
 // testes para não mexer nos dados de quem está usando o app ao mesmo tempo.
@@ -178,6 +179,8 @@ function createWindow(): void {
     }
   })
 
+  handleZoomKeys(mainWindow.webContents)
+
   // Portals: a página nunca ganha preload nem acesso ao Node, e fica numa sessão própria.
   mainWindow.webContents.on('will-attach-webview', (_e, prefs, params) => {
     delete prefs.preload
@@ -186,7 +189,9 @@ function createWindow(): void {
     prefs.sandbox = true
     params.partition = 'persist:spacepart-portais'
   })
-  mainWindow.webContents.on('did-attach-webview', (_e, guest) => {
+  const contents = mainWindow.webContents
+  contents.on('did-attach-webview', (_e, guest) => {
+    handleZoomKeys(guest, contents)
     // Links que abririam outra janela navegam dentro do próprio portal
     guest.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) guest.loadURL(url)

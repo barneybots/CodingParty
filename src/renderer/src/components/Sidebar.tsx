@@ -16,6 +16,7 @@ import { Logo } from './Logo'
 // ele; num grupo, abre na Mesa. O alto da barra arrasta a janela. Recolhe com Ctrl+Shift+S.
 export function Sidebar(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.prefs.sidebarOpen !== false)
+  const home = useWorkspace((s) => s.dashboardOpen)
   const [filter, setFilter] = useState('')
   if (!open) return null
   const needle = fold(filter.trim())
@@ -39,6 +40,13 @@ export function Sidebar(): React.JSX.Element | null {
         <input placeholder="Filtrar" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setFilter('')} />
       </label>
       <div className="sidebar__scroll">
+        <button
+          className={`sidebar__home${home ? ' is-active' : ''}`}
+          title="Resumo dos workspaces e dos agentes · Ctrl+Shift+H"
+          onClick={() => useWorkspace.getState().setDashboardOpen(!home)}
+        >
+          <Icon name="home" size={14} /> Início
+        </button>
         <Workspaces needle={needle} />
         <Agents needle={needle} />
       </div>
@@ -103,8 +111,8 @@ function Workspaces({ needle }: { needle: string }): React.JSX.Element {
             role="button"
             tabIndex={0}
             title={i < 9 ? `Ctrl+Shift+PageUp/PageDown troca de workspace` : undefined}
-            onClick={() => w.id !== currentId && switchWorkspace(w.id)}
-            onKeyDown={(e) => e.key === 'Enter' && w.id !== currentId && switchWorkspace(w.id)}
+            onClick={() => switchWorkspace(w.id)}
+            onKeyDown={(e) => e.key === 'Enter' && switchWorkspace(w.id)}
             onDoubleClick={() => setEditing({ id: w.id, value: w.name })}
           >
             <span className="sidebar__ws-icon">{w.floor ? '⎇' : <Icon name="folder" size={14} />}</span>

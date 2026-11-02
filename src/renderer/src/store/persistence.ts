@@ -55,7 +55,7 @@ export async function initWorkspace(): Promise<void> {
   document.documentElement.classList.toggle('has-mica', info.mica)
   useWorkspace.getState().setRoles(roles)
   applyTheme(prefs.theme, prefs.accent)
-  useWorkspace.setState({ prefs })
+  useWorkspace.setState({ prefs, dashboardOpen: prefs.dashboardOnStart })
   await offerNewRole('cerebro')
   await refreshList()
   await openWorkspace(current)
@@ -176,6 +176,7 @@ export async function restoreBackup(name: string): Promise<void> {
 // Os terminais do workspace anterior continuam rodando em segundo plano.
 export async function switchWorkspace(id: string): Promise<void> {
   const s = useWorkspace.getState()
+  s.setDashboardOpen(false)
   if (id === s.workspaceId) return
   saveNow()
   const meta = s.workspaces.find((w) => w.id === id)

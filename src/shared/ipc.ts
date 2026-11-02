@@ -165,6 +165,8 @@ export interface Prefs {
   animations: boolean
   // Barra lateral com os workspaces e os agentes aberta
   sidebarOpen: boolean
+  // O app abre na tela inicial, com o resumo dos workspaces e dos agentes
+  dashboardOnStart: boolean
   // Minimapa no canto (recolhido por padrão: o botão da barra de zoom abre)
   minimapOpen: boolean
   // A janela de Primeiros passos já apareceu (abre sozinha uma vez só)
@@ -219,6 +221,7 @@ export const DEFAULT_PREFS: Prefs = {
   terminalSize: 'normal',
   animations: true,
   sidebarOpen: true,
+  dashboardOnStart: true,
   minimapOpen: false,
   onboardingDone: false,
   visualVersion: VISUAL_VERSION,
@@ -664,6 +667,8 @@ export interface WorkspaceMeta {
   id: string
   name: string
   floor?: boolean
+  // Última gravação do arquivo (ms)
+  modified?: number
 }
 
 // Cópia de segurança de um workspace: uma por dia (name = data) e a de antes de voltar a uma cópia

@@ -388,6 +388,12 @@ function Settings(): React.JSX.Element {
           value={prefs.animations}
           onChange={(animations) => setPrefs({ animations })}
         />
+        <Toggle
+          label="Abrir na tela inicial"
+          hint="Ao abrir o app, mostra o resumo dos workspaces e dos agentes. Desligado, abre direto no canvas."
+          value={prefs.dashboardOnStart}
+          onChange={(dashboardOnStart) => setPrefs({ dashboardOnStart })}
+        />
 
         <h3 className="settings__section">Agentes</h3>
         <Toggle

@@ -229,11 +229,12 @@ export function listWorkspaces(): WorkspaceMeta[] {
       } catch {
         // arquivo ilegível: aparece com o id; ao abrir, vira backup
       }
-      return { id, name, floor, created: statSync(file).birthtimeMs }
+      const { birthtimeMs, mtimeMs } = statSync(file)
+      return { id, name, floor, created: birthtimeMs, modified: mtimeMs }
     })
     .filter((w) => VALID_ID.test(w.id))
     .sort((a, b) => a.created - b.created)
-    .map(({ id, name, floor }) => ({ id, name, ...(floor ? { floor } : {}) }))
+    .map(({ id, name, floor, modified }) => ({ id, name, modified, ...(floor ? { floor } : {}) }))
 }
 
 export function createWorkspace(name: string): WorkspaceMeta {

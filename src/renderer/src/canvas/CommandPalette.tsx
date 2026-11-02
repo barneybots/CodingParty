@@ -37,6 +37,7 @@ function Palette(): React.JSX.Element {
       { id: 'new-agent', group: 'Criar', label: 'Novo agente', hint: 'Ctrl+Shift+T', run: () => ws.openNewAgentDialog() },
       { id: 'new-team', group: 'Criar', label: 'Equipe pronta', run: () => ws.setTeamsDialogOpen(true) },
       { id: 'new-note', group: 'Criar', label: 'Nova nota', hint: 'Ctrl+Shift+N', run: () => ws.addNote(viewportCenter(rf)) },
+      { id: 'home', group: 'Ver', label: 'Início: resumo dos workspaces e dos agentes', hint: 'Ctrl+Shift+H', run: () => ws.setDashboardOpen(true) },
       { id: 'activity', group: 'Ver', label: 'Atividade entre os agentes', hint: 'Ctrl+Shift+L', run: () => ws.setActivityOpen(true) },
       { id: 'new-group', group: 'Criar', label: 'Novo grupo', run: () => ws.addGroup(viewportCenter(rf)) },
       { id: 'group-sel', group: 'Criar', label: 'Agrupar seleção', hint: 'Ctrl+Shift+G', run: () => ws.groupSelection() },
