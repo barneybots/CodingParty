@@ -7,6 +7,7 @@ import type { AgentBus } from './bus'
 import { imagesFolder } from './generators'
 import type { SpawnContext } from './pty-manager'
 import { inspectSecondBrain } from './second-brain'
+import { hasOwnStatusLine, limitsFile } from './usage-report'
 
 // Instala o comando `spacepart` para os terminais do app:
 // - spacepart.cmd para PowerShell/cmd
@@ -63,7 +64,7 @@ const REMOTE_INSTRUCTIONS = [
   'Daqui você não consegue responder a eles diretamente: deixe o resultado do seu trabalho claro no próprio terminal.'
 ].join(' ')
 
-function cliScript(name: string): string {
+export function cliScript(name: string): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'cli', name)
     : join(app.getAppPath(), 'resources', 'cli', name)
@@ -218,20 +219,31 @@ export function setupCli(
     return file
   }
 
-  // Gancho PreToolUse do Claude Code: antes de cada comando (Bash ou PowerShell), roda
+  // Configuração extra do Claude Code, por terminal.
+  // Trava de segurança: gancho PreToolUse que, antes de cada comando (Bash ou PowerShell), roda
   // "spacepart guard", que pede aprovação no app se o comando for arriscado. Forma sem shell
   // (programa + argumentos): funciona com ou sem Git Bash.
-  const guardSettingsFor = (terminalId: string): string => {
+  // Painel de uso: a barra de status é o único lugar onde o Claude Code entrega os limites do plano
+  // sem precisar das credenciais. Quem já tem uma barra própria continua com ela.
+  const claudeSettingsFor = (terminalId: string): string | undefined => {
+    const prefs = getPrefs()
+    const meter = prefs.claudeLimitMeter && !hasOwnStatusLine()
+    if (!prefs.securityGuard && !meter) return undefined
     const file = join(mcpDir, `${terminalId}.guard.json`)
     const settings = {
-      hooks: {
-        PreToolUse: [
-          {
-            matcher: 'Bash|PowerShell',
-            hooks: [{ type: 'command', command: 'cmd.exe', args: ['/d', '/c', join(binDir, 'spacepart.cmd'), 'guard'], timeout: 220 }]
+      ...(prefs.securityGuard
+        ? {
+            hooks: {
+              PreToolUse: [
+                {
+                  matcher: 'Bash|PowerShell',
+                  hooks: [{ type: 'command', command: 'cmd.exe', args: ['/d', '/c', join(binDir, 'spacepart.cmd'), 'guard'], timeout: 220 }]
+                }
+              ]
+            }
           }
-        ]
-      }
+        : {}),
+      ...(meter ? { statusLine: { type: 'command', command: 'spacepart status-line' } } : {})
     }
     writeFileSync(file, JSON.stringify(settings, null, 2))
     return file
@@ -240,7 +252,7 @@ export function setupCli(
   return {
     binDir,
     imagesDir,
-    guardSettingsFor,
+    claudeSettingsFor,
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
     mcpConfigFor,
@@ -260,6 +272,7 @@ export function setupCli(
       [pathKey]: terminalPath,
       SPACEPART_EXE: process.execPath,
       SPACEPART_CLI: cliScript('spacepart.cjs'),
+      SPACEPART_LIMITS: limitsFile(),
       SPACEPART_BUS: bus.pipePath,
       SPACEPART_TOKEN: bus.token
     }

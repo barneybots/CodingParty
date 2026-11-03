@@ -3,7 +3,21 @@ import { existsSync, statSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { release } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, Notification, screen, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  crashReporter,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  Notification,
+  screen,
+  shell,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent
+} from 'electron'
 import {
   IPC,
   type BoardAction,
@@ -13,24 +27,26 @@ import {
   type PtySpawnOptions,
   type PtyStatusEvent,
   type Role,
+  type Routine,
   type SavedTeam,
   type Topology,
   type WorkspaceFile
 } from '@shared/ipc'
 import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
 import { AgentBus } from './bus'
-import { setupCli } from './cli-setup'
+import { cliScript, setupCli } from './cli-setup'
 import { ComfyLauncher } from './comfy-launcher'
 import { ComfySetup, takePendingChoice } from './comfy-setup'
-import { fileInfo, openFile, revealFile } from './files'
+import { fileInfo, listFolder, openFile, revealFile } from './files'
 import { GeneratorManager, imagesFolder } from './generators'
 import { openPartitura, readPartitura, savePartitura } from './partituras'
-import { createFloor, removeFloor } from './floors'
+import { commitFloor, createFloor, finishFloor, landFloor, previewLanding, removeFloor } from './floors'
 import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager, type SpawnContext } from './pty-manager'
 import { openLicenses, reportProblem, setupCheck } from './support'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
+import { RoutineRunner } from './routines'
 import { insideBrain, inspectSecondBrain, readNote, recentNotes } from './second-brain'
 import { Splash } from './splash'
 import { checkForUpdate, offerUpdate } from './updater'
@@ -51,6 +67,7 @@ import {
   saveWorkspaceSync,
   setCurrentWorkspace
 } from './workspace-store'
+import { readLimits, scanTokens } from './usage-report'
 import { handleZoomKeys } from './zoom'
 
 // Perfil alternativo: outra pasta de dados (workspaces, papéis, configurações). Usado nos
@@ -64,6 +81,8 @@ else {
 }
 
 installLogging()
+// Quedas nativas não passam pelo log: guarda um relatório só neste computador, em Crashpad, sem enviar
+crashReporter.start({ uploadToServer: false })
 
 let mainWindow: BrowserWindow | null = null
 let splash: Splash | null = null
@@ -109,6 +128,21 @@ const generators = new GeneratorManager(
   () => comfy.ensure(),
   () => comfy.checkpoints()
 )
+
+const routines = new RoutineRunner({
+  isRunning: (id) => ptys.has(id),
+  isWorking: (id) => ptys.isWorking(id),
+  submit: (id, text) => ptys.submit(id, text),
+  changed: (list) => send(IPC.routinesChanged, list),
+  fired: (event) => send(IPC.routineFired, event)
+})
+
+// O andar de um workspace, lido do arquivo salvo (a interface só diz qual workspace é)
+function floorOf(id: string): NonNullable<WorkspaceFile['floor']> {
+  const floor = peekWorkspace(id)?.floor
+  if (!floor) throw new Error('Este workspace não é um andar.')
+  return floor
+}
 
 // Aviso do Windows quando um agente para de trabalhar e o app não está em foco.
 function notifyIdle(ev: PtyStatusEvent): void {
@@ -182,7 +216,9 @@ function createWindow(): void {
   handleZoomKeys(mainWindow.webContents)
 
   // Portals: a página nunca ganha preload nem acesso ao Node, e fica numa sessão própria.
-  mainWindow.webContents.on('will-attach-webview', (_e, prefs, params) => {
+  mainWindow.webContents.on('will-attach-webview', (e, prefs, params) => {
+    // Só páginas: sites, arquivos locais (a pessoa pode abrir um HTML seu) e a página em branco
+    if (params.src && !/^(https?:|file:|about:blank)/i.test(params.src)) return e.preventDefault()
     delete prefs.preload
     prefs.nodeIntegration = false
     prefs.contextIsolation = true
@@ -190,6 +226,11 @@ function createWindow(): void {
     params.partition = 'persist:spacepart-portais'
   })
   const contents = mainWindow.webContents
+  // A interface nunca sai do app: um link ou arquivo solto na janela navegaria para fora, e a
+  // página nova herdaria o preload, com acesso aos terminais
+  contents.on('will-navigate', (e, url) => {
+    if (url !== contents.getURL()) e.preventDefault()
+  })
   contents.on('did-attach-webview', (_e, guest) => {
     handleZoomKeys(guest, contents)
     // Links que abririam outra janela navegam dentro do próprio portal
@@ -259,26 +300,56 @@ function createWindow(): void {
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
 
+// Só a interface do app fala com o main: a janela principal, no quadro principal e na página do
+// próprio app (os portals rodam em outro webContents e não têm preload, mas a conferência fica aqui)
+function fromApp(e: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  if (!mainWindow || e.sender !== mainWindow.webContents || e.senderFrame !== e.sender.mainFrame) return false
+  const url = e.senderFrame?.url ?? ''
+  const dev = !app.isPackaged ? process.env['ELECTRON_RENDERER_URL'] : undefined
+  return url.startsWith('file:') || Boolean(dev && url.startsWith(dev))
+}
+
+function refuse(channel: string, e: IpcMainEvent | IpcMainInvokeEvent): void {
+  writeLog('ERRO', `Pedido recusado no canal ${channel}, de ${e.senderFrame?.url ?? 'origem desconhecida'}`)
+}
+
+function handleIpc(channel: string, listener: (e: IpcMainInvokeEvent, ...args: never[]) => unknown): void {
+  ipcMain.handle(channel, (e, ...args) => {
+    if (fromApp(e)) return listener(e, ...(args as never[]))
+    refuse(channel, e)
+    throw new Error('Pedido recusado.')
+  })
+}
+
+function onIpc(channel: string, listener: (e: IpcMainEvent, ...args: never[]) => void): void {
+  ipcMain.on(channel, (e, ...args) => {
+    if (fromApp(e)) return listener(e, ...(args as never[]))
+    refuse(channel, e)
+    // Quem chama com sendSync fica parado até receber uma resposta
+    e.returnValue = false
+  })
+}
+
 function registerIpc(): void {
   // Área de transferência (copiar e colar nos terminais)
-  ipcMain.handle(IPC.clipboardRead, () => clipboard.readText())
-  ipcMain.on(IPC.clipboardWrite, (_e, text: string) => clipboard.writeText(text))
+  handleIpc(IPC.clipboardRead, () => clipboard.readText())
+  onIpc(IPC.clipboardWrite, (_e, text: string) => clipboard.writeText(text))
 
   // Preferências e log
-  ipcMain.handle(IPC.prefsGet, () => getPrefs())
-  ipcMain.handle(IPC.prefsSet, (_e, patch: Partial<Prefs>) => {
+  handleIpc(IPC.prefsGet, () => getPrefs())
+  handleIpc(IPC.prefsSet, (_e, patch: Partial<Prefs>) => {
     if (patch.theme) syncNativeTheme(patch.theme)
     return setPrefs(patch)
   })
-  ipcMain.on(IPC.logError, (_e, message: string) => writeLog('ERRO', 'Interface:', message))
-  ipcMain.on(IPC.openLogs, () => shell.openPath(logDir()))
+  onIpc(IPC.logError, (_e, message: string) => writeLog('ERRO', 'Interface:', message))
+  onIpc(IPC.openLogs, () => shell.openPath(logDir()))
   // Só pastas que existem: openPath também abriria (executaria) arquivos
-  ipcMain.on(IPC.openFolder, (_e, path: string) => {
+  onIpc(IPC.openFolder, (_e, path: string) => {
     if (typeof path === 'string' && existsSync(path) && statSync(path).isDirectory()) shell.openPath(path)
   })
-  ipcMain.on(IPC.appReady, () => revealMain?.())
+  onIpc(IPC.appReady, () => revealMain?.())
   // Devolve se a janela ficou maximizada (o ícone do botão do meio muda)
-  ipcMain.handle(IPC.windowControl, (e, action: 'minimize' | 'maximize' | 'close' | 'state') => {
+  handleIpc(IPC.windowControl, (e, action: 'minimize' | 'maximize' | 'close' | 'state') => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win) return false
     if (action === 'minimize') win.minimize()
@@ -288,50 +359,55 @@ function registerIpc(): void {
     } else if (action === 'close') win.close()
     return win.isMaximized()
   })
-  ipcMain.handle(IPC.secondBrainCheck, (_e, dir: string) => inspectSecondBrain(dir))
+  handleIpc(IPC.secondBrainCheck, (_e, dir: string) => inspectSecondBrain(dir))
   // Painel do segundo cérebro: só a pasta configurada nas Configurações
-  ipcMain.handle(IPC.brainRecent, () => recentNotes(getPrefs().secondBrainPath))
-  ipcMain.handle(IPC.brainRead, (_e, rel: string) => readNote(getPrefs().secondBrainPath, rel))
-  ipcMain.on(IPC.brainOpen, (_e, rel: string) => {
+  handleIpc(IPC.brainRecent, () => recentNotes(getPrefs().secondBrainPath))
+  handleIpc(IPC.brainRead, (_e, rel: string) => readNote(getPrefs().secondBrainPath, rel))
+  onIpc(IPC.brainOpen, (_e, rel: string) => {
     const full = insideBrain(getPrefs().secondBrainPath, rel)
     if (full) shell.openExternal(`obsidian://open?path=${encodeURIComponent(full)}`)
   })
 
   // Terminais
-  ipcMain.handle(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))
-  ipcMain.on(IPC.ptyWrite, (_e, id: string, data: string) => ptys.write(id, data))
-  ipcMain.handle(IPC.ptySubmit, (_e, id: string, text: string) => ptys.submit(id, text))
-  ipcMain.on(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
-  ipcMain.on(IPC.ptyKill, (_e, id: string) => ptys.kill(id))
+  handleIpc(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))
+  onIpc(IPC.ptyWrite, (_e, id: string, data: string) => ptys.write(id, data))
+  handleIpc(IPC.ptySubmit, (_e, id: string, text: string) => ptys.submit(id, text))
+  onIpc(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
+  onIpc(IPC.ptyKill, (_e, id: string) => ptys.kill(id))
 
   // Workspaces
-  ipcMain.handle(IPC.workspaceList, () => listWorkspaces())
-  ipcMain.handle(IPC.workspaceCurrent, () => getCurrentWorkspace())
-  ipcMain.handle(IPC.workspaceCreate, (_e, name: string) => createWorkspace(name))
-  ipcMain.handle(IPC.workspaceRename, (_e, id: string, name: string) => renameWorkspace(id, name))
-  ipcMain.handle(IPC.workspaceDelete, async (_e, id: string, removeWorktrees: boolean) => {
+  handleIpc(IPC.workspaceList, () => listWorkspaces())
+  handleIpc(IPC.workspaceCurrent, () => getCurrentWorkspace())
+  handleIpc(IPC.workspaceCreate, (_e, name: string) => createWorkspace(name))
+  handleIpc(IPC.workspaceRename, (_e, id: string, name: string) => renameWorkspace(id, name))
+  handleIpc(IPC.workspaceDelete, async (_e, id: string, removeWorktrees: boolean) => {
     ptys.killWorkspace(id)
     bus.forgetWorkspace(id)
+    routines.forgetWorkspace(id)
     // Lê o andar antes de o arquivo ir para a Lixeira
     const floor = removeWorktrees ? peekWorkspace(id)?.floor : undefined
     await deleteWorkspace(id)
     return floor ? removeFloor(floor) : []
   })
-  ipcMain.handle(IPC.workspacePeek, (_e, id: string) => peekWorkspace(id))
-  ipcMain.handle(IPC.workspaceLoad, (_e, id: string) => {
+  // Descarregar: encerra os processos do workspace para liberar memória. O canvas fica salvo e
+  // eles voltam, continuando a conversa, quando o workspace é aberto de novo.
+  handleIpc(IPC.workspaceUnload, (_e, id: string) => ptys.killWorkspace(id))
+  handleIpc(IPC.workspaceRunning, () => ptys.runningByWorkspace())
+  handleIpc(IPC.workspacePeek, (_e, id: string) => peekWorkspace(id))
+  handleIpc(IPC.workspaceLoad, (_e, id: string) => {
     setCurrentWorkspace(id)
     return loadWorkspace(id)
   })
-  ipcMain.on(IPC.workspaceSave, (_e, id: string, ws: WorkspaceFile) => {
+  onIpc(IPC.workspaceSave, (_e, id: string, ws: WorkspaceFile) => {
     saveWorkspace(id, ws).catch((err) => {
       console.error('Falha ao salvar o workspace:', err)
       send(IPC.workspaceSaveFailed, { id, error: (err as Error).message })
     })
   })
-  ipcMain.handle(IPC.workspaceBackups, (_e, id: string) => listBackups(id))
-  ipcMain.handle(IPC.workspaceRestore, (_e, id: string, name: string) => restoreBackup(id, name))
-  ipcMain.on(IPC.workspaceBackupsFolder, (_e, id: string) => void shell.openPath(backupsFolder(id)))
-  ipcMain.on(IPC.workspaceSaveSync, (e, id: string, ws: WorkspaceFile) => {
+  handleIpc(IPC.workspaceBackups, (_e, id: string) => listBackups(id))
+  handleIpc(IPC.workspaceRestore, (_e, id: string, name: string) => restoreBackup(id, name))
+  onIpc(IPC.workspaceBackupsFolder, (_e, id: string) => void shell.openPath(backupsFolder(id)))
+  onIpc(IPC.workspaceSaveSync, (e, id: string, ws: WorkspaceFile) => {
     try {
       saveWorkspaceSync(id, ws)
     } catch (err) {
@@ -342,11 +418,11 @@ function registerIpc(): void {
   })
 
   // Papéis
-  ipcMain.handle(IPC.rolesLoad, () => loadRoles())
-  ipcMain.handle(IPC.rolesSave, (_e, roles: Role[]) => saveRoles(roles))
-  ipcMain.handle(IPC.rolesDefaults, () => DEFAULT_ROLES)
+  handleIpc(IPC.rolesLoad, () => loadRoles())
+  handleIpc(IPC.rolesSave, (_e, roles: Role[]) => saveRoles(roles))
+  handleIpc(IPC.rolesDefaults, () => DEFAULT_ROLES)
 
-  ipcMain.on(IPC.topology, (_e, workspaceId: string, t: Topology) => bus.setTopology(workspaceId, t))
+  onIpc(IPC.topology, (_e, workspaceId: string, t: Topology) => bus.setTopology(workspaceId, t))
   // Consumo de contexto dos agentes, para o painel de economia
   let lastUsage = ''
   setInterval(() => {
@@ -357,58 +433,81 @@ function registerIpc(): void {
     lastUsage = json
     send(IPC.ptyUsage, report)
   }, 4000)
-  ipcMain.handle(IPC.partituraSave, (_e, content: string, name: string) => savePartitura(mainWindow, content, name))
-  ipcMain.handle(IPC.partituraOpen, () => openPartitura(mainWindow))
-  ipcMain.handle(IPC.partituraRead, (_e, path: string) => readPartitura(path))
-  ipcMain.handle(IPC.fileInfo, (_e, path: string) => fileInfo(path))
-  ipcMain.on(IPC.fileReveal, (_e, path: string) => revealFile(path))
-  ipcMain.on(IPC.fileOpen, (_e, path: string) => openFile(path))
-  ipcMain.handle(IPC.chatRead, (_e, id: string, cwd: string) => ptys?.chatOf(id, String(cwd ?? '')) ?? [])
-  ipcMain.on(IPC.guardAnswer, (_e, id: string, allow: boolean) => bus.answerGuard(id, allow === true))
-  ipcMain.on(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) =>
+  handleIpc(IPC.partituraSave, (_e, content: string, name: string) => savePartitura(mainWindow, content, name))
+  handleIpc(IPC.partituraOpen, () => openPartitura(mainWindow))
+  handleIpc(IPC.partituraRead, (_e, path: string) => readPartitura(path))
+  handleIpc(IPC.fileInfo, (_e, path: string) => fileInfo(path))
+  handleIpc(IPC.fileList, (_e, path: string) => listFolder(path))
+  onIpc(IPC.fileReveal, (_e, path: string) => revealFile(path))
+  onIpc(IPC.fileOpen, (_e, path: string) => openFile(path))
+  handleIpc(IPC.chatRead, (_e, id: string, cwd: string) => ptys?.chatOf(id, String(cwd ?? '')) ?? [])
+  onIpc(IPC.guardAnswer, (_e, id: string, allow: boolean) => bus.answerGuard(id, allow === true))
+  onIpc(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) =>
     bus.applyBoardAction(workspaceId, boardId, action)
   )
 
   // Equipes salvas pela pessoa
-  ipcMain.handle(IPC.teamsList, () => loadTeams())
-  ipcMain.handle(IPC.teamsSave, (_e, team: SavedTeam) => saveTeam(team))
-  ipcMain.handle(IPC.teamsRemove, (_e, id: string) => removeTeam(id))
+  handleIpc(IPC.teamsList, () => loadTeams())
+  handleIpc(IPC.teamsSave, (_e, team: SavedTeam) => saveTeam(team))
+  handleIpc(IPC.teamsRemove, (_e, id: string) => removeTeam(id))
 
-  ipcMain.handle(IPC.floorCreate, (_e, sourceId: string, ws: WorkspaceFile, name: string) =>
+  handleIpc(IPC.floorCreate, (_e, sourceId: string, ws: WorkspaceFile, name: string) =>
     createFloor(sourceId, ws, name)
   )
+  handleIpc(IPC.floorPreview, (_e, id: string) => previewLanding(floorOf(id)))
+  handleIpc(IPC.floorCommit, (_e, id: string, message: string) => commitFloor(floorOf(id), String(message)))
+  handleIpc(IPC.floorLand, (_e, id: string) => landFloor(floorOf(id)))
+  handleIpc(IPC.floorFinish, async (_e, id: string) => {
+    const floor = floorOf(id)
+    ptys.killWorkspace(id)
+    bus.forgetWorkspace(id)
+    routines.forgetWorkspace(id)
+    const failures = await finishFloor(floor)
+    await deleteWorkspace(id)
+    return failures
+  })
+
+  // Painel de uso: limites do plano e tokens gastos, lidos do que os agentes guardam neste computador
+  handleIpc(IPC.usageLimits, () => readLimits())
+  handleIpc(IPC.usageScan, (_e, force: boolean) => scanTokens(cliScript('usage-scan.cjs'), force === true))
+
+  // Rotinas: rodam aqui no main, para valerem em qualquer workspace aberto ou não
+  handleIpc(IPC.routinesList, () => routines.all())
+  handleIpc(IPC.routinesSave, (_e, routine: Routine) => routines.save(routine))
+  handleIpc(IPC.routinesRemove, (_e, id: string) => routines.remove(id))
+  onIpc(IPC.routinesRunNow, (_e, id: string) => routines.runNow(id))
 
   // Versão do app e atualizações (Configurações → Sobre)
-  ipcMain.handle(IPC.appInfo, () => ({
+  handleIpc(IPC.appInfo, () => ({
     version: app.getVersion(),
     portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
     dev: !app.isPackaged,
     mica: MICA
   }))
-  ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
-  ipcMain.handle(IPC.updateInstall, async () => offerUpdate(await checkForUpdate(), mainWindow, () => undefined))
+  handleIpc(IPC.updateCheck, () => checkForUpdate())
+  handleIpc(IPC.updateInstall, async () => offerUpdate(await checkForUpdate(), mainWindow, () => undefined))
 
   // Primeiros passos, relatório de problema e licenças
-  ipcMain.handle(IPC.setupCheck, () => setupCheck(spawnContext.findExecutable))
-  ipcMain.handle(IPC.reportProblem, async () => reportProblem(setupCheck(spawnContext.findExecutable), await comfy.status(undefined, false)))
-  ipcMain.on(IPC.openLicenses, () => openLicenses())
+  handleIpc(IPC.setupCheck, () => setupCheck(spawnContext.findExecutable))
+  handleIpc(IPC.reportProblem, async () => reportProblem(setupCheck(spawnContext.findExecutable), await comfy.status(undefined, false)))
+  onIpc(IPC.openLicenses, () => openLicenses())
 
   // Instalação da geração de imagens (ComfyUI e modelos), escolhida no instalador ou no app
-  ipcMain.handle(IPC.imageSetupPending, () => takePendingChoice())
-  ipcMain.on(IPC.imageSetupStart, (_e, choice: ImageSetupChoice) => void comfySetup.run({ anime: choice?.anime === true, realista: choice?.realista === true }))
-  ipcMain.on(IPC.imageSetupCancel, () => comfySetup.cancel())
+  handleIpc(IPC.imageSetupPending, () => takePendingChoice())
+  onIpc(IPC.imageSetupStart, (_e, choice: ImageSetupChoice) => void comfySetup.run({ anime: choice?.anime === true, realista: choice?.realista === true }))
+  onIpc(IPC.imageSetupCancel, () => comfySetup.cancel())
 
   // Geradores de imagem (ComfyUI)
   // Desligado e com uma instalação por perto: o CodingParty liga sozinho (status vem com starting)
-  ipcMain.handle(IPC.comfyStatus, (_e, start?: boolean) => comfy.status(undefined, start !== false))
-  ipcMain.handle(IPC.generatorRun, (_e, run: GeneratorRun) => generators.run(run))
-  ipcMain.on(IPC.generatorCancel, (_e, nodeId: string) => generators.cancel(nodeId))
-  ipcMain.on(IPC.generatorFolder, () => {
+  handleIpc(IPC.comfyStatus, (_e, start?: boolean) => comfy.status(undefined, start !== false))
+  handleIpc(IPC.generatorRun, (_e, run: GeneratorRun) => generators.run(run))
+  onIpc(IPC.generatorCancel, (_e, nodeId: string) => generators.cancel(nodeId))
+  onIpc(IPC.generatorFolder, () => {
     const folder = imagesFolder()
     void mkdir(folder, { recursive: true }).then(() => shell.openPath(folder))
   })
   // Imagem reduzida para o nó (data URL); só arquivos de imagem
-  ipcMain.handle(IPC.generatorImage, (_e, path: string, maxWidth: number) => {
+  handleIpc(IPC.generatorImage, (_e, path: string, maxWidth: number) => {
     if (typeof path !== 'string' || !IMAGE_EXTENSIONS.has(path.split('.').pop()?.toLowerCase() ?? '') || !existsSync(path)) return null
     const image = nativeImage.createFromPath(path)
     if (image.isEmpty()) return null
@@ -416,11 +515,11 @@ function registerIpc(): void {
     return (image.getSize().width > width ? image.resize({ width, quality: 'good' }) : image).toDataURL()
   })
 
-  ipcMain.on(IPC.portalRegister,(_e, nodeId: string, wcId: number) => portals.register(nodeId, wcId))
-  ipcMain.on(IPC.portalUnregister, (_e, nodeId: string, wcId: number) => portals.unregister(nodeId, wcId))
+  onIpc(IPC.portalRegister,(_e, nodeId: string, wcId: number) => portals.register(nodeId, wcId))
+  onIpc(IPC.portalUnregister, (_e, nodeId: string, wcId: number) => portals.unregister(nodeId, wcId))
 
   // Imagem colada no Prompt Composer: vira um arquivo que o agente pode abrir
-  ipcMain.handle(IPC.saveAttachment, async (_e, bytes: Uint8Array, ext: string) => {
+  handleIpc(IPC.saveAttachment, async (_e, bytes: Uint8Array, ext: string) => {
     const safeExt = IMAGE_EXTENSIONS.has(ext) ? ext : 'png'
     const folder = join(app.getPath('userData'), 'anexos')
     await mkdir(folder, { recursive: true })
@@ -430,7 +529,7 @@ function registerIpc(): void {
     return file
   })
 
-  ipcMain.handle(IPC.pickFolder, async (_e, defaultPath?: string) => {
+  handleIpc(IPC.pickFolder, async (_e, defaultPath?: string) => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: 'Pasta do agente',
       defaultPath,
@@ -459,9 +558,11 @@ app.whenReady().then(async () => {
     status: (ev) => {
       send(IPC.ptyStatus, ev)
       notifyIdle(ev)
+      routines.onStatus(ev.id, ev.state)
     }
   })
   bus.attach(ptys, portals, generators)
+  routines.start()
   registerIpc()
   splash.status('Abrindo a janela…')
   createWindow()
@@ -472,6 +573,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('window-all-closed', () => {
+  routines.stop()
   ptys?.killAll()
   bus.stop()
   // O ComfyUI que o app ligou sai junto (libera a memória da placa de vídeo)

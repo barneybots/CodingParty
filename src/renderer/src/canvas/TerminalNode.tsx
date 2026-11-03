@@ -92,8 +92,10 @@ export const TerminalNode = memo(function TerminalNode({
     setNodeWidth(id, Math.max(minWidthFor(data.kind, fontSize), Math.ceil((width * minCols) / cols) + 12))
   }
 
-  const state = exited ? 'off' : status === 'working' ? 'working' : onImage ? 'image' : attention ? 'attention' : 'idle'
-  const stateLabel = { off: 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', image: 'Esperando a imagem', idle: 'Parado' }[state]
+  const hasRoutine = useWorkspace((s) => s.routines.some((r) => r.targetId === id && !r.paused))
+  const unloaded = data.unloaded === true
+  const state = exited || unloaded ? 'off' : status === 'working' ? 'working' : onImage ? 'image' : attention ? 'attention' : 'idle'
+  const stateLabel = { off: unloaded ? 'Descarregado' : 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', image: 'Esperando a imagem', idle: 'Parado' }[state]
 
   return (
     <>
@@ -155,6 +157,11 @@ export const TerminalNode = memo(function TerminalNode({
               </span>
             )}
           </span>
+          {hasRoutine && (
+            <button className="routine-chip nodrag" title="Tem rotina ativa. Clique para ver." onClick={() => useWorkspace.getState().setRoutinesDialogOpen(true)}>
+              <Icon name="clock" size={13} />
+            </button>
+          )}
           {narrow && (
             <button
               className="narrow-chip nodrag"
@@ -193,6 +200,9 @@ export const TerminalNode = memo(function TerminalNode({
               { label: 'Abrir grande', icon: 'focus', hint: 'Ctrl+Shift+F', onClick: () => openFocus(id) },
               { label: 'Zoom 100% aqui', icon: 'target', hint: 'Ctrl+Shift+1', onClick: () => focusNode(rf, id) },
               { label: 'Reiniciar', icon: 'restart', onClick: restart },
+              unloaded
+                ? { label: 'Recarregar', icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], false) }
+                : { label: 'Descarregar (libera memória)', icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], true) },
               null,
               ...(data.cwd && isLocal
                 ? [

@@ -4,8 +4,9 @@ import { NODE_COLORS } from '@shared/ipc'
 import { Icon, type IconName } from '../components/Icon'
 import { motionOn } from '../motion'
 import { useWorkspace, type AppNode } from '../store/workspace'
-import { alignSelection, confirmRemove, currentTerminalId, fitAll, focusNode, openFocus, tidySelection, viewportCenter } from './actions'
+import { addTreeFromPicker, alignSelection, confirmRemove, currentTerminalId, fitAll, focusNode, openFocus, tidySelection, viewportCenter } from './actions'
 import { openMesaForGroup, openMesaSmart } from './MesaView'
+import { UsageButton } from './UsagePanel'
 
 // A dica aparece logo abaixo (ou acima, nas barras de baixo) com o nome e o atalho
 function ToolButton({ icon, title, onClick, tipAbove }: { icon: IconName; title: string; onClick(): void; tipAbove?: boolean }): React.JSX.Element {
@@ -37,6 +38,7 @@ export function Toolbar(): React.JSX.Element {
       <ToolButton icon="globe" title="Novo portal (página web)" onClick={() => ws.addPortal(viewportCenter(rf))} />
       <ToolButton icon="board" title="Novo quadro de tarefas (fluxo)" onClick={() => ws.addBoard(viewportCenter(rf))} />
       <ToolButton icon="image" title="Novo gerador de imagens (ComfyUI)" onClick={() => ws.addGenerator(viewportCenter(rf))} />
+      <ToolButton icon="tree" title="Nova árvore de arquivos" onClick={() => void addTreeFromPicker(viewportCenter(rf))} />
       <span className="toolbar__divider" />
       <ToolButton icon="mesa" title="Abrir na Mesa: agentes em grade, tamanho real · Ctrl+Shift+M" onClick={() => openMesaSmart(currentTerminalId())} />
       <ToolButton icon="search" title="Paleta de comandos · Ctrl+Shift+P" onClick={() => ws.setPaletteOpen(true)} />
@@ -70,6 +72,8 @@ export function ZoomBar(): React.JSX.Element {
         <Icon name="map" size={17} />
       </button>
       <ToolButton icon="layers" title="Andares em 3D" tipAbove onClick={() => useWorkspace.getState().setFloorsOverviewOpen(true)} />
+      <span className="toolbar__divider" />
+      <UsageButton />
     </div>
   )
 }

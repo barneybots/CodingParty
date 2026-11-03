@@ -6,7 +6,7 @@ import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { TerminalView } from '../terminal/TerminalView'
-import { useWorkspace, wasCreatedThisSession, type AppNode, type BandFlowNode, type TerminalFlowNode } from '../store/workspace'
+import { takeReloading, useWorkspace, wasCreatedThisSession, type AppNode, type BandFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { closeMesa } from './MesaView'
 import { EditableTitle } from './EditableTitle'
 import { ModelChip } from './ModelChip'
@@ -63,6 +63,10 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
   useEffect(() => {
     const nodes = useWorkspace.getState().nodes
     for (const m of members) {
+      if (m.data.unloaded) {
+        started.current.delete(m.id)
+        continue
+      }
       if (m.id === active?.id || m.id === focused || inMesa.includes(m.id) || started.current.has(m.id)) continue
       started.current.add(m.id)
       window.spacepart.pty.spawn({
@@ -73,7 +77,7 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
         roleId: m.data.roleId,
         host: m.data.host,
         model: m.data.model,
-        resume: shouldResume(m, nodes),
+        resume: takeReloading(m.id) || shouldResume(m, nodes),
         cols: 110,
         rows: 32
       })
@@ -85,6 +89,9 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
     window.spacepart.pty.kill(active.id)
     setGeneration((g) => g + 1)
   }
+
+  const anyLoaded = members.some((m) => !m.data.unloaded)
+  const memberIds = members.map((m) => m.id)
 
   const modelLabel = (t: TerminalFlowNode): string | undefined =>
     t.data.kind === 'claude' ? CLAUDE_MODELS.find((m) => m.id === t.data.model && m.id)?.label : undefined
@@ -112,6 +119,12 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
                   null
                 ]
               : []),
+            {
+              label: anyLoaded ? 'Descarregar a banda (libera memória)' : 'Recarregar a banda',
+              icon: 'power' as const,
+              onClick: () => useWorkspace.getState().setUnloaded(memberIds, anyLoaded)
+            },
+            null,
             { label: 'Desfazer a banda', icon: 'close' as const, danger: true, onClick: () => dissolveBand(id) }
           ]}
         />

@@ -103,6 +103,12 @@ export function fitAll(rf: ReactFlowInstance<AppNode>): void {
   rf.fitView({ padding: 0.22, duration: motionOn() ? ZOOM_DURATION_MS + 120 : 0, maxZoom: 1 })
 }
 
+// Árvore de arquivos: pergunta a pasta, começando pela do último agente criado
+export async function addTreeFromPicker(at: XYPosition): Promise<void> {
+  const root = await window.spacepart.dialog.pickFolder(useWorkspace.getState().lastCwd)
+  if (root) useWorkspace.getState().addTree(at, root)
+}
+
 // Pede confirmação antes de fechar terminais (fechar encerra o agente que está rodando).
 export function confirmRemove(ids: string[]): boolean {
   const terminals = useWorkspace.getState().nodes.filter((n) => ids.includes(n.id) && n.type === 'terminal')

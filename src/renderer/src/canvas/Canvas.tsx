@@ -21,7 +21,7 @@ import { Composer } from '../composer/Composer'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
 import { useThemeColors } from '../components/theme'
-import { MOTION, motionOn } from '../motion'
+import { MOTION, motionOn, seatNodes } from '../motion'
 import { nodeSize, useWorkspace, type AppNode } from '../store/workspace'
 import { ActivityPanel } from './ActivityPanel'
 import { BandNode } from './BandNode'
@@ -46,12 +46,13 @@ import { PartituraExportDialog, PartituraImportDialog, startImport } from './Par
 import { PortalNode } from './PortalNode'
 import { ShapeNode } from './ShapeNode'
 import { snapBox, unionBox, type Guide } from './snap'
-import { confirmRemove, focusTerminal, nodesInsideGroup, registerFlow } from './actions'
+import { addTreeFromPicker, confirmRemove, focusTerminal, nodesInsideGroup, registerFlow } from './actions'
 import { GroupNode } from './GroupNode'
-import { NeonEdge } from './NeonEdge'
+import { NeonEdge, RopeConnectionLine } from './NeonEdge'
 import { NewAgentDialog } from './NewAgentDialog'
 import { NoteNode } from './NoteNode'
 import { TerminalNode } from './TerminalNode'
+import { TreeNode } from './TreeNode'
 import { SelectionBar, Toolbar, ZoomBar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
@@ -65,7 +66,8 @@ const nodeTypes = {
   board: BoardNode,
   band: BandNode,
   file: FileNode,
-  generator: GeneratorNode
+  generator: GeneratorNode,
+  tree: TreeNode
 }
 
 // Quem pode ser ligado a quem: terminais com terminais, notas, portals e quadros
@@ -84,7 +86,12 @@ const CONNECTABLE = new Set([
   'band-file',
   // Gerador de imagens: o agente ligado gera com spacepart gerar
   'generator-terminal',
-  'band-generator'
+  'band-generator',
+  // Árvore de arquivos: o agente ligado vê a pasta no spacepart list; os arquivos postos no canvas
+  // a partir dela ficam ligados a ela
+  'terminal-tree',
+  'band-tree',
+  'file-tree'
 ])
 const edgeTypes = { neon: NeonEdge }
 
@@ -187,6 +194,9 @@ function CanvasInner(): React.JSX.Element {
   const ctrlHeld = useRef(false)
   const dragging = useRef(false)
   const [guides, setGuides] = useState<Guide[]>([])
+  // O que está sendo arrastado e se está encaixado: ao soltar num encaixe, o nó assenta
+  const snapped = useRef(false)
+  const moved = useRef<string[]>([])
   useEffect(() => {
     const track = (e: KeyboardEvent | MouseEvent): void => {
       ctrlHeld.current = e.ctrlKey
@@ -215,11 +225,14 @@ function CanvasInner(): React.JSX.Element {
         .filter((n) => !moving.has(n.id) && !n.hidden && n.type !== 'shape')
         .map((n) => ({ ...n.position, ...nodeSize(n) }))
         .filter((b) => b.width > 0 && b.height > 0)
+      moved.current = moves.map((c) => c.id)
       if (ctrlHeld.current || !boxes.length || !others.length) {
+        snapped.current = false
         setGuides((g) => (g.length ? [] : g))
         return onNodesChange(changes)
       }
       const snap = snapBox(unionBox(boxes), others, SNAP_DISTANCE / rf.getViewport().zoom)
+      snapped.current = snap.guides.length > 0
       setGuides((g) => (JSON.stringify(g) === JSON.stringify(snap.guides) ? g : snap.guides))
       onNodesChange(
         changes.map((c) =>
@@ -244,6 +257,8 @@ function CanvasInner(): React.JSX.Element {
   }, [])
 
   const onDragStop = useCallback(() => {
+    if (snapped.current) seatNodes(moved.current)
+    snapped.current = false
     dragging.current = false
     groupDrag.current = null
     setGuides([])
@@ -330,7 +345,7 @@ function CanvasInner(): React.JSX.Element {
         onBeforeDelete={async ({ nodes: doomed }) => confirmRemove(doomed.map((n) => n.id))}
         isValidConnection={isValidConnection}
         connectionMode={ConnectionMode.Loose}
-        connectionLineStyle={{ stroke: colors.line, strokeWidth: 2 }}
+        connectionLineComponent={RopeConnectionLine}
         defaultViewport={viewport}
         onMove={(event, vp) => inertia.track(event, vp)}
         onMoveEnd={(event, vp) => {
@@ -401,6 +416,9 @@ function CanvasInner(): React.JSX.Element {
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGenerator(p))}>
             Novo gerador de imagens aqui
+          </button>
+          <button className="menu__item" onClick={menuAction((p) => void addTreeFromPicker(p))}>
+            Nova árvore de arquivos aqui
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGroup(p))}>
             Novo grupo aqui

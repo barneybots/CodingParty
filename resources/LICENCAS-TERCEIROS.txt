@@ -1,13 +1,13 @@
-SpacePart 0.2.1 · © 2026 Barney'Dev · https://lowrender.xyz
+CodingParty 0.7.0 · © 2026 Barney'Dev · https://lowrender.xyz
 
-O SpacePart usa os componentes abaixo, cada um com a sua licença.
+O CodingParty usa os componentes abaixo, cada um com a sua licença.
 
 ==============================================================================
 Baixados à parte (não vão dentro do instalador)
 ==============================================================================
 
 - ComfyUI (https://github.com/Comfy-Org/ComfyUI): GPL-3.0. Baixado pelo próprio app do GitHub do
-  projeto, na pasta do usuário, e usado só pela API HTTP local; nenhum código dele roda no SpacePart.
+  projeto, na pasta do usuário, e usado só pela API HTTP local; nenhum código dele roda no CodingParty.
 - Modelo MeinaMix V10, por Meina (https://huggingface.co/Meina/MeinaMix): CreativeML OpenRAIL-M.
   No Civitai, a autora pede crédito e permite uso comercial das imagens geradas.
 - Modelo AbsoluteReality 1.8.1, por Lykon (https://huggingface.co/Lykon/AbsoluteReality): licença

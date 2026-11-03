@@ -1,7 +1,7 @@
 // Conduz o CodingParty pelo protocolo de depuração do Chromium, num perfil separado
 // (SPACEPART_PROFILE_DIR), para a verificação automática não tocar nos dados de quem usa o app.
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { openSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 
@@ -34,7 +34,7 @@ const freePort = () =>
     })
   })
 
-export async function launch({ appDir, exe, profileDir, env = {}, port }) {
+export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFile }) {
   port ??= await freePort()
   const file = exe ?? join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe')
   const args = exe ? [] : [appDir]
@@ -45,7 +45,9 @@ export async function launch({ appDir, exe, profileDir, env = {}, port }) {
     for (const k of Object.keys(finalEnv)) if (k.toLowerCase() === name.toLowerCase()) delete finalEnv[k]
     finalEnv[name] = value
   }
-  const child = spawn(file, [...args, `--remote-debugging-port=${port}`], { stdio: 'ignore', env: finalEnv })
+  // stderrFile: guarda a saída de erro do app (uma queda nativa escreve o motivo ali)
+  const stdio = ['ignore', 'ignore', stderrFile ? openSync(stderrFile, 'a') : 'ignore']
+  const child = spawn(file, [...args, `--remote-debugging-port=${port}`], { stdio, env: finalEnv })
   const startedAt = Date.now()
   const targets = async () => {
     try {
@@ -180,6 +182,7 @@ export async function launch({ appDir, exe, profileDir, env = {}, port }) {
     child.kill()
   }
   return {
+    child,
     startedAt,
     splashSeen: () => splashSeen,
     targets,

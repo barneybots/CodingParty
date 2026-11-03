@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { EdgeLabelRenderer, Position, type EdgeProps } from '@xyflow/react'
+import { EdgeLabelRenderer, Position, type ConnectionLineComponentProps, type EdgeProps } from '@xyflow/react'
 import type { EdgeData } from '@shared/ipc'
 import { motionOn } from '../motion'
-import { useWorkspace } from '../store/workspace'
+import { takeJustLinked, useWorkspace, type AppNode } from '../store/workspace'
 
 const SIDE: Record<Position, [number, number]> = {
   [Position.Left]: [-1, 0],
@@ -11,63 +11,162 @@ const SIDE: Record<Position, [number, number]> = {
   [Position.Bottom]: [0, 1]
 }
 
+type Sway = { ax: number; ay: number; bx: number; by: number }
+const STILL: Sway = { ax: 0, ay: 0, bx: 0, by: 0 }
+
 // Caminho de cabo: sai de cada ponta na direção do encaixe e "pende" com o peso, mais quanto
-// mais longa a ligação. sway desloca a barriga do cabo (o balanço quando uma ponta se mexe).
-function ropePath(
-  sx: number,
-  sy: number,
-  sp: Position,
-  tx: number,
-  ty: number,
-  tp: Position,
-  sway: { dx: number; dy: number }
-): [string, number, number] {
+// mais longa a ligação. sway desloca a barriga do cabo de cada lado (o balanço de uma ponta chega
+// ao outro lado mais fraco, por isso cada lado tem o seu).
+function ropePath(sx: number, sy: number, sp: Position, tx: number, ty: number, tp: Position, sway: Sway): [string, number, number] {
   const dist = Math.hypot(tx - sx, ty - sy)
   const reach = Math.min(160, Math.max(36, dist * 0.3))
   const sag = Math.min(140, dist * 0.2)
-  const c1x = sx + SIDE[sp][0] * reach + sway.dx
-  const c1y = sy + SIDE[sp][1] * reach + sag + sway.dy
-  const c2x = tx + SIDE[tp][0] * reach + sway.dx
-  const c2y = ty + SIDE[tp][1] * reach + sag + sway.dy
+  const c1x = sx + SIDE[sp][0] * reach + sway.ax
+  const c1y = sy + SIDE[sp][1] * reach + sag + sway.ay
+  const c2x = tx + SIDE[tp][0] * reach + sway.bx
+  const c2y = ty + SIDE[tp][1] * reach + sag + sway.by
   // Ponto do meio da curva (t = 0,5), para a etiqueta
   const mx = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * tx
   const my = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ty
   return [`M${sx},${sy} C${c1x},${c1y} ${c2x},${c2y} ${tx},${ty}`, mx, my]
 }
 
-// Balanço do cabo: quando o meio da ligação anda (um nó arrastado), a barriga fica um pouco
-// para trás e volta como uma mola, até parar
-function useSway(x: number, y: number): { dx: number; dy: number } {
-  const [offset, setOffset] = useState({ dx: 0, dy: 0 })
-  const st = useRef({ px: x, py: y, ox: 0, oy: 0, vx: 0, vy: 0, raf: 0 })
-  useEffect(() => {
+const RAIL_STUB = 24
+const RAIL_RADIUS = 10
+
+// Trilho: linhas retas com até duas curvas arredondadas, para canvas cheios
+function railPath(sx: number, sy: number, sp: Position, tx: number, ty: number, tp: Position): [string, number, number] {
+  const [a, b] = [SIDE[sp], SIDE[tp]]
+  const start = { x: sx + a[0] * RAIL_STUB, y: sy + a[1] * RAIL_STUB }
+  const end = { x: tx + b[0] * RAIL_STUB, y: ty + b[1] * RAIL_STUB }
+  const startsFlat = a[0] !== 0
+  const endsFlat = b[0] !== 0
+  let middle: { x: number; y: number }[]
+  if (startsFlat && endsFlat) middle = [{ x: (start.x + end.x) / 2, y: start.y }, { x: (start.x + end.x) / 2, y: end.y }]
+  else if (!startsFlat && !endsFlat) middle = [{ x: start.x, y: (start.y + end.y) / 2 }, { x: end.x, y: (start.y + end.y) / 2 }]
+  else middle = [startsFlat ? { x: end.x, y: start.y } : { x: start.x, y: end.y }]
+  const points = [{ x: sx, y: sy }, start, ...middle, end, { x: tx, y: ty }]
+  let d = `M${sx},${sy}`
+  for (let i = 1; i < points.length - 1; i++) {
+    const [prev, at, next] = [points[i - 1], points[i], points[i + 1]]
+    const toPrev = Math.hypot(prev.x - at.x, prev.y - at.y)
+    const toNext = Math.hypot(next.x - at.x, next.y - at.y)
+    const r = Math.min(RAIL_RADIUS, toPrev / 2, toNext / 2)
+    if (r < 0.5) {
+      d += ` L${at.x},${at.y}`
+      continue
+    }
+    const from = { x: at.x + ((prev.x - at.x) / toPrev) * r, y: at.y + ((prev.y - at.y) / toPrev) * r }
+    const to = { x: at.x + ((next.x - at.x) / toNext) * r, y: at.y + ((next.y - at.y) / toNext) * r }
+    d += ` L${from.x},${from.y} Q${at.x},${at.y} ${to.x},${to.y}`
+  }
+  d += ` L${tx},${ty}`
+  const mid = middle.length === 2 ? { x: (middle[0].x + middle[1].x) / 2, y: (middle[0].y + middle[1].y) / 2 } : middle[0]
+  return [d, mid.x, mid.y]
+}
+
+// Física do balanço. Quem se mexe puxa mais o próprio lado; o outro lado recebe só uma parte, e
+// com a mola um pouco diferente, então o cabo ondula em vez de só ir e voltar inteiro.
+const NEAR_PULL = 0.55
+const FAR_PULL = 0.14
+const MAX_SWAY = 90
+const STIFF_A = 0.13
+const STIFF_B = 0.105
+const DAMPING = 0.84
+const FRAME_MS = 1000 / 60
+// Tranco de um cabo recém-ligado
+const PLUCK = 58
+const MESSAGE_NUDGE = 20
+// Trecho da mensagem na etiqueta que viaja pelo cabo
+const PARCEL_CHARS = 26
+const PARCEL_CHAR_WIDTH = 6.2
+const clampSway = (v: number): number => Math.max(-MAX_SWAY, Math.min(MAX_SWAY, v))
+
+function useRopeSway(sx: number, sy: number, tx: number, ty: number, enabled: boolean, pluck: boolean, nudge?: number): Sway {
+  const [offset, setOffset] = useState<Sway>(STILL)
+  const st = useRef({ sx, sy, tx, ty, ax: 0, ay: 0, bx: 0, by: 0, vax: 0, vay: 0, vbx: 0, vby: 0, raf: 0, last: 0 })
+
+  const run = useRef(() => {})
+  run.current = () => {
     const s = st.current
-    const mx = x - s.px
-    const my = y - s.py
-    s.px = x
-    s.py = y
-    if (!motionOn() || (mx === 0 && my === 0)) return
-    s.ox = Math.max(-70, Math.min(70, s.ox - mx * 0.5))
-    s.oy = Math.max(-70, Math.min(70, s.oy - my * 0.5))
     if (s.raf) return
-    const tick = (): void => {
-      s.vx = (s.vx - s.ox * 0.14) * 0.8
-      s.vy = (s.vy - s.oy * 0.14) * 0.8
-      s.ox += s.vx
-      s.oy += s.vy
-      if (Math.abs(s.ox) + Math.abs(s.oy) + Math.abs(s.vx) + Math.abs(s.vy) < 0.4) {
-        s.ox = s.oy = s.vx = s.vy = 0
+    s.last = performance.now()
+    const tick = (now: number): void => {
+      // A mesma velocidade em telas de 60 Hz ou 144 Hz
+      const steps = Math.max(1, Math.min(4, Math.round((now - s.last) / FRAME_MS)))
+      s.last = now
+      for (let i = 0; i < steps; i++) {
+        s.vax = (s.vax - s.ax * STIFF_A) * DAMPING
+        s.vay = (s.vay - s.ay * STIFF_A) * DAMPING
+        s.vbx = (s.vbx - s.bx * STIFF_B) * DAMPING
+        s.vby = (s.vby - s.by * STIFF_B) * DAMPING
+        s.ax += s.vax
+        s.ay += s.vay
+        s.bx += s.vbx
+        s.by += s.vby
+      }
+      const energy = [s.ax, s.ay, s.bx, s.by, s.vax, s.vay, s.vbx, s.vby].reduce((sum, v) => sum + Math.abs(v), 0)
+      if (energy < 0.5) {
+        s.ax = s.ay = s.bx = s.by = s.vax = s.vay = s.vbx = s.vby = 0
         s.raf = 0
-        setOffset({ dx: 0, dy: 0 })
+        setOffset(STILL)
         return
       }
-      setOffset({ dx: s.ox, dy: s.oy })
+      setOffset({ ax: s.ax, ay: s.ay, bx: s.bx, by: s.by })
       s.raf = requestAnimationFrame(tick)
     }
     s.raf = requestAnimationFrame(tick)
-  }, [x, y])
-  useEffect(() => () => cancelAnimationFrame(st.current.raf), [])
-  return offset
+  }
+
+  useEffect(() => {
+    const s = st.current
+    const [dsx, dsy, dtx, dty] = [sx - s.sx, sy - s.sy, tx - s.tx, ty - s.ty]
+    Object.assign(s, { sx, sy, tx, ty })
+    if (!enabled || !motionOn() || (dsx === 0 && dsy === 0 && dtx === 0 && dty === 0)) return
+    s.ax = clampSway(s.ax - dsx * NEAR_PULL - dtx * FAR_PULL)
+    s.ay = clampSway(s.ay - dsy * NEAR_PULL - dty * FAR_PULL)
+    s.bx = clampSway(s.bx - dtx * NEAR_PULL - dsx * FAR_PULL)
+    s.by = clampSway(s.by - dty * NEAR_PULL - dsy * FAR_PULL)
+    run.current()
+  }, [sx, sy, tx, ty, enabled])
+
+  useEffect(() => {
+    if (!pluck || !enabled || !motionOn()) return
+    const s = st.current
+    s.ay = -PLUCK
+    s.by = PLUCK * 0.7
+    run.current()
+  }, [pluck, enabled])
+
+  // Uma mensagem passando: o cabo cede um pouco, sem o tranco de quando é ligado
+  useEffect(() => {
+    if (!nudge || !enabled || !motionOn()) return
+    const s = st.current
+    s.ay = clampSway(s.ay + MESSAGE_NUDGE)
+    s.by = clampSway(s.by + MESSAGE_NUDGE * 0.5)
+    run.current()
+  }, [nudge, enabled])
+
+  useEffect(() => {
+    const s = st.current
+    return () => {
+      cancelAnimationFrame(s.raf)
+      // No modo estrito o efeito roda de novo: sem isso o balanço não voltaria a andar
+      s.raf = 0
+    }
+  }, [])
+  return enabled ? offset : STILL
+}
+
+// Linha enquanto se arrasta uma ligação nova: um cabo que acompanha o mouse, balançando
+export function RopeConnectionLine({ fromX, fromY, toX, toY, fromPosition, toPosition }: ConnectionLineComponentProps<AppNode>): React.JSX.Element {
+  const sway = useRopeSway(fromX, fromY, toX, toY, true, false)
+  const [path] = ropePath(fromX, fromY, fromPosition, toX, toY, toPosition, sway)
+  return (
+    <g className="neon-edge neon-edge--preview">
+      <path className="neon-edge__line" d={path} fill="none" />
+    </g>
+  )
 }
 
 // Ligação em forma de cabo (pende e balança), com gradiente. Quando uma mensagem passa por
@@ -86,11 +185,15 @@ export function NeonEdge({
   selected,
   data
 }: EdgeProps): React.JSX.Element {
-  const sway = useSway((sourceX + targetX) / 2, (sourceY + targetY) / 2)
-  const [path, labelX, labelY] = ropePath(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, sway)
   const meaning = (data ?? {}) as EdgeData
-  const commands = meaning.kind === 'comanda'
+  const rail = meaning.shape === 'trilho'
+  const [plucked] = useState(() => takeJustLinked(id))
   const pulse = useWorkspace((s) => s.pulses[id])
+  const sway = useRopeSway(sourceX, sourceY, targetX, targetY, !rail, plucked, pulse?.at)
+  const [path, labelX, labelY] = rail
+    ? railPath(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition)
+    : ropePath(sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, sway)
+  const commands = meaning.kind === 'comanda'
   // Com o mouse em cima, a etiqueta discreta mostra o tipo da ligação por extenso
   const [hover, setHover] = useState(false)
   // Última coisa que passou por esta ligação, para a dica ao passar o mouse
@@ -111,6 +214,8 @@ export function NeonEdge({
   const badge = [commands && 'comanda', meaning.readOnly && 'só lê', meaning.label].filter(Boolean).join(' · ')
   const gradientId = `edge-gradient-${id}`
   const reverse = pulse !== undefined && pulse.from !== source
+  const parcel = pulse?.text ? (pulse.text.length > PARCEL_CHARS ? `${pulse.text.slice(0, PARCEL_CHARS - 1).trimEnd()}…` : pulse.text) : ''
+  const parcelWidth = parcel.length * PARCEL_CHAR_WIDTH + 18
   const motion = (delay: number): React.JSX.Element => (
     <animateMotion
       dur="0.9s"
@@ -125,7 +230,7 @@ export function NeonEdge({
   )
 
   return (
-    <g className={`neon-edge${selected ? ' is-selected' : ''}${pulse || flowing ? ' is-active' : ''}`}>
+    <g className={`neon-edge${selected ? ' is-selected' : ''}${pulse || flowing ? ' is-active' : ''}${plucked ? ' is-new' : ''}`}>
       <defs>
         <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1={sourceX} y1={sourceY} x2={targetX} y2={targetY}>
           <stop offset="0" style={{ stopColor: 'var(--edge-from)' }} />
@@ -176,6 +281,19 @@ export function NeonEdge({
           <circle r={5.5} className="neon-edge__pulse">
             {motion(0)}
           </circle>
+          {/* Etiqueta com o começo da mensagem, no mesmo tamanho em qualquer zoom */}
+          {parcel && (
+            <g className="neon-edge__parcel" opacity={0}>
+              {motion(0)}
+              <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.14;0.8;1" dur="0.9s" fill="freeze" />
+              <g style={{ transform: 'scale(min(calc(1 / var(--canvas-zoom)), 1.6))' }}>
+                <rect x={-parcelWidth / 2} y={-30} width={parcelWidth} height={20} rx={10} />
+                <text y={-16} textAnchor="middle">
+                  {parcel}
+                </text>
+              </g>
+            </g>
+          )}
         </g>
       )}
       {(badge || selected) && (
@@ -291,6 +409,10 @@ function EdgeBadge({
             </>
           )}
           <div className="menu__divider" />
+          <button className="menu__item" onClick={() => choose({ shape: meaning.shape === 'trilho' ? 'cabo' : 'trilho' })}>
+            <span>{meaning.shape === 'trilho' ? 'Desenhar como cabo' : 'Desenhar como trilho'}</span>
+            <span className="menu__hint">{meaning.shape === 'trilho' ? 'pende e balança' : 'reto, para canvas cheios'}</span>
+          </button>
           {labeling ? (
             <input
               className="input edge-badge__input"

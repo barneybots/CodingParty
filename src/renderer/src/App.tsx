@@ -3,14 +3,18 @@ import { AttentionCenter } from './components/AttentionCenter'
 import { Icon } from './components/Icon'
 import { Logo } from './components/Logo'
 import { SaveWarning } from './components/SaveWarning'
+import { TipLayer } from './components/TipLayer'
 import { Sidebar } from './components/Sidebar'
 import { WindowControls } from './components/WindowControls'
 import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
 import { BackupsDialog } from './dialogs/BackupsDialog'
 import { FloorDialog } from './dialogs/FloorDialog'
 import { ImageSetupDialog } from './dialogs/ImageSetupDialog'
+import { LandDialog } from './dialogs/LandDialog'
 import { OnboardingDialog } from './dialogs/OnboardingDialog'
+import { PromptsDialog } from './dialogs/PromptsDialog'
 import { RolesDialog } from './dialogs/RolesDialog'
+import { RoutinesDialog } from './dialogs/RoutinesDialog'
 import { SettingsDialog } from './dialogs/SettingsDialog'
 import { useWorkspace } from './store/workspace'
 
@@ -93,10 +97,14 @@ export function App(): React.JSX.Element {
           <WindowControls />
         </div>
       </div>
+      <TipLayer />
       <SaveWarning />
       <RolesDialog />
       <FloorDialog />
       <BackupsDialog />
+      <PromptsDialog />
+      <RoutinesDialog />
+      <LandDialog />
       <SettingsDialog />
       <ImageSetupDialog />
       <OnboardingDialog />

@@ -173,6 +173,223 @@
   transform: scale(0.95);
 }
 
+/* ---------- Nós ganham peso ao arrastar e assentam ao soltar ---------- */
+.react-flow__node {
+  transition: scale var(--motion-base) var(--ease-spring);
+  animation-fill-mode: backwards;
+}
+
+.react-flow__node.dragging {
+  scale: 1.012;
+}
+
+.react-flow__node.dragging > :not(.node-tag):not(.react-flow__handle) {
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
+}
+
+/* A equipe entra em sequência ao abrir um workspace */
+.react-flow__node:nth-child(2) { animation-delay: 25ms; }
+.react-flow__node:nth-child(3) { animation-delay: 50ms; }
+.react-flow__node:nth-child(4) { animation-delay: 75ms; }
+.react-flow__node:nth-child(5) { animation-delay: 100ms; }
+.react-flow__node:nth-child(6) { animation-delay: 125ms; }
+.react-flow__node:nth-child(n + 7) { animation-delay: 150ms; }
+
+/* Cópia do nó que está saindo (ver ghostOut em motion.ts) */
+.react-flow__node.node-ghost {
+  animation: none;
+  pointer-events: none;
+}
+
+/* Troca de workspace: só opacidade (mudar a escala aqui atrapalharia as medidas das ligações) */
+.space > .react-flow {
+  animation: fade-in var(--motion-slow) var(--ease-out);
+}
+
+/* ---------- Cabos ---------- */
+.neon-edge.is-new {
+  animation: edge-born 520ms var(--ease-out);
+}
+
+@keyframes edge-born {
+  from {
+    opacity: 0;
+    filter: brightness(2.2);
+  }
+}
+
+.neon-edge--preview .neon-edge__line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 0.8;
+}
+
+/* ---------- Troca do terminal mostrado na banda ---------- */
+.band-node__stage .term-node__body,
+.term-unloaded {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+
+/* ---------- Linhas das listas novas ---------- */
+.tree-row,
+.routine-list__row {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+
+/* ---------- Borda viva: uma luz fina percorre a borda de quem está trabalhando ---------- */
+.term-node.is-working {
+  position: relative;
+}
+
+.term-node.is-working::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: 84px;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--accent));
+  border-radius: 999px;
+  content: '';
+  pointer-events: none;
+  offset-path: rect(0 100% 100% 0 round 10px);
+  offset-anchor: 100% 50%;
+  animation: border-run 4.6s linear infinite;
+}
+
+@keyframes border-run {
+  to {
+    offset-distance: 100%;
+  }
+}
+
+.no-motion .term-node.is-working::after {
+  display: none;
+}
+
+/* ---------- Mensagem que viaja pelo cabo ---------- */
+.neon-edge__parcel rect {
+  fill: var(--bg-elevated);
+  stroke: var(--border-strong);
+}
+
+.neon-edge__parcel text {
+  fill: var(--text);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+/* ---------- Confete quando a tarefa chega ao fim do quadro ---------- */
+.confetti-piece {
+  position: fixed;
+  z-index: 2000;
+  width: 6px;
+  height: 9px;
+  border-radius: 1.5px;
+  pointer-events: none;
+}
+
+/* ---------- Elevador dos andares ---------- */
+[data-travel='up'] .space > .react-flow {
+  animation: floor-from-below 560ms var(--ease-out);
+}
+
+[data-travel='down'] .space > .react-flow {
+  animation: floor-from-above 560ms var(--ease-out);
+}
+
+[data-travel='land'] .space > .react-flow {
+  animation: floor-from-above 680ms var(--ease-spring);
+}
+
+@keyframes floor-from-below {
+  from {
+    opacity: 0;
+    translate: 0 90px;
+  }
+}
+
+@keyframes floor-from-above {
+  from {
+    opacity: 0;
+    translate: 0 -90px;
+  }
+}
+
+.travel-slab {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  height: 1px;
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+  pointer-events: none;
+}
+
+.travel-slab__label {
+  height: fit-content;
+  padding: 3px 12px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  transform: translateY(-50%);
+}
+
+.travel-slab--up {
+  top: 0;
+  animation: slab-rise 620ms var(--ease-out) forwards;
+}
+
+.travel-slab--down,
+.travel-slab--land {
+  top: 0;
+  animation: slab-fall 620ms var(--ease-out) forwards;
+}
+
+@keyframes slab-rise {
+  from {
+    opacity: 1;
+    transform: translateY(100vh);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(12vh);
+  }
+}
+
+@keyframes slab-fall {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(88vh);
+  }
+}
+
+/* ---------- Encaixe: a guia pisca quando o nó encaixa ---------- */
+.snap-guide {
+  animation: guide-blink 280ms var(--ease-out);
+}
+
+@keyframes guide-blink {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0.45;
+  }
+}
+
 /* ---------- Animações desligadas ---------- */
 .no-motion *,
 .no-motion *::before,

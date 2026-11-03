@@ -72,6 +72,8 @@ carregamento, no instalador e em *Configurações → Sobre*.
 - **Licenças de terceiros:** `npm run licencas` gera `resources/LICENCAS-TERCEIROS.txt` (também roda no `dist` e no
   `publicar`), que vai no instalador e abre em *Configurações → Sobre*. As bibliotecas são todas de licença permissiva;
   o ComfyUI (GPL-3.0) e os modelos são baixados à parte, das páginas oficiais, com crédito aos autores.
+- **Segurança da janela:** a interface não navega para fora do app (um link solto na janela não troca a página), e o
+  processo principal só aceita pedidos da própria interface; pedidos de outra origem são recusados e vão para o log.
 - **Assinatura digital:** sem um certificado de assinatura de código, o Windows mostra o aviso do SmartScreen na
   primeira instalação ("Mais informações → Executar assim mesmo").
 
@@ -90,7 +92,8 @@ de carregar.
 - **Ligar:** passe o mouse num nó e arraste um dos pontos das bordas até outro nó.
   Só terminais ligados conversam; um terminal ligado a uma nota pode ler e escrever nela.
 - **Renomear:** duplo clique no título. **Apagar:** `Fechar terminal` no menu `⋯` do cabeçalho, ou selecione e aperte `Delete`.
-- **Menu ⋯ do terminal:** abrir grande, zoom 100%, reiniciar, abrir a pasta no Explorador, copiar o caminho e fechar.
+- **Menu ⋯ do terminal:** abrir grande, zoom 100%, reiniciar, descarregar, abrir a pasta no Explorador, copiar o caminho e fechar.
+- **Copiar ao selecionar:** opcional em *Configurações*; selecionar texto num terminal já copia.
 - **Copiar e colar no terminal:** como no Windows Terminal. `Ctrl+C` com texto selecionado copia (sem seleção,
   interrompe o programa), `Ctrl+V` cola, e o botão direito copia a seleção ou cola.
 - **Configurações** (ícone de engrenagem na pílula do canto superior direito): tema, cor de destaque, fonte e tamanho dos terminais, notificações,
@@ -172,6 +175,7 @@ Clique numa ligação para ver a etiqueta e mudar o tipo:
   manda nele.
 - **Só lê** (tracejada): entre um agente e uma nota, portal ou quadro, o agente lê mas não escreve nem age.
 - **Rótulo:** um texto livre na linha ("revisa", "pede testes").
+- **Desenho:** cabo (pende e balança) ou trilho (linhas retas, para canvas cheios).
 
 ### Equipes salvas
 
@@ -214,6 +218,22 @@ por grupo, com quantos estão trabalhando, esperando você ou parados. Clicar le
 
 O painel lateral tem quatro abas: **Atividade**, **Equipe**, **Economia** e **Notas**.
 
+### Painel de uso
+
+O botão no canto inferior direito, ao lado do zoom, tem um anel com o maior limite em uso. Clicando, abre o painel:
+
+- **Limites do plano, em %:** a sessão de 5 horas e a semana, com quando renovam. **Claude Code:** lidos da barra de status
+  dele, então a porcentagem só aparece depois da primeira resposta de um Claude Code aberto aqui, e fica no último
+  valor lido. Com a opção ligada, o rodapé dele mostra contexto e limites no lugar da maioria das dicas de teclado; dá
+  para desligar em *Configurações → Medir os limites do plano do Claude Code*. Quem já tem uma barra de status própria
+  continua com ela, sem a medição. **Codex:** lidos da sessão mais recente dele.
+- **Tokens gastos:** hoje e em 7 dias, com os modelos que mais gastaram. Para Claude Code, Codex e OpenCode, somados do
+  histórico que eles guardam neste computador, inclusive de sessões fora do app. A leitura de cache não entra na conta.
+- **Contexto:** quanto cada agente do workspace aberto já usou.
+
+O OpenCode não informa limite, só os tokens; Freebuff e ZCode não informam consumo. O app nunca lê as credenciais dos
+agentes, e nada disso sai do computador.
+
 ### Economia
 
 Quanto do contexto cada agente já usou, com uma barra (verde, âmbar, vermelha):
@@ -242,6 +262,28 @@ O que o papel bloqueia (Editor de papéis) vale mais que a trava: se o papel nã
 
 A aba **Notas** mostra as notas da pasta do segundo cérebro: as de hoje (o que os agentes acabaram de registrar) e as
 mais recentes. Clique para ler; dá para **abrir no Obsidian** ou **pôr uma cópia no canvas** como nota.
+
+### Prompts salvos
+
+Mensagens que você usa sempre. No Composer, digite `$` para escolher uma (ela substitui o que foi digitado) ou clique em
+*Salvar como prompt* para guardar o texto escrito. Em *Prompts salvos* (barra lateral ou paleta) dá para editar, apagar e
+escolher se vale para todos os workspaces ou só para um.
+
+### Rotinas
+
+Prompts mandados a um agente de tempos em tempos (*Rotinas*, na barra lateral ou na paleta): nome, agente, intervalo e
+texto. Para mandar em passos, ponha `&&` sozinho numa linha: cada passo só vai depois de o agente terminar o anterior.
+Rotinas rodam com o app aberto e com o agente rodando, em qualquer workspace, e ficam em `%APPDATA%\CodingParty\rotinas.json`.
+Um agente ocupado não é interrompido: a rotina espera ele terminar. **Cada envio gasta o limite do agente**, então
+vale usar intervalos longos ou agentes baratos. Um relógio no cabeçalho marca quem tem rotina ativa.
+
+### Descarregar
+
+Encerra os processos e libera a memória, sem perder nada do canvas:
+
+- **Terminal:** *Descarregar* no menu `⋯`. Ele fica no canvas com um aviso e volta com *Recarregar*, continuando a conversa.
+- **Banda:** *Descarregar a banda* no menu `⋯` dela.
+- **Workspace:** botão de energia na barra lateral. Os processos voltam quando ele for aberto de novo.
 
 ### Prompt Composer
 
@@ -286,6 +328,13 @@ Você escolhe o tipo de cada agente (Claude Code, OpenCode, Freebuff, Codex, ZCo
 fileira de tipos no alto troca todos de uma vez; depois dá para ajustar cada um. O Cérebro só trava de verdade no
 Claude Code.
 
+### Árvore de arquivos
+
+Ícone de árvore na barra do alto, menu do canvas ou paleta: escolha uma pasta e ela vira um nó navegável. Duplo clique
+abre o arquivo (programas e scripts só aparecem na pasta, nunca rodam). Passando o mouse numa linha, dá para citar no
+Composer, pôr no canvas ou mostrar na pasta. Ligada a um agente, a pasta aparece no `spacepart list` dele. As pastas
+`.git` e `node_modules` não aparecem.
+
 ### Partituras
 
 Uma equipe inteira num arquivo `.spacepart`, para guardar ou mandar para alguém: agentes (tipo, modelo e papel),
@@ -326,8 +375,14 @@ arrasta como o cabeçalho e o `Abrir` leva ao modo foco. O Gerador vira a imagem
 "Esperando você"), e a ligação dele com o gerador corre até a imagem ficar pronta. Nesse zoom os grupos mostram só o
 nome e as ligações engrossam para continuar visíveis.
 
-- **Agente trabalhando:** a borda fica na cor de destaque e o ponto de estado pulsa.
-- **Mensagens:** uma luz com rastro corre pela ligação a cada mensagem; enquanto quem recebeu está trabalhando
+- **Agente trabalhando:** uma luz fina percorre a borda, que fica na cor de destaque, e o ponto de estado pulsa.
+- **Movimento:** o cabo ondula de um lado de cada vez ao arrastar um nó e dá um tranco ao ser ligado; ao arrastar uma
+  ligação nova, ela já vem como cabo. Nós ganham peso ao arrastar, assentam ao soltar num encaixe (a guia pisca) e somem
+  aos poucos ao serem apagados. Entrar num andar sobe o canvas, sair desce, e aterrissar desce e assenta. Tudo desliga
+  em *Configurações → Animações*.
+- **Quadro:** um confete pequeno sai da coluna final quando uma tarefa chega ao fim.
+- **Mensagens:** uma etiqueta com o começo da mensagem e uma luz com rastro correm pela ligação, o cabo cede um pouco, e
+  a borda de quem recebe acende quando ela chega; enquanto quem recebeu está trabalhando
   no pedido, traços continuam correndo na direção dele.
 - **Minimapa:** quem está trabalhando aparece na cor de destaque, quem espera você em âmbar; o resto fica em cinza.
 - **Terminal estreito:** OpenCode, Freebuff e ZCode precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
@@ -399,6 +454,12 @@ Qualquer agente pode falar com todos os ligados a ele com `spacepart send todos 
 terminais ganha uma git worktree numa branch nova (`spacepart/<nome>`), em `<repo>.andares\<nome>`, ao lado do
 repositório. Os agentes do andar trabalham nela sem mexer no código original. A worktree parte do último commit.
 Ao apagar o andar, o app pergunta se remove as worktrees; as branches ficam, para você juntar o trabalho.
+
+**Aterrissar:** *Aterrissar* na barra lateral (ou na paleta), com o andar aberto. A janela mostra, por repositório, os
+commits e os arquivos que entrariam na branch aberta no original. Só entra o que tem commit; há um campo para commitar o
+que falta (sem nome ou e-mail configurados no git, esses commits saem como CodingParty). Com conflito ou mudança sem
+commit no original, nada é forçado. Por padrão o andar sai depois do merge
+(terminais, worktrees e a branch já juntada); *Manter este andar* deixa ele lá.
 
 ### Terminais remotos
 
@@ -521,7 +582,9 @@ src/main/          processo principal
   portals          ações dos agentes dentro das páginas (ler, clicar, digitar, print)
   comfy            cliente HTTP do ComfyUI (estado, receita de texto para imagem, fila, download)
   generators       fila de cada gerador de imagens e as imagens salvas em Imagens\CodingParty
-  floors           andares: cópias do workspace em git worktrees
+  floors           andares: cópias do workspace em git worktrees, e aterrissar
+  routines         rotinas: prompts mandados aos agentes de tempos em tempos
+  usage-report     painel de uso: limites do plano e soma dos tokens (resources/cli/usage-scan.cjs)
   cli-setup        instala o comando spacepart e a configuração MCP
   roles            papéis padrão e roles.json
   workspace-store  leitura e gravação dos workspaces

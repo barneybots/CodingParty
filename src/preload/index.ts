@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import {
   IPC,
+  type AgentLimits,
   type AgentUsage,
   type AppInfo,
   type SetupCheck,
@@ -12,8 +13,14 @@ import {
   type BoardUpdate,
   type BusActivity,
   type ComfyStatus,
+  type DirListing,
   type FileInfo,
   type FloorResult,
+  type LandPreview,
+  type LandResult,
+  type Routine,
+  type UsageScan,
+  type RoutineFired,
   type GeneratorEvent,
   type GeneratorRun,
   type ImageSetupChoice,
@@ -92,7 +99,27 @@ const api = {
     backups: (id: string): Promise<WorkspaceBackup[]> => ipcRenderer.invoke(IPC.workspaceBackups, id),
     // Devolve o conteúdo da cópia; o estado atual fica guardado como "antes de voltar"
     restore: (id: string, name: string): Promise<WorkspaceFile> => ipcRenderer.invoke(IPC.workspaceRestore, id, name),
-    openBackups: (id: string): void => ipcRenderer.send(IPC.workspaceBackupsFolder, id)
+    openBackups: (id: string): void => ipcRenderer.send(IPC.workspaceBackupsFolder, id),
+    // Encerra os processos do workspace (voltam ao abrir de novo); devolve os terminais encerrados
+    unload: (id: string): Promise<string[]> => ipcRenderer.invoke(IPC.workspaceUnload, id),
+    // Quantos processos cada workspace tem rodando
+    running: (): Promise<Record<string, number>> => ipcRenderer.invoke(IPC.workspaceRunning)
+  },
+
+  // Painel de uso: limites do plano (leitura rápida) e tokens gastos (pode demorar)
+  usage: {
+    limits: (): Promise<AgentLimits[]> => ipcRenderer.invoke(IPC.usageLimits),
+    scan: (force = false): Promise<UsageScan> => ipcRenderer.invoke(IPC.usageScan, force)
+  },
+
+  // Prompts mandados a um agente de tempos em tempos
+  routines: {
+    list: (): Promise<Routine[]> => ipcRenderer.invoke(IPC.routinesList),
+    save: (routine: Routine): Promise<Routine[]> => ipcRenderer.invoke(IPC.routinesSave, routine),
+    remove: (id: string): Promise<Routine[]> => ipcRenderer.invoke(IPC.routinesRemove, id),
+    runNow: (id: string): void => ipcRenderer.send(IPC.routinesRunNow, id),
+    onChanged: (cb: (list: Routine[]) => void): (() => void) => subscribe(IPC.routinesChanged, cb),
+    onFired: (cb: (event: RoutineFired) => void): (() => void) => subscribe(IPC.routineFired, cb)
   },
 
   roles: {
@@ -156,7 +183,12 @@ const api = {
 
   floor: {
     create: (sourceId: string, ws: WorkspaceFile, name: string): Promise<FloorResult> =>
-      ipcRenderer.invoke(IPC.floorCreate, sourceId, ws, name)
+      ipcRenderer.invoke(IPC.floorCreate, sourceId, ws, name),
+    // Aterrissar: o que entraria, commitar o que falta, juntar e remover o andar
+    preview: (id: string): Promise<LandPreview> => ipcRenderer.invoke(IPC.floorPreview, id),
+    commit: (id: string, message: string): Promise<string[]> => ipcRenderer.invoke(IPC.floorCommit, id, message),
+    land: (id: string): Promise<LandResult> => ipcRenderer.invoke(IPC.floorLand, id),
+    finish: (id: string): Promise<string[]> => ipcRenderer.invoke(IPC.floorFinish, id)
   },
 
   dialog: {
@@ -200,6 +232,7 @@ const api = {
     // Caminho no disco de um arquivo arrastado (o File do navegador não traz o caminho)
     pathOf: (file: File): string => webUtils.getPathForFile(file),
     info: (path: string): Promise<FileInfo> => ipcRenderer.invoke(IPC.fileInfo, path),
+    list: (path: string): Promise<DirListing> => ipcRenderer.invoke(IPC.fileList, path),
     reveal: (path: string): void => ipcRenderer.send(IPC.fileReveal, path),
     open: (path: string): void => ipcRenderer.send(IPC.fileOpen, path)
   },

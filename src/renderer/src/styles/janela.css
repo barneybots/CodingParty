@@ -419,17 +419,6 @@ html.has-mica .sidebar {
   font-size: 14px;
 }
 
-/* Dica abrindo para a direita (na barra lateral) */
-[data-tip-pos='right']::after {
-  top: 50%;
-  left: calc(100% + 10px);
-  transform: translate(-4px, -50%);
-}
-
-[data-tip-pos='right']:hover::after {
-  transform: translate(0, -50%);
-}
-
 /* ---------- Pílula da esquerda (com a barra lateral recolhida) ---------- */
 .hud__expand {
   margin-left: -6px;

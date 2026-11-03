@@ -48,7 +48,7 @@ export interface SpawnContext {
   // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
   openCodeConfigFor(terminalId: string, briefingFile: string, permission?: Record<string, unknown>): string
   // Configuração do Claude Code com o gancho da trava de segurança; devolve o caminho
-  guardSettingsFor(terminalId: string): string
+  claudeSettingsFor(terminalId: string): string | undefined
   // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
   claudeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
   // Caminho do executável (.exe/.cmd) no PATH dos terminais, ou null se não estiver instalado
@@ -317,8 +317,9 @@ function localAgentCommand(
     if (ctx.getPrefs().autoAllowSpacepartTools) {
       parts.push('--allowedTools', psQuote('mcp__spacepart'), psQuote('Bash(spacepart:*)'))
     }
-    // Trava de segurança: um gancho confere cada comando e, se for arriscado, pede aprovação no app
-    if (ctx.getPrefs().securityGuard) parts.push('--settings', psQuote(ctx.guardSettingsFor(id)))
+    // Trava de segurança (um gancho confere cada comando) e a barra de status que lê os limites do plano
+    const settings = ctx.claudeSettingsFor(id)
+    if (settings) parts.push('--settings', psQuote(settings))
     parts.push('--mcp-config', psQuote(ctx.mcpConfigFor(id)))
     return { command: parts.join(' '), running: true, resumed, briefed: true }
   }
@@ -554,6 +555,17 @@ export class PtyManager {
     return this.sessions.has(id)
   }
 
+  isWorking(id: string): boolean {
+    return this.sessions.get(id)?.state === 'working'
+  }
+
+  // Quantos processos cada workspace tem rodando
+  runningByWorkspace(): Record<string, number> {
+    const counts: Record<string, number> = {}
+    for (const s of this.sessions.values()) counts[s.workspaceId] = (counts[s.workspaceId] ?? 0) + 1
+    return counts
+  }
+
   write(id: string, data: string): void {
     const s = this.sessions.get(id)
     if (!s) return
@@ -613,8 +625,11 @@ export class PtyManager {
     }
   }
 
-  killWorkspace(workspaceId: string): void {
-    for (const [id, s] of this.sessions) if (s.workspaceId === workspaceId) this.kill(id)
+  // Devolve os terminais encerrados
+  killWorkspace(workspaceId: string): string[] {
+    const ids = [...this.sessions].filter(([, s]) => s.workspaceId === workspaceId).map(([id]) => id)
+    for (const id of ids) this.kill(id)
+    return ids
   }
 
   killAll(): void {

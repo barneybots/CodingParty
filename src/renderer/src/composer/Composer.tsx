@@ -5,6 +5,7 @@ import { terminalsInside, useWorkspace, type AppNode, type GroupFlowNode, type T
 import { focusTerminal } from '../canvas/actions'
 import { expandMentions, fold, mentionables } from './mentions'
 import { Icon } from '../components/Icon'
+import { promptsFor, savePrompt } from '../dialogs/PromptsDialog'
 
 const IMAGE_EXT: Record<string, string> = {
   'image/png': 'png',
@@ -80,6 +81,12 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
   const { setDraft, closeComposer, openComposer } = useWorkspace.getState()
   const textRef = useRef<HTMLTextAreaElement>(null)
   const [mention, setMention] = useState<MentionState | null>(null)
+  // "$algo" antes do cursor: escolher um prompt salvo
+  const [promptPick, setPromptPick] = useState<MentionState | null>(null)
+  const saved = useWorkspace((s) => s.prefs.savedPrompts)
+  const workspaceId = useWorkspace((s) => s.workspaceId)
+  // Nome digitado para guardar o texto como prompt (null: fechado)
+  const [naming, setNaming] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [uploading, setUploading] = useState(false)
 
@@ -97,6 +104,14 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
       .slice(0, 8)
   }, [mention, nodes])
 
+  const promptOptions = useMemo(() => {
+    if (!promptPick) return []
+    const q = fold(promptPick.query)
+    return promptsFor(saved, workspaceId)
+      .filter((p) => fold(p.name).includes(q))
+      .slice(0, 8)
+  }, [promptPick, saved, workspaceId])
+
   if (!target || recipients.length === 0) return null
 
   // Detecta "@algo" logo antes do cursor
@@ -104,6 +119,8 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
     const before = el.value.slice(0, el.selectionStart)
     const match = /@([^\s@]*)$/.exec(before)
     setMention(match ? { start: before.length - match[0].length, query: match[1], index: 0 } : null)
+    const dollar = /(^|\s)\$([^\s$]*)$/.exec(before)
+    setPromptPick(dollar ? { start: before.length - dollar[0].length + dollar[1].length, query: dollar[2], index: 0 } : null)
   }
 
   const insertAt = (start: number, end: number, insert: string): void => {
@@ -120,6 +137,12 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
     if (!mention) return
     insertAt(mention.start, textRef.current!.selectionStart, `@${n.data.title} `)
     setMention(null)
+  }
+
+  const pickPrompt = (text: string): void => {
+    if (!promptPick) return
+    insertAt(promptPick.start, textRef.current!.selectionStart, text)
+    setPromptPick(null)
   }
 
   const send = async (): Promise<void> => {
@@ -159,6 +182,24 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (promptPick && promptOptions.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        setPromptPick({ ...promptPick, index: (promptPick.index + step + promptOptions.length) % promptOptions.length })
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        pickPrompt(promptOptions[promptPick.index].text)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setPromptPick(null)
+        return
+      }
+    }
     if (mention && candidates.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
@@ -250,13 +291,51 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
             ))}
           </div>
         )}
+        {promptPick && promptOptions.length > 0 && (
+          <div className="menu composer__mentions">
+            {promptOptions.map((p, i) => (
+              <button
+                key={p.id}
+                className={`menu__item${i === promptPick.index ? ' is-active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pickPrompt(p.text)
+                }}
+              >
+                <span className="menu__kind">$</span>
+                {p.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <footer className="composer__footer">
-        <span className="composer__hints">
-          <kbd>Ctrl+Enter</kbd> envia · <kbd>@</kbd> cita · <kbd>Esc</kbd> fecha
-          {uploading && ' · salvando imagem…'}
-        </span>
+        {naming === null ? (
+          <span className="composer__hints">
+            <kbd>Ctrl+Enter</kbd> envia · <kbd>@</kbd> cita · <kbd>$</kbd> prompts · <kbd>Esc</kbd> fecha
+            {uploading && ' · salvando imagem…'}
+          </span>
+        ) : (
+          <input
+            className="input composer__prompt-name"
+            autoFocus
+            placeholder="Nome do prompt (Enter guarda)"
+            value={naming}
+            onChange={(e) => setNaming(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Escape') setNaming(null)
+              if (e.key === 'Enter' && naming.trim()) {
+                savePrompt({ name: naming.trim(), text: draft })
+                setNaming(null)
+              }
+            }}
+          />
+        )}
+        <button className="button" disabled={!draft.trim() || naming !== null} title="Guardar este texto como prompt salvo" onClick={() => setNaming('')}>
+          Salvar como prompt
+        </button>
         <button className="button button--primary" disabled={!draft.trim() || sending} onClick={send}>
           Enviar
         </button>

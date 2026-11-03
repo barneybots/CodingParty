@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { AGENT_LABELS } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { goToAgent } from '../canvas/actions'
 import { openMesaForGroup } from '../canvas/MesaView'
 import { fold } from '../composer/mentions'
-import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace } from '../store/persistence'
+import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace, unloadWorkspace } from '../store/persistence'
 import { terminalsInside, useWorkspace, type TerminalFlowNode } from '../store/workspace'
 import { AgentGlyph } from './AgentGlyph'
 import { Icon } from './Icon'
@@ -51,13 +51,19 @@ export function Sidebar(): React.JSX.Element | null {
         <Agents needle={needle} />
       </div>
       <footer className="sidebar__footer">
-        <button className="sidebar__foot-button" onClick={() => useWorkspace.getState().setFloorDialogOpen(true)} data-tip="Cópia deste workspace numa branch nova (git worktree)" data-tip-pos="top">
-          <span className="sidebar__floor-glyph">⎇</span> Novo andar
+        <button className="icon-button" aria-label="Novo andar" data-tip="Novo andar: cópia deste workspace numa branch nova" data-tip-pos="top" onClick={() => useWorkspace.getState().setFloorDialogOpen(true)}>
+          <span className="sidebar__floor-glyph">⎇</span>
         </button>
-        <button className="sidebar__foot-button" onClick={() => useWorkspace.getState().setFloorsOverviewOpen(true)} data-tip="Ver os andares em 3D" data-tip-pos="top">
-          <Icon name="layers" size={14} /> Andares
+        <button className="icon-button" aria-label="Andares em 3D" data-tip="Ver os andares em 3D" data-tip-pos="top" onClick={() => useWorkspace.getState().setFloorsOverviewOpen(true)}>
+          <Icon name="layers" size={15} />
         </button>
         <span className="node-spacer" />
+        <button className="icon-button" aria-label="Prompts salvos" data-tip="Prompts salvos" data-tip-pos="top" onClick={() => useWorkspace.getState().setPromptsDialogOpen(true)}>
+          <Icon name="sparkles" size={15} />
+        </button>
+        <button className="icon-button" aria-label="Rotinas" data-tip="Rotinas: prompts de tempos em tempos" data-tip-pos="top" onClick={() => useWorkspace.getState().setRoutinesDialogOpen(true)}>
+          <Icon name="clock" size={15} />
+        </button>
         <button className="icon-button" aria-label="Cópias de segurança" data-tip="Voltar a uma cópia deste workspace" data-tip-pos="top" onClick={() => useWorkspace.getState().setBackupsDialogOpen(true)}>
           <Icon name="history" size={15} />
         </button>
@@ -66,12 +72,22 @@ export function Sidebar(): React.JSX.Element | null {
   )
 }
 
+const RUNNING_POLL_MS = 5000
+
 function Workspaces({ needle }: { needle: string }): React.JSX.Element {
   const workspaces = useWorkspace((s) => s.workspaces)
   const currentId = useWorkspace((s) => s.workspaceId)
   const agents = useWorkspace((s) => s.nodes.filter((n) => n.type === 'terminal').length)
   const floor = useWorkspace((s) => s.floor)
   const [editing, setEditing] = useState<{ id: string | null; value: string } | null>(null)
+  // Quantos processos cada workspace tem rodando (para saber o que dá para descarregar)
+  const [running, setRunning] = useState<Record<string, number>>({})
+  useEffect(() => {
+    const read = (): void => void window.spacepart.workspace.running().then(setRunning)
+    read()
+    const timer = setInterval(read, RUNNING_POLL_MS)
+    return () => clearInterval(timer)
+  }, [currentId])
 
   const commit = async (): Promise<void> => {
     if (!editing) return
@@ -123,9 +139,42 @@ function Workspaces({ needle }: { needle: string }): React.JSX.Element {
                   ⎇ {floor.branch.replace(/^spacepart\//, '')}
                 </span>
               )}
+              {w.id === currentId && floor && (
+                <button
+                  className="sidebar__land"
+                  title="Trazer o trabalho do andar de volta ao projeto"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    useWorkspace.getState().setLandDialogOpen(true)
+                  }}
+                >
+                  <Icon name="land" size={12} /> Aterrissar
+                </button>
+              )}
             </span>
-            {w.id === currentId && <span className="sidebar__ws-count">{agents}</span>}
+            {w.id === currentId ? (
+              <span className="sidebar__ws-count">{agents}</span>
+            ) : (
+              (running[w.id] ?? 0) > 0 && (
+                <span className="sidebar__ws-count sidebar__ws-count--running" title="Processos rodando em segundo plano">
+                  {running[w.id]}
+                </span>
+              )
+            )}
             <span className="sidebar__ws-actions">
+              {workspaces.length > 1 && (running[w.id] ?? 0) > 0 && (
+                <button
+                  className="icon-button"
+                  aria-label={`Descarregar: encerra ${running[w.id]} processo(s) e libera memória`}
+                  title={`Descarregar: encerra ${running[w.id]} processo(s) e libera memória. Voltam ao abrir de novo.`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void unloadWorkspace(w.id).then(() => window.spacepart.workspace.running().then(setRunning))
+                  }}
+                >
+                  <Icon name="power" size={13} />
+                </button>
+              )}
               <button
                 className="icon-button"
                 aria-label="Renomear"

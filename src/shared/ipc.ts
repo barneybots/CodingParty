@@ -163,6 +163,12 @@ export interface Prefs {
   terminalSize: TerminalSizePref
   // Animações da interface (o Windows com "efeitos de animação" desligados também desliga)
   animations: boolean
+  // Selecionar texto num terminal já copia
+  copyOnSelect: boolean
+  // Lê os limites do plano pela barra de status do Claude Code (painel de uso)
+  claudeLimitMeter: boolean
+  // Mensagens prontas, inseridas no Composer com $
+  savedPrompts: SavedPrompt[]
   // Barra lateral com os workspaces e os agentes aberta
   sidebarOpen: boolean
   // O app abre na tela inicial, com o resumo dos workspaces e dos agentes
@@ -220,6 +226,9 @@ export const DEFAULT_PREFS: Prefs = {
   terminalFont: 'Cascadia Code',
   terminalSize: 'normal',
   animations: true,
+  copyOnSelect: false,
+  claudeLimitMeter: true,
+  savedPrompts: [],
   sidebarOpen: true,
   dashboardOnStart: true,
   minimapOpen: false,
@@ -247,6 +256,76 @@ export function normalizePrefs(saved: Partial<Record<keyof Prefs, unknown>> = {}
   }
   if (!ACCENTS.some((a) => a.id === prefs.accent)) prefs.accent = DEFAULT_PREFS.accent
   return prefs
+}
+
+// Mensagem pronta do Composer. Sem workspaceId, vale em todos os workspaces.
+export interface SavedPrompt {
+  id: string
+  name: string
+  text: string
+  workspaceId?: string
+}
+
+// Rotina: manda um prompt a um agente de tempos em tempos. Linhas com && separam os passos: cada
+// passo só vai depois de o agente terminar o anterior.
+export interface Routine {
+  id: string
+  name: string
+  workspaceId: string
+  targetId: string
+  targetTitle: string
+  text: string
+  intervalMin: number
+  paused: boolean
+  nextRunAt: number
+  lastRunAt?: number
+  // O que aconteceu na última vez (aparece na lista)
+  lastResult?: string
+}
+
+export const ROUTINE_MIN_INTERVAL = 1
+export const ROUTINE_MAX_INTERVAL = 7 * 24 * 60
+
+export const routineSteps = (text: string): string[] =>
+  text
+    .split(/^\s*&&\s*$/m)
+    .map((step) => step.trim())
+    .filter(Boolean)
+
+// Uma rotina mandou um passo a um agente (entra no painel de atividade)
+export interface RoutineFired {
+  workspaceId: string
+  targetId: string
+  name: string
+  text: string
+}
+
+// Painel de uso: uma janela de limite do plano de um agente
+export interface LimitWindow {
+  label: string
+  usedPercent: number
+  resetsAt?: number
+}
+
+export interface AgentLimits {
+  kind: AgentKind
+  windows: LimitWindow[]
+  // Quando o valor foi lido (ms) e por que não há limite para mostrar
+  readAt?: number
+  note?: string
+}
+
+export interface TokenTotals {
+  today: number
+  week: number
+  models: { name: string; tokens: number }[]
+}
+
+// Tokens por agente; null: o agente não tem registro neste computador
+export interface UsageScan {
+  claude?: TokenTotals | null
+  codex?: TokenTotals | null
+  opencode?: TokenTotals | null
 }
 
 // Nota do segundo cérebro listada no painel (caminho relativo à pasta)
@@ -340,6 +419,8 @@ export interface TerminalNodeData {
   roleId?: string
   host?: TerminalHost
   model?: ClaudeModel
+  // Descarregado: o processo foi encerrado para liberar memória e só volta quando a pessoa pedir
+  unloaded?: boolean
   [key: string]: unknown
 }
 
@@ -435,6 +516,26 @@ export interface FileNodeData {
   title: string
   path: string
   [key: string]: unknown
+}
+
+// Árvore de arquivos: uma pasta navegável no canvas
+export interface TreeNodeData {
+  title: string
+  root: string
+  [key: string]: unknown
+}
+
+export interface DirEntry {
+  name: string
+  path: string
+  folder: boolean
+}
+
+// Conteúdo de uma pasta (truncated: tinha mais itens do que o limite mostrado)
+export interface DirListing {
+  exists: boolean
+  entries: DirEntry[]
+  truncated: boolean
 }
 
 // O que o app sabe de um arquivo para mostrar no nó
@@ -600,7 +701,7 @@ export interface GeneratorEvent {
   byId?: string
 }
 
-export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band' | 'file' | 'generator'
+export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'board' | 'band' | 'file' | 'generator' | 'tree'
 
 export interface SavedNode {
   id: string
@@ -618,6 +719,7 @@ export interface SavedNode {
     | BandNodeData
     | FileNodeData
     | GeneratorNodeData
+    | TreeNodeData
 }
 
 // ---------- Ligações com significado ----------
@@ -632,8 +734,12 @@ export interface EdgeData {
   readOnly?: boolean
   // Rótulo livre mostrado na linha ("revisa", "pede testes"…)
   label?: string
+  // Desenho da linha: cabo que pende e balança (padrão) ou trilho reto, para canvas cheios
+  shape?: EdgeShape
   [key: string]: unknown
 }
+
+export type EdgeShape = 'cabo' | 'trilho'
 
 export interface SavedEdge {
   id: string
@@ -682,6 +788,32 @@ export interface FloorResult {
   meta: WorkspaceMeta
   // Pastas que não estão em repositório git e ficaram como estavam
   unchanged: string[]
+}
+
+// O que aterrissar um andar faria em cada repositório
+export interface LandRepoPreview {
+  repo: string
+  // Branch aberta no repositório original: é nela que o trabalho entra
+  target: string
+  commits: string[]
+  files: string[]
+  // Mudanças sem commit na worktree do andar (não entram no merge)
+  dirty: string[]
+  // O repositório original tem mudanças sem commit: o merge é recusado
+  targetDirty: boolean
+  conflicts: string[]
+  error?: string
+}
+
+export interface LandPreview {
+  branch: string
+  baseWorkspaceId: string
+  repos: LandRepoPreview[]
+}
+
+export interface LandResult {
+  merged: string[]
+  failures: string[]
 }
 
 // ---------- Topologia que o AgentBus usa para rotear mensagens ----------
@@ -842,7 +974,22 @@ export const IPC = {
   workspaceBackups: 'workspace:backups',
   workspaceRestore: 'workspace:restore',
   workspaceBackupsFolder: 'workspace:backups-folder',
+  workspaceUnload: 'workspace:unload',
+  workspaceRunning: 'workspace:running',
   floorCreate: 'floor:create',
+  floorPreview: 'floor:preview',
+  floorCommit: 'floor:commit',
+  floorLand: 'floor:land',
+  floorFinish: 'floor:finish',
+  fileList: 'file:list',
+  routinesList: 'routines:list',
+  routinesSave: 'routines:save',
+  routinesRemove: 'routines:remove',
+  routinesRunNow: 'routines:run-now',
+  routinesChanged: 'routines:changed',
+  routineFired: 'routines:fired',
+  usageLimits: 'usage:limits',
+  usageScan: 'usage:scan',
 
   portalRegister: 'portal:register',
   portalUnregister: 'portal:unregister',

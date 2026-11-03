@@ -221,6 +221,24 @@ const PATHS = {
     </>
   ),
   layers: <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" />,
+  power: <path d="M12 3.5v8M7.2 6.3a7.5 7.5 0 1 0 9.6 0" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7v5.2l3.2 2" />
+    </>
+  ),
+  land: <path d="M12 3.5v11M7 10l5 5 5-5M4 20h16" />,
+  tree: (
+    <>
+      <path d="M6 4v14.5h5M6 9.5h5" />
+      <rect x="11" y="6.5" width="9" height="6" rx="1.5" />
+      <rect x="11" y="15.5" width="9" height="6" rx="1.5" />
+    </>
+  ),
+  play: <path d="M7.5 5l11 7-11 7z" />,
+  pause: <path d="M8.5 5v14M15.5 5v14" />,
+  chevronRight: <path d="M9.5 6l6 6-6 6" />,
   tidy: (
     <>
       <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />

@@ -68,9 +68,43 @@ async function guard() {
   }
 }
 
+// Barra de status do Claude Code: ele manda o estado da sessão no stdin, e o que sai daqui aparece
+// no rodapé dele. Os limites do plano vão para um arquivo, de onde o painel de uso lê. Nunca falha:
+// um erro aqui só deixaria a barra vazia.
+async function statusLine() {
+  let input = ''
+  for await (const chunk of process.stdin) input += chunk
+  let data = {}
+  try {
+    data = JSON.parse(input)
+  } catch {
+    return
+  }
+  const { five_hour, seven_day } = data.rate_limits || {}
+  const file = process.env.SPACEPART_LIMITS
+  if (file && (five_hour || seven_day)) {
+    const { renameSync, writeFileSync } = require('node:fs')
+    const tmp = `${file}.${process.pid}.tmp`
+    try {
+      writeFileSync(tmp, JSON.stringify({ at: Date.now(), five_hour, seven_day }))
+      renameSync(tmp, file)
+    } catch {
+      // outro terminal gravou ao mesmo tempo: a próxima resposta atualiza
+    }
+  }
+  const percent = (value) => `${Math.round(value)}%`
+  const parts = []
+  const context = data.context_window && data.context_window.used_percentage
+  if (typeof context === 'number') parts.push(`contexto ${percent(context)}`)
+  if (five_hour && typeof five_hour.used_percentage === 'number') parts.push(`5 h ${percent(five_hour.used_percentage)}`)
+  if (seven_day && typeof seven_day.used_percentage === 'number') parts.push(`semana ${percent(seven_day.used_percentage)}`)
+  if (parts.length) process.stdout.write(parts.join(' · ') + '\n')
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2)
   if (cmd === 'guard') return guard()
+  if (cmd === 'status-line') return statusLine()
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     process.stdout.write(HELP + '\n')
     return

@@ -1,5 +1,6 @@
 import type { FloorResult, SavedNode, WorkspaceMeta } from '@shared/ipc'
 import { applyTheme } from '../components/theme'
+import { travel, type TravelKind } from '../motion'
 import { clearHistory, initHistory } from './history'
 import { useWorkspace } from './workspace'
 
@@ -54,6 +55,13 @@ export async function initWorkspace(): Promise<void> {
   // Janela com Mica: o fundo da página fica transparente onde a interface deixa
   document.documentElement.classList.toggle('has-mica', info.mica)
   useWorkspace.getState().setRoles(roles)
+  useWorkspace.getState().setRoutines(await api().routines.list())
+  api().routines.onChanged((list) => useWorkspace.getState().setRoutines(list))
+  // Rotina num workspace que não está aberto: só o que está à vista entra na atividade
+  api().routines.onFired((e) => {
+    if (e.workspaceId !== useWorkspace.getState().workspaceId) return
+    useWorkspace.getState().logActivity({ from: 'voce', to: e.targetId, kind: 'composer', summary: `Rotina ${e.name}: ${e.text}` })
+  })
   applyTheme(prefs.theme, prefs.accent)
   useWorkspace.setState({ prefs, dashboardOpen: prefs.dashboardOnStart })
   await offerNewRole('cerebro')
@@ -90,7 +98,7 @@ export async function initWorkspace(): Promise<void> {
 
   api().bus.onActivity((a) => {
     const s = useWorkspace.getState()
-    s.pulse(a.from, a.to)
+    s.pulse(a.from, a.to, a.kind === 'message' ? a.summary : undefined)
     s.logActivity(a)
   })
   api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
@@ -152,8 +160,9 @@ function patchInBackground(
     .catch((err: unknown) => api().log.error(`Falha ao salvar em segundo plano: ${String(err)}`))
 }
 
-async function openWorkspace(meta: WorkspaceMeta): Promise<void> {
+async function openWorkspace(meta: WorkspaceMeta, arrival?: TravelKind): Promise<void> {
   const ws = await api().workspace.load(meta.id)
+  if (arrival) travel(arrival, meta.name)
   useWorkspace.getState().hydrate(meta.id, ws, meta.name)
   pushTopology()
 }
@@ -174,13 +183,16 @@ export async function restoreBackup(name: string): Promise<void> {
 }
 
 // Os terminais do workspace anterior continuam rodando em segundo plano.
-export async function switchWorkspace(id: string): Promise<void> {
+export async function switchWorkspace(id: string, arrival?: TravelKind): Promise<void> {
   const s = useWorkspace.getState()
   s.setDashboardOpen(false)
   if (id === s.workspaceId) return
   saveNow()
   const meta = s.workspaces.find((w) => w.id === id)
-  if (meta) await openWorkspace(meta)
+  if (!meta) return
+  // Entrar num andar sobe; voltar dele desce. A visão em 3D já tem o próprio movimento.
+  const direction = s.floorsOverviewOpen ? undefined : meta.floor ? 'up' : s.floor ? 'down' : undefined
+  await openWorkspace(meta, arrival ?? direction)
 }
 
 export async function cycleWorkspace(step: 1 | -1): Promise<void> {
@@ -218,6 +230,30 @@ export async function deleteWorkspace(id: string, removeWorktrees = false): Prom
     await switchWorkspace(other.id)
   }
   const failures = await api().workspace.remove(id, removeWorktrees)
+  await refreshList()
+  return failures
+}
+
+// Descarrega um workspace: os processos dele saem da memória e voltam, continuando as conversas,
+// quando ele for aberto de novo. O aberto precisa dar lugar a outro antes.
+export async function unloadWorkspace(id: string): Promise<void> {
+  const s = useWorkspace.getState()
+  if (id === s.workspaceId) {
+    const other = s.workspaces.find((w) => w.id !== id)
+    if (!other) return
+    await switchWorkspace(other.id)
+  }
+  useWorkspace.getState().forgetProcesses(await api().workspace.unload(id))
+}
+
+// Andar já aterrissado: volta para o workspace de origem e tira o andar (terminais, worktrees e a
+// branch juntada). Devolve o que não saiu.
+export async function finishLanding(id: string, baseId: string): Promise<string[]> {
+  const s = useWorkspace.getState()
+  const target = s.workspaces.find((w) => w.id === baseId) ?? s.workspaces.find((w) => w.id !== id)
+  if (!target) return []
+  await switchWorkspace(target.id, 'land')
+  const failures = await api().floor.finish(id)
   await refreshList()
   return failures
 }

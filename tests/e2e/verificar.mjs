@@ -552,6 +552,172 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     return { ok: Boolean(gone) && branch, detail: `${app.dialogs.length} confirmações` }
   })
 
+  // Apagar o andar leva a outro workspace: as próximas verificações usam os terminais do Principal
+  await app.switchWorkspace('Principal')
+  await check('andar aterrissa: o commit entra na branch, e a worktree e a branch saem', async () => {
+    // O elevador marca a página enquanto viaja: guarda cada viagem para conferir no fim
+    await app.evaluate(`(() => {
+      window.__viagens = []
+      new MutationObserver(() => {
+        const v = document.documentElement.dataset.travel
+        if (v) window.__viagens.push(v)
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-travel'] })
+    })()`)
+    await app.palette('novo andar')
+    await app.type('pouso')
+    await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
+    await waitFor(() => app.evaluate(`document.querySelector('.floor-badge')?.textContent?.includes('pouso') === true`), 15_000)
+    await app.evaluate(`[...document.querySelectorAll('.dialog .button')].find(b => b.textContent === 'Fechar')?.click()`)
+    const worktree = execFileSync('git', ['-C', P('repo'), 'worktree', 'list', '--porcelain'], { encoding: 'utf8' })
+      .split(/\r?\n/)
+      .find((l) => l.startsWith('worktree ') && l.includes('pouso'))
+      ?.slice('worktree '.length)
+    if (!worktree) return { ok: false, detail: 'sem worktree' }
+    writeFileSync(join(worktree, 'pouso.txt'), 'veio do andar')
+    execFileSync('git', ['-C', worktree, 'add', 'pouso.txt'])
+    execFileSync('git', ['-C', worktree, '-c', 'user.name=Teste', '-c', 'user.email=teste@example.com', 'commit', '-m', 'pouso'])
+    await app.palette('aterrissar este andar')
+    const ready = await waitFor(
+      () => app.evaluate(`[...document.querySelectorAll('.dialog .button--primary')].some(b => b.textContent === 'Aterrissar' && !b.disabled)`),
+      15_000
+    )
+    await app.evaluate(`[...document.querySelectorAll('.dialog .button--primary')].find(b => b.textContent === 'Aterrissar')?.click()`)
+    const landed = await waitFor(() => existsSync(P('repo', 'pouso.txt')), 15_000)
+    const gone = await waitFor(() => !execFileSync('git', ['-C', P('repo'), 'worktree', 'list'], { encoding: 'utf8' }).includes('pouso'), 15_000)
+    // A branch sai logo depois da worktree
+    const branch = !(await waitFor(() => !execFileSync('git', ['-C', P('repo'), 'branch'], { encoding: 'utf8' }).includes('spacepart/pouso'), 5000))
+    // Se falhou, a janela continua aberta com o motivo: fecha para não cobrir as próximas verificações
+    const failure = await app.evaluate(`document.querySelector('.dialog__error')?.textContent ?? ''`)
+    await app.evaluate(`[...document.querySelectorAll('.dialog .button')].find(b => ['Fechar', 'Cancelar'].includes(b.textContent))?.click()`)
+    const trips = await app.evaluate(`window.__viagens.join(',')`)
+    const elevator = trips.includes('up') && trips.includes('land')
+    return {
+      ok: Boolean(ready && landed && gone) && !branch && elevator,
+      detail: `pronto ${Boolean(ready)} · juntou ${Boolean(landed)} · worktree saiu ${Boolean(gone)} · branch ficou ${branch} · viagens ${trips}${failure ? ` · ${failure}` : ''}`
+    }
+  })
+  await check('árvore de arquivos lista a pasta e pode ser ligada a um agente', async () => {
+    const root = JSON.stringify(P('repo'))
+    const id = await store(`s.addTree({ x: 0, y: 2400 }, ${root})`)
+    const listed = await waitFor(() => app.evaluate(`[...document.querySelectorAll('.tree-row__name')].some(e => e.textContent === 'pouso.txt')`), 10_000)
+    const inTopology = await store(`s.topology().files.some(f => f.id === ${JSON.stringify(id)} && f.path === ${root})`)
+    await store(`s.removeNodes([${JSON.stringify(id)}])`)
+    return { ok: Boolean(listed) && inTopology, detail: `listou ${Boolean(listed)} · na topologia ${inTopology}` }
+  })
+  await check('prompt salvo entra no Composer com $', async () => {
+    await store(`s.setPrefs({ savedPrompts: [{ id: 'pr-teste', name: 'Promptzinho', text: 'texto do prompt salvo' }] })`)
+    const lead = await store(`s.nodes.find(n => n.data.title === 'Lead').id`)
+    await store(`s.openComposer(${JSON.stringify(lead)})`)
+    await sleep(300)
+    await app.type('$prompt')
+    await sleep(200)
+    await app.key('Enter', 'Enter', 13, 0, '\r')
+    await sleep(200)
+    const draft = await store(`s.drafts[${JSON.stringify(lead)}] ?? ''`)
+    await store(`(s.setDraft(${JSON.stringify(lead)}, ''), s.closeComposer(), s.setPrefs({ savedPrompts: [] }))`)
+    return { ok: draft === 'texto do prompt salvo', detail: JSON.stringify(draft) }
+  })
+  await check('rotina manda os passos ao agente, um depois do outro', async () => {
+    const [lead, wsId] = await Promise.all([store(`s.nodes.find(n => n.data.title === 'Lead').id`), store(`s.workspaceId`)])
+    await app.evaluate(
+      `window.spacepart.routines.save(${JSON.stringify({ id: 'ro-teste', name: 'Teste', workspaceId: wsId, targetId: lead, targetTitle: 'Lead', text: 'Start-Sleep -Seconds 2; echo ROTINA-1\n&&\necho ROTINA-2', intervalMin: 60, paused: true, nextRunAt: Date.now() + 3_600_000 })})`
+    )
+    // O terminal pode estar ocupado: a rotina não interrompe, então pede de novo até ir
+    const first = await waitFor(async () => {
+      await app.evaluate(`window.spacepart.routines.runNow('ro-teste')`)
+      return ((await app.text('Lead')) ?? '').includes('ROTINA-1\n')
+    }, 20_000, 1000)
+    const second = await waitFor(async () => ((await app.text('Lead')) ?? '').includes('ROTINA-2\n'), 30_000, 500)
+    await app.evaluate(`window.spacepart.routines.remove('ro-teste')`)
+    return { ok: Boolean(first && second), detail: `passo 1 ${Boolean(first)} · passo 2 ${Boolean(second)}` }
+  })
+  await check('descarregar encerra o processo e recarregar traz de volta', async () => {
+    // Um terminal só para isto: descarregar leva o histórico junto, e as próximas verificações usam o dos outros
+    const id = await store(`s.addTerminal({ title: 'Descarga', kind: 'shell', cwd: ${JSON.stringify(P('repo'))}, center: { x: 0, y: 3000 } })`)
+    await waitFor(async () => ((await app.text('Descarga')) ?? '').includes('PS '), 15_000)
+    const count = () => app.evaluate(`window.spacepart.workspace.running().then(r => Object.values(r).reduce((a, b) => a + b, 0))`)
+    const before = await count()
+    await store(`s.setUnloaded(['${id}'], true)`)
+    const placeholder = await waitFor(() => app.evaluate(`Boolean(document.querySelector('.react-flow__node[data-id="${id}"] .term-unloaded'))`), 5000)
+    const fewer = await waitFor(async () => (await count()) === before - 1, 5000)
+    await store(`s.setUnloaded(['${id}'], false)`)
+    const back = await waitFor(async () => ((await app.text('Descarga')) ?? '').includes('PS '), 15_000)
+    await store(`s.removeNodes(['${id}'])`)
+    return { ok: Boolean(placeholder && fewer && back), detail: `aviso ${Boolean(placeholder)} · processo saiu ${Boolean(fewer)} · voltou ${Boolean(back)}` }
+  })
+  await check('painel de uso: a barra de status grava os limites e o painel mostra limites e tokens', async () => {
+    const resets = Math.floor(Date.now() / 1000) + 3 * 3600
+    writeFileSync(
+      P('status-line.json'),
+      JSON.stringify({
+        context_window: { used_percentage: 8 },
+        rate_limits: { five_hour: { used_percentage: 29, resets_at: resets }, seven_day: { used_percentage: 39, resets_at: resets + 5 * 86400 } }
+      })
+    )
+    await app.typeIn('Lead', `cls; Get-Content -Raw '${P('status-line.json')}' | spacepart status-line`)
+    const printed = await app.waitText('Lead', 'semana 39%', 8000)
+    await app.evaluate(`document.querySelector('.usage-button').click()`)
+    const percents = await waitFor(async () => {
+      const list = await app.evaluate(`[...document.querySelectorAll('.usage-limit__percent')].map(e => e.textContent).join(',')`)
+      return list.includes('29%') && list.includes('39%') ? list : null
+    }, 8000)
+    // A soma dos tokens roda em outro processo e lê o histórico de verdade: nada sai do computador
+    const summed = await waitFor(() => app.evaluate(`document.querySelector('.usage-pop') && !document.querySelector('.usage-pop__refresh--busy')`), 60_000, 500)
+    await sleep(800)
+    // As barras precisam aparecer de verdade: com altura, e preenchidas conforme a porcentagem
+    const bars = await app.evaluate(`[...document.querySelectorAll('.usage-limit')].filter(l => l.textContent.includes('%')).every(l => {
+      const [bar, fill] = [l.querySelector('.usage-bar').getBoundingClientRect(), l.querySelector('.usage-bar__fill').getBoundingClientRect()]
+      return bar.height >= 5 && fill.width > 0 && fill.width < bar.width
+    })`)
+    await shot('painel-de-uso')
+    await app.evaluate(`document.querySelector('.usage-button').click()`)
+    const closed = await waitFor(() => app.evaluate(`!document.querySelector('.usage-pop')`), 3000)
+    return { ok: Boolean(printed && percents && summed && closed && bars), detail: `barra de status ${Boolean(printed)} · limites ${percents ?? 'nenhum'} · barras visíveis ${bars} · somou ${Boolean(summed)} · fechou ${Boolean(closed)}` }
+  })
+  await check('borda viva em quem trabalha, e a mensagem viaja pelo cabo', async () => {
+    await app.typeIn('Lead', `cls; 1..8 | % { echo trabalhando; Start-Sleep -Milliseconds 700 }`)
+    const working = await waitFor(() => app.evaluate(`Boolean(document.querySelector('.term-node.is-working'))`), 8000)
+    const path = await app.evaluate(`document.querySelector('.term-node.is-working') ? getComputedStyle(document.querySelector('.term-node.is-working'), '::after').offsetPath : ''`)
+    const edge = await store(`s.edges[0] && [s.edges[0].source, s.edges[0].target]`)
+    await store(`s.pulse('${edge[0]}', '${edge[1]}', 'mensagem de teste que viaja')`)
+    const parcel = await waitFor(() => app.evaluate(`document.querySelector('.neon-edge__parcel text')?.textContent ?? ''`), 1000, 50)
+    return { ok: Boolean(working) && /^(rect|inset)\(/.test(String(path)) && Boolean(parcel), detail: `trabalhando ${Boolean(working)} · caminho ${path} · etiqueta "${parcel}"` }
+  })
+  await check('dicas dos botões ficam dentro da janela e por cima da barra de seleção', async () => {
+    const tipOf = async (selector) => {
+      await app.evaluate(`document.dispatchEvent(new MouseEvent('mousedown'))`)
+      await app.evaluate(`${selector}.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`)
+      await waitFor(() => app.evaluate(`Boolean(document.querySelector('.tip-layer.is-placed'))`), 2000, 50)
+      const tip = await app.evaluate(`(() => {
+        const el = document.querySelector('.tip-layer.is-placed')
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return { text: el.textContent, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, onBody: el.parentElement === document.body, z: Number(getComputedStyle(el).zIndex) }
+      })()`)
+      await app.evaluate(`document.dispatchEvent(new MouseEvent('mousedown'))`)
+      return tip
+    }
+    // Na beira esquerda, com o texto mais comprido da barra lateral
+    const edge = await tipOf(`document.querySelector('.sidebar__footer [data-tip]')`)
+    // Com algo selecionado, a dica da barra de cima cai em cima da barra de seleção
+    const lead = await store(`s.nodes.find(n => n.data.title === 'Lead').id`)
+    await store(`s.onNodesChange([{ type: 'select', id: '${lead}', selected: true }])`)
+    await waitFor(() => app.evaluate(`Boolean(document.querySelector('.selection-bar'))`), 2000)
+    const barZ = await app.evaluate(`Number(getComputedStyle(document.querySelector('.selection-bar')).zIndex)`)
+    const over = await tipOf(`document.querySelector('.toolbar [data-tip]')`)
+    await shot('dica-sobre-selecao')
+    await store(`s.onNodesChange([{ type: 'select', id: '${lead}', selected: false }])`)
+    const ok = edge?.inside && edge.onBody && over?.inside && over.onBody && over.z > barZ
+    return { ok: Boolean(ok), detail: `beira: "${edge?.text}" dentro ${edge?.inside} · seleção: "${over?.text}" z ${over?.z} acima de ${barZ}` }
+  })
+  await check('a interface não sai do app ao tentar navegar', async () => {
+    const before = await app.evaluate(`location.href`)
+    await app.evaluate(`(location.href = 'data:text/html,fora', true)`)
+    await sleep(500)
+    const after = await app.evaluate(`location.href`)
+    return { ok: before === after, detail: after.slice(0, 60) }
+  })
+
   // ---------- Troca de workspace e agentes reais ----------
   await check('agentes abrem (Claude, OpenCode, Freebuff) e o ausente explica como instalar', async () => {
     await app.switchWorkspace('Agentes')
@@ -1023,6 +1189,15 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     const count = async () => ((await app.text('Rev')) ?? '').split('Tarefa #1 do quadro').length - 1
     await store(`window.spacepart.bus.boardAction(s.workspaceId, 'q-quadro', { type: 'move', taskId: 1, stage: 's-rev' })`)
     return waitFor(async () => (await count()) === 2, 12_000)
+  })
+  await check('confete quando a tarefa chega ao fim do quadro', async () => {
+    const [wsId, board] = await Promise.all([store(`s.workspaceId`), store(`(() => { const b = s.nodes.find(n => n.type === 'board'); return { id: b.id, first: b.data.stages[0].id, last: b.data.stages.at(-1).id, next: b.data.nextId } })()`)])
+    await app.evaluate(`window.spacepart.bus.boardAction('${wsId}', '${board.id}', { type: 'create', title: 'Festa', stage: '${board.first}' })`)
+    await waitFor(() => store(`s.nodes.find(n => n.id === '${board.id}').data.tasks.some(t => t.id === ${board.next})`), 3000)
+    await app.evaluate(`window.spacepart.bus.boardAction('${wsId}', '${board.id}', { type: 'move', taskId: ${board.next}, stage: '${board.last}' })`)
+    const confetti = await waitFor(() => app.evaluate(`document.querySelectorAll('.confetti-piece').length > 0`), 3000, 30)
+    await app.evaluate(`window.spacepart.bus.boardAction('${wsId}', '${board.id}', { type: 'remove', taskId: ${board.next} })`)
+    return { ok: Boolean(confetti), detail: `confete ${Boolean(confetti)}` }
   })
   await check('papel com permissões vira bloqueio no OpenCode e nas instruções', async () => {
     await app.evaluate(`(async () => {

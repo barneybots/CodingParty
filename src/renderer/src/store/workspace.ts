@@ -37,17 +37,20 @@ import {
   type NoteNodeData,
   type PortalNodeData,
   type Role,
+  type Routine,
   type SavedNode,
   type ShapeKind,
   type ShapeNodeData,
   type TerminalHost,
   type TerminalNodeData,
   type Topology,
+  type TreeNodeData,
   type WorkspaceFile,
   type WorkspaceMeta
 } from '@shared/ipc'
 import { terminalSizeFor } from '../agents'
 import { applyTheme } from '../components/theme'
+import { celebrateBoard, flashNode, ghostOut } from '../motion'
 import type { TeamBlueprint } from '../canvas/teams'
 
 export type TerminalFlowNode = Node<TerminalNodeData, 'terminal'>
@@ -59,6 +62,7 @@ export type BoardFlowNode = Node<BoardNodeData, 'board'>
 export type BandFlowNode = Node<BandNodeData, 'band'>
 export type FileFlowNode = Node<FileNodeData, 'file'>
 export type GeneratorFlowNode = Node<GeneratorNodeData, 'generator'>
+export type TreeFlowNode = Node<TreeNodeData, 'tree'>
 export type AppNode =
   | TerminalFlowNode
   | NoteFlowNode
@@ -69,6 +73,7 @@ export type AppNode =
   | BandFlowNode
   | FileFlowNode
   | GeneratorFlowNode
+  | TreeFlowNode
 
 export type DrawTool = 'select' | ShapeKind
 
@@ -79,6 +84,7 @@ export const BOARD_SIZE = { width: 1060, height: 460 }
 export const BAND_SIZE = { width: 1000, height: 560 }
 export const FILE_SIZE = { width: 340, height: 260 }
 export const GENERATOR_SIZE = { width: 520, height: 780 }
+export const TREE_SIZE = { width: 360, height: 520 }
 // Caminhos guardados no nó (as imagens continuam na pasta mesmo saindo da lista)
 const MAX_GENERATOR_IMAGES = 60
 // O estado do ComfyUI é conferido de novo depois disso
@@ -124,6 +130,7 @@ export function defaultStages(): FlowStage[] {
 const GROUP_PADDING = 40
 const GROUP_HEADER = 44
 const PULSE_MS = 1400
+const ARRIVAL_MS = 760
 const GAP = 40
 
 // Uma linha do painel de atividade. from/to são ids de nós ("voce" = mensagem pelo Composer).
@@ -152,6 +159,8 @@ let activitySeq = 0
 interface Pulse {
   at: number
   from: string
+  // Começo da mensagem, que viaja pelo cabo
+  text?: string
 }
 
 interface DialogState {
@@ -239,6 +248,11 @@ interface WorkspaceState {
   floorDialogOpen: boolean
   // Janela das cópias de segurança do workspace
   backupsDialogOpen: boolean
+  promptsDialogOpen: boolean
+  routinesDialogOpen: boolean
+  landDialogOpen: boolean
+  // Rotinas de todos os workspaces (quem roda é o main)
+  routines: Routine[]
   settingsOpen: boolean
   prefs: Prefs
   drawTool: DrawTool
@@ -276,6 +290,7 @@ interface WorkspaceState {
   addFiles(paths: string[], at: XYPosition): string[]
   setBoardData(id: string, patch: Partial<BoardNodeData>): void
   addGenerator(center: XYPosition): string
+  addTree(center: XYPosition, root: string): string
   setGeneratorData(id: string, patch: Partial<GeneratorNodeData>): void
   applyGeneratorEvent(e: GeneratorEvent): void
   // Confere o ComfyUI (sem force, só se a última conferência for antiga)
@@ -301,12 +316,16 @@ interface WorkspaceState {
   removeNodes(ids: string[]): void
   renameNode(id: string, title: string): void
   setTerminalRole(id: string, roleId: string | undefined): void
+  // Descarrega (encerra o processo e guarda o nó) ou traz de volta, continuando a conversa
+  setUnloaded(ids: string[], unloaded: boolean): void
+  // Processos encerrados fora daqui: tira o estado deles e a próxima abertura continua a conversa
+  forgetProcesses(ids: string[]): void
   setGroupColor(id: string, color: string): void
   setNoteText(id: string, text: string): void
   appendNote(id: string, text: string): void
   setDraft(id: string, text: string): void
 
-  pulse(from: string, to: string): void
+  pulse(from: string, to: string, text?: string): void
   logActivity(entry: Pick<ActivityEntry, 'from' | 'to' | 'kind' | 'summary' | 'image'>): void
   setActivityOpen(open: boolean): void
   setTeamsDialogOpen(open: boolean): void
@@ -342,6 +361,10 @@ interface WorkspaceState {
   setRolesDialogOpen(open: boolean): void
   setFloorDialogOpen(open: boolean): void
   setBackupsDialogOpen(open: boolean): void
+  setPromptsDialogOpen(open: boolean): void
+  setRoutinesDialogOpen(open: boolean): void
+  setLandDialogOpen(open: boolean): void
+  setRoutines(routines: Routine[]): void
   setDrawTool(tool: DrawTool): void
   setDrawColor(color: string): void
   setSettingsOpen(open: boolean): void
@@ -354,6 +377,14 @@ const newId = (prefix: string): string => `${prefix}-${crypto.randomUUID().slice
 // em vez de continuar a última da pasta.
 const createdThisSession = new Set<string>()
 export const wasCreatedThisSession = (id: string): boolean => createdThisSession.has(id)
+
+// Terminais recarregados: o próximo início continua a conversa, mesmo depois de um reinício
+const reloading = new Set<string>()
+export const takeReloading = (id: string): boolean => reloading.delete(id)
+
+// Ligações feitas agora: o cabo dá um tranco ao nascer (ver NeonEdge)
+const justLinked = new Set<string>()
+export const takeJustLinked = (id: string): boolean => justLinked.delete(id)
 
 export const nodeSize = (n: AppNode): { width: number; height: number } => ({
   width: n.width ?? n.measured?.width ?? 0,
@@ -523,6 +554,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   rolesDialogOpen: false,
   floorDialogOpen: false,
   backupsDialogOpen: false,
+  promptsDialogOpen: false,
+  routinesDialogOpen: false,
+  landDialogOpen: false,
+  routines: [],
   drawTool: 'select',
   drawColor: NODE_COLORS[0],
   settingsOpen: false,
@@ -591,6 +626,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         boards.push({ id: n.id, ...n.data })
       } else if (n.type === 'file') {
         files.push({ id: n.id, title: n.data.title, path: n.data.path })
+      } else if (n.type === 'tree') {
+        files.push({ id: n.id, title: n.data.title, path: n.data.root })
       } else if (n.type === 'generator') {
         const { title, images, prompt, negative, checkpoint, width, height, steps, cfg, seed } = n.data
         generators.push({ id: n.id, title, images: images.slice(0, 3), settings: { prompt, negative, checkpoint, width, height, steps, cfg, seed } })
@@ -641,7 +678,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         (e.source === c.target && e.target === c.source)
     )
     if (already) return
-    set({ edges: addEdge({ ...c, id: newId('e'), type: 'neon' }, get().edges) })
+    const id = newId('e')
+    justLinked.add(id)
+    set({ edges: addEdge({ ...c, id, type: 'neon' }, get().edges) })
   },
 
   setViewport(viewport) {
@@ -732,6 +771,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     return id
   },
 
+  addTree(center, root) {
+    const id = newId('v')
+    const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root
+    const node = withNodeDefaults({
+      id,
+      type: 'tree',
+      position: freeSpot(center, TREE_SIZE, get().nodes),
+      ...TREE_SIZE,
+      data: { title: uniqueTitle(name, get().nodes), root }
+    })
+    set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), node] })
+    return id
+  },
+
   setGeneratorData(id, patch) {
     set({
       nodes: get().nodes.map((n) => (n.id === id && n.type === 'generator' ? { ...n, data: { ...n.data, ...patch } } : n))
@@ -790,6 +843,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   // As tarefas mudam no bus (agentes e ações da interface); aqui só se atualiza o que aparece
   applyBoardUpdate({ boardId, data }) {
+    const board = get().nodes.find((n): n is BoardFlowNode => n.id === boardId && n.type === 'board')
+    const lastStage = board?.data.stages.at(-1)?.id
+    const finished = data.tasks.some((t) => t.stage === lastStage && board?.data.tasks.some((old) => old.id === t.id && old.stage !== lastStage))
+    if (finished) requestAnimationFrame(() => celebrateBoard(boardId))
     set({
       nodes: get().nodes.map((n) =>
         n.id === boardId && n.type === 'board' ? ({ ...n, data: { ...n.data, tasks: data.tasks, nextId: data.nextId } } as AppNode) : n
@@ -817,7 +874,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (a === b || edges.some((e) => (e.source === a && e.target === b) || (e.source === b && e.target === a))) return
     const [na, nb] = [nodes.find((n) => n.id === a), nodes.find((n) => n.id === b)]
     if (!na || !nb) return
-    set({ edges: [...edges, edgeBetween(na, nb)] })
+    const edge = edgeBetween(na, nb)
+    justLinked.add(edge.id)
+    set({ edges: [...edges, edge] })
   },
 
   addNote(center) {
@@ -1054,6 +1113,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // Apagar uma banda não apaga os agentes: eles voltam ao canvas
     for (const id of ids) if (get().nodes.some((n) => n.id === id && n.type === 'band')) get().dissolveBand(id)
     const gone = new Set(ids)
+    for (const id of ids) ghostOut(id)
     const drafts = { ...get().drafts }
     for (const n of get().nodes) {
       if (!gone.has(n.id)) continue
@@ -1095,6 +1155,31 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         n.id === id && n.type === 'terminal' ? { ...n, data: { ...n.data, roleId } } : n
       )
     })
+  },
+
+  setUnloaded(ids, unloaded) {
+    const targets = new Set(ids)
+    if (unloaded) {
+      for (const id of ids) window.spacepart.pty.kill(id)
+      get().forgetProcesses(ids)
+    } else for (const id of ids) reloading.add(id)
+    const { focused, mesa } = get()
+    set({
+      nodes: get().nodes.map((n) => (n.type === 'terminal' && targets.has(n.id) ? { ...n, data: { ...n.data, unloaded: unloaded || undefined } } : n)),
+      focused: unloaded && targets.has(focused ?? '') ? null : focused,
+      mesa: unloaded ? withoutMesa(mesa, targets) : mesa
+    })
+  },
+
+  forgetProcesses(ids) {
+    const [status, statusSince, attention] = [{ ...get().status }, { ...get().statusSince }, { ...get().attention }]
+    for (const id of ids) {
+      delete status[id]
+      delete statusSince[id]
+      delete attention[id]
+      createdThisSession.delete(id)
+    }
+    set({ status, statusSince, attention })
   },
 
   setNodeWidth(id, width) {
@@ -1169,13 +1254,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ teamsDialogOpen })
   },
 
-  pulse(from, to) {
+  pulse(from, to, text) {
     const edge = get().edges.find(
       (e) => (e.source === from && e.target === to) || (e.source === to && e.target === from)
     )
     if (!edge) return
     const at = Date.now()
-    set({ pulses: { ...get().pulses, [edge.id]: { at, from } } })
+    set({ pulses: { ...get().pulses, [edge.id]: { at, from, text } } })
+    // A luz chega ao destino quase no fim da viagem da mensagem pela ligação
+    flashNode(bandOf(get().nodes, to)?.id ?? to, ARRIVAL_MS)
     setTimeout(() => {
       if (get().pulses[edge.id]?.at !== at) return
       const { [edge.id]: _, ...rest } = get().pulses
@@ -1414,6 +1501,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setBackupsDialogOpen(backupsDialogOpen) {
     set({ backupsDialogOpen })
+  },
+
+  setPromptsDialogOpen(promptsDialogOpen) {
+    set({ promptsDialogOpen })
+  },
+
+  setRoutinesDialogOpen(routinesDialogOpen) {
+    set({ routinesDialogOpen })
+  },
+
+  setLandDialogOpen(landDialogOpen) {
+    set({ landDialogOpen })
+  },
+
+  setRoutines(routines) {
+    set({ routines })
   },
 
   setFloorDialogOpen(floorDialogOpen) {

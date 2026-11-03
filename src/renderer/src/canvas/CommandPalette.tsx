@@ -3,10 +3,10 @@ import { useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS } from '@shared/ipc'
 import { redo, undo } from '../store/history'
 import { terminalsInside, useWorkspace, type AppNode } from '../store/workspace'
-import { cycleWorkspace, ensureRole, switchWorkspace } from '../store/persistence'
+import { cycleWorkspace, ensureRole, switchWorkspace, unloadWorkspace } from '../store/persistence'
 import { openPartituraFile } from './PartituraDialogs'
 import { fold } from '../composer/mentions'
-import { currentTerminalId, fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
+import { addTreeFromPicker, currentTerminalId, fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
 import { closeMesa, openMesaForGroup, openMesaSmart } from './MesaView'
 
 interface Command {
@@ -44,6 +44,17 @@ function Palette(): React.JSX.Element {
       { id: 'new-portal', group: 'Criar', label: 'Novo portal (página web)', run: () => ws.addPortal(viewportCenter(rf)) },
       { id: 'new-board', group: 'Criar', label: 'Novo quadro de tarefas (fluxo)', run: () => ws.addBoard(viewportCenter(rf)) },
       { id: 'new-generator', group: 'Criar', label: 'Novo gerador de imagens (ComfyUI)', run: () => ws.addGenerator(viewportCenter(rf)) },
+      {
+        id: 'new-tree',
+        group: 'Criar',
+        label: 'Nova árvore de arquivos',
+        run: () => void addTreeFromPicker(viewportCenter(rf))
+      },
+      { id: 'prompts', group: 'Agentes', label: 'Prompts salvos', run: () => ws.setPromptsDialogOpen(true) },
+      { id: 'routines', group: 'Agentes', label: 'Rotinas: prompts de tempos em tempos', run: () => ws.setRoutinesDialogOpen(true) },
+      ...(useWorkspace.getState().floor
+        ? [{ id: 'land', group: 'Workspace', label: 'Aterrissar este andar', run: () => ws.setLandDialogOpen(true) }]
+        : []),
       { id: 'images-folder', group: 'Ver', label: 'Abrir a pasta das imagens geradas', run: () => window.spacepart.generator.openFolder() },
       {
         id: 'new-band',
@@ -87,6 +98,9 @@ function Palette(): React.JSX.Element {
       if (w.id !== currentWs) {
         list.push({ id: `ws-${w.id}`, group: 'Workspace', label: `Ir para o workspace ${w.name}`, run: () => switchWorkspace(w.id) })
       }
+      if (workspaces.length > 1) {
+        list.push({ id: `unload-${w.id}`, group: 'Workspace', label: `Descarregar o workspace ${w.name} (libera memória)`, run: () => void unloadWorkspace(w.id) })
+      }
     }
     for (const n of nodes) {
       if (n.type === 'terminal') {
@@ -114,7 +128,7 @@ function Palette(): React.JSX.Element {
       } else if (n.type !== 'shape') {
         list.push({
           id: `go-${n.id}`,
-          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros', band: 'Bandas', file: 'Arquivos', generator: 'Geradores' }[n.type],
+          group: { note: 'Notas', frame: 'Grupos', portal: 'Portals', board: 'Quadros', band: 'Bandas', file: 'Arquivos', generator: 'Geradores', tree: 'Arquivos' }[n.type],
           label: `Ir para ${n.data.title}`,
           run: () => focusNode(rf, n.id)
         })

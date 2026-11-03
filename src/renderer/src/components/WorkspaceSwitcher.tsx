@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../store/workspace'
-import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace } from '../store/persistence'
+import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace, unloadWorkspace } from '../store/persistence'
 import { Icon } from './Icon'
 
 // Nome do workspace na barra de título; clicar abre a lista para trocar, criar, renomear ou apagar.
@@ -73,6 +73,18 @@ export function WorkspaceSwitcher(): React.JSX.Element {
                   <span className="menu__index">{w.floor ? '⎇' : i + 1}</span>
                   {w.name}
                 </button>
+                {workspaces.length > 1 && (
+                  <button
+                    className="icon-button"
+                    title="Descarregar: encerra os processos e libera memória. Voltam ao abrir de novo."
+                    onClick={() => {
+                      void unloadWorkspace(w.id)
+                      setOpen(false)
+                    }}
+                  >
+                    <Icon name="power" size={14} />
+                  </button>
+                )}
                 <button className="icon-button" title="Renomear" onClick={() => setEditing({ id: w.id, value: w.name })}>
                   <Icon name="pencil" size={14} />
                 </button>
@@ -102,6 +114,18 @@ export function WorkspaceSwitcher(): React.JSX.Element {
           >
             ⎇ Novo andar deste workspace…
           </button>
+          {floor && (
+            <button
+              className="menu__item"
+              title="Trazer o trabalho do andar de volta ao projeto"
+              onClick={() => {
+                setOpen(false)
+                useWorkspace.getState().setLandDialogOpen(true)
+              }}
+            >
+              ⤓ Aterrissar este andar…
+            </button>
+          )}
           <button
             className="menu__item"
             title="Uma cópia por dia, as 7 últimas"

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
-import type { FloorInfo, FloorResult, SavedNode, TerminalNodeData, WorkspaceFile } from '@shared/ipc'
+import type { FloorInfo, FloorResult, LandPreview, LandRepoPreview, LandResult, SavedNode, TerminalNodeData, WorkspaceFile } from '@shared/ipc'
 import { saveWorkspaceSync } from './workspace-store'
 
 // Andares: cópias isoladas de um workspace. Cada repositório git usado pelos terminais ganha uma
@@ -120,6 +120,113 @@ export async function createFloor(sourceId: string, ws: WorkspaceFile, name: str
 
   const unchanged = [...rootOf.entries()].filter(([, r]) => r === null).map(([cwd]) => cwd)
   return { meta: { id, name: floorName, floor: true }, unchanged }
+}
+
+const lines = (text: string): string[] => text.split(/\r?\n/).filter(Boolean)
+
+// Sem nome ou e-mail configurados no git, o commit e o merge falhariam: só nesses comandos, o que
+// faltar vai com a identidade do app. O que a pessoa configurou nunca é trocado.
+async function identityArgs(cwd: string): Promise<string[]> {
+  const configured = (key: string): Promise<string> => git(cwd, ['config', key]).catch(() => '')
+  const [name, email] = await Promise.all([configured('user.name'), configured('user.email')])
+  return [...(name ? [] : ['-c', 'user.name=CodingParty']), ...(email ? [] : ['-c', 'user.email=codingparty@localhost'])]
+}
+
+// Arquivos que dariam conflito ao juntar, sem tocar em nada (o merge-tree só calcula o resultado).
+// Ele sai com o código 1 quando há conflito: a primeira linha é a árvore e depois vêm os arquivos.
+async function mergeConflicts(repo: string, target: string, branch: string): Promise<string[]> {
+  try {
+    await git(repo, ['merge-tree', '--write-tree', '--name-only', target, branch])
+    return []
+  } catch (err) {
+    const { code, stdout } = err as { code?: number; stdout?: string }
+    if (code !== 1 || !stdout) throw err
+    const [, ...rest] = stdout.split(/\r?\n/)
+    const end = rest.indexOf('')
+    return end < 0 ? rest : rest.slice(0, end)
+  }
+}
+
+async function previewRepo(wt: FloorInfo['worktrees'][number], branch: string): Promise<LandRepoPreview> {
+  const empty = { commits: [], files: [], dirty: [], targetDirty: false, conflicts: [] }
+  try {
+    const target = await git(wt.repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    if (target === 'HEAD') return { repo: wt.repo, target, ...empty, error: 'O repositório original não está em nenhuma branch.' }
+    if (target === branch) return { repo: wt.repo, target, ...empty, error: 'O repositório original já está na branch deste andar.' }
+    return {
+      repo: wt.repo,
+      target,
+      commits: lines(await git(wt.repo, ['log', '--oneline', `${target}..${branch}`])),
+      files: lines(await git(wt.repo, ['diff', '--name-status', `${target}...${branch}`])),
+      dirty: existsSync(wt.path) ? lines(await git(wt.path, ['status', '--porcelain'])) : [],
+      targetDirty: (await git(wt.repo, ['status', '--porcelain', '--untracked-files=no'])) !== '',
+      conflicts: await mergeConflicts(wt.repo, target, branch)
+    }
+  } catch (err) {
+    const detail = (err as { stderr?: string }).stderr?.trim() || String(err)
+    return { repo: wt.repo, target: '', ...empty, error: detail }
+  }
+}
+
+export async function previewLanding(floor: FloorInfo): Promise<LandPreview> {
+  return {
+    branch: floor.branch,
+    baseWorkspaceId: floor.baseWorkspaceId,
+    repos: await Promise.all(floor.worktrees.map((wt) => previewRepo(wt, floor.branch)))
+  }
+}
+
+// Commita o que está sem commit nas worktrees do andar. Devolve as que falharam.
+export async function commitFloor(floor: FloorInfo, message: string): Promise<string[]> {
+  const failures: string[] = []
+  for (const wt of floor.worktrees) {
+    if (!existsSync(wt.path)) continue
+    try {
+      if (!(await git(wt.path, ['status', '--porcelain']))) continue
+      await git(wt.path, ['add', '-A'])
+      await git(wt.path, [...(await identityArgs(wt.path)), 'commit', '-m', message])
+    } catch (err) {
+      failures.push(`${wt.path}: ${(err as { stderr?: string }).stderr?.trim() || String(err)}`)
+    }
+  }
+  return failures
+}
+
+// Traz o trabalho do andar para a branch aberta em cada repositório original. Confere tudo antes
+// de juntar qualquer coisa: com conflito ou mudança sem commit, nada é forçado.
+export async function landFloor(floor: FloorInfo): Promise<LandResult> {
+  const { repos } = await previewLanding(floor)
+  const blocked = repos.flatMap((r) => {
+    if (r.error) return [`${r.repo}: ${r.error}`]
+    if (r.targetDirty) return [`${r.repo}: há mudanças sem commit na branch ${r.target}.`]
+    return r.conflicts.length ? [`${r.repo}: conflito em ${r.conflicts.join(', ')}.`] : []
+  })
+  if (blocked.length) return { merged: [], failures: blocked }
+
+  const result: LandResult = { merged: [], failures: [] }
+  for (const r of repos) {
+    if (!r.commits.length) continue
+    try {
+      await git(r.repo, [...(await identityArgs(r.repo)), 'merge', '--no-ff', '-m', `Aterrissa o andar ${floor.branch.replace(/^spacepart\//, '')}`, floor.branch])
+      result.merged.push(`${basename(r.repo)} → ${r.target}`)
+    } catch (err) {
+      result.failures.push(`${r.repo}: ${(err as { stderr?: string }).stderr?.trim() || String(err)}`)
+      await git(r.repo, ['merge', '--abort']).catch(() => undefined)
+    }
+  }
+  return result
+}
+
+// Depois de aterrissar: as worktrees saem e a branch também, se o trabalho já entrou (-d recusa
+// apagar o que não foi juntado). Devolve o que não saiu.
+export async function finishFloor(floor: FloorInfo): Promise<string[]> {
+  const failures = await removeFloor(floor)
+  for (const wt of floor.worktrees) {
+    await git(wt.repo, ['branch', '-d', floor.branch]).catch((err: { stderr?: string }) => {
+      failures.push(`${wt.repo}: ${err.stderr?.trim() || String(err)}`)
+    })
+  }
+  return failures
 }
 
 // Remove as worktrees do andar. As branches ficam (podem ter trabalho para juntar).

@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { extname } from 'node:path'
+import { readdir } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { shell } from 'electron'
-import type { FileInfo } from '@shared/ipc'
+import type { DirListing, FileInfo } from '@shared/ipc'
 
 // Arquivos arrastados para o canvas: prévia (texto ou imagem), mostrar na pasta e abrir.
 // Abrir nunca executa programas nem scripts: esses só aparecem na pasta.
@@ -21,6 +22,26 @@ export function fileInfo(path: string): FileInfo {
   if (TEXT_EXT.has(ext)) info.text = readFileSync(path, 'utf8').slice(0, TEXT_PREVIEW)
   else if (IMAGE_EXT[ext] && st.size <= IMAGE_LIMIT) info.image = `data:${IMAGE_EXT[ext]};base64,${readFileSync(path).toString('base64')}`
   return info
+}
+
+// Pastas que só atrapalham a navegação na árvore
+const TREE_HIDDEN = new Set(['.git', 'node_modules', '$RECYCLE.BIN', 'System Volume Information'])
+const TREE_LIMIT = 1000
+
+// Conteúdo de uma pasta para a árvore de arquivos: pastas primeiro, em ordem de nome
+export async function listFolder(path: string): Promise<DirListing> {
+  if (typeof path !== 'string' || !existsSync(path)) return { exists: false, entries: [], truncated: false }
+  try {
+    const found = (await readdir(path, { withFileTypes: true })).filter((e) => !TREE_HIDDEN.has(e.name))
+    found.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }))
+    return {
+      exists: true,
+      truncated: found.length > TREE_LIMIT,
+      entries: found.slice(0, TREE_LIMIT).map((e) => ({ name: e.name, path: join(path, e.name), folder: e.isDirectory() }))
+    }
+  } catch {
+    return { exists: true, entries: [], truncated: false }
+  }
 }
 
 export function revealFile(path: string): void {

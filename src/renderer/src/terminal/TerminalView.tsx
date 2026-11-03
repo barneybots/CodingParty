@@ -4,7 +4,9 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
 import type { AgentKind, ClaudeModel, TerminalHost } from '@shared/ipc'
+import { Icon } from '../components/Icon'
 import { useThemeKey } from '../components/theme'
+import { takeReloading, useWorkspace } from '../store/workspace'
 import { terminalTheme } from './xterm-theme'
 
 // Terminais abertos, para depuração e para a verificação automática (tests/e2e) lerem o texto:
@@ -153,11 +155,17 @@ export function TerminalView({
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const unloaded = useWorkspace((s) => s.nodes.some((n) => n.id === id && n.type === 'terminal' && n.data.unloaded === true))
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
   const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, model, fontSize, fontFamily })
   latest.current = { onExit, onFocus, onCols, roleId, host, resume, model, fontSize, fontFamily }
 
   useEffect(() => {
+    // Descarregado: sem processo nem tela até a pessoa pedir de volta
+    if (unloaded) {
+      window.spacepart.pty.kill(id)
+      return
+    }
     const el = hostRef.current!
     const { pty, clipboard } = window.spacepart
     let disposed = false
@@ -232,6 +240,11 @@ export function TerminalView({
       else paste()
     }
     el.addEventListener('contextmenu', onContextMenu)
+    // Copiar ao selecionar (opcional): ao soltar o mouse, a seleção já vai para a área de transferência
+    const onMouseUp = (): void => {
+      if (useWorkspace.getState().prefs.copyOnSelect && term.hasSelection()) clipboard.writeText(term.getSelection())
+    }
+    window.addEventListener('mouseup', onMouseUp)
 
     // Até o spawn responder, a saída nova fica na fila; depois, só entra o que veio
     // depois do fim do histórico (offset), para nada aparecer duplicado.
@@ -258,7 +271,7 @@ export function TerminalView({
         cwd,
         roleId: latest.current.roleId,
         host: latest.current.host,
-        resume: latest.current.resume,
+        resume: takeReloading(id) || latest.current.resume,
         model: latest.current.model,
         cols: term.cols,
         rows: term.rows
@@ -294,6 +307,7 @@ export function TerminalView({
       offMouseFix()
       resizeObserver.disconnect()
       el.removeEventListener('contextmenu', onContextMenu)
+      window.removeEventListener('mouseup', onMouseUp)
       input.dispose()
       offData()
       offExit()
@@ -302,7 +316,7 @@ export function TerminalView({
       termRef.current = null
       fitRef.current = null
     }
-  }, [id, workspaceId, kind, cwd, autoFocus])
+  }, [id, workspaceId, kind, cwd, autoFocus, unloaded])
 
   // Fonte muda sem recriar o terminal
   useEffect(() => {
@@ -330,6 +344,18 @@ export function TerminalView({
     const term = termRef.current
     if (term) term.options.theme = terminalTheme()
   }, [themeKey])
+
+  if (unloaded) {
+    return (
+      <div className="term-unloaded nodrag" style={hidden ? { display: 'none' } : undefined}>
+        <Icon name="power" size={26} />
+        <span>Descarregado para liberar memória</span>
+        <button className="button" onClick={() => useWorkspace.getState().setUnloaded([id], false)}>
+          Recarregar
+        </button>
+      </div>
+    )
+  }
 
   // nodrag/nowheel/nopan: dentro do terminal o mouse seleciona texto e a roda rola o histórico,
   // em vez de mover o nó ou o canvas.

@@ -383,8 +383,14 @@ function Settings(): React.JSX.Element {
         </div>
 
         <Toggle
+          label="Copiar ao selecionar"
+          hint="Selecionar texto num terminal já copia, sem precisar de Ctrl+C."
+          value={prefs.copyOnSelect}
+          onChange={(copyOnSelect) => setPrefs({ copyOnSelect })}
+        />
+        <Toggle
           label="Animações"
-          hint="Painéis, câmera, Mesa e estados dos agentes se movem com suavidade. Com os efeitos de animação do Windows desligados, ficam desligadas também."
+          hint="Painéis, câmera, Mesa, cabos e estados dos agentes se movem com suavidade. Com os efeitos de animação do Windows desligados, ficam desligadas também."
           value={prefs.animations}
           onChange={(animations) => setPrefs({ animations })}
         />
@@ -413,6 +419,13 @@ function Settings(): React.JSX.Element {
           hint="O Claude Code usa spacepart e as ferramentas spacepart_* sem pedir permissão a cada vez. Vale para agentes iniciados depois da mudança."
           value={prefs.autoAllowSpacepartTools}
           onChange={(autoAllowSpacepartTools) => setPrefs({ autoAllowSpacepartTools })}
+        />
+
+        <Toggle
+          label="Medir os limites do plano do Claude Code"
+          hint="Mostra a porcentagem no painel de uso. Usa a barra de status do Claude Code, que passa a mostrar contexto e limites no rodapé dele, no lugar da maioria das dicas de teclado. Vale para agentes iniciados depois da mudança."
+          value={prefs.claudeLimitMeter}
+          onChange={(claudeLimitMeter) => setPrefs({ claudeLimitMeter })}
         />
 
         <Toggle
