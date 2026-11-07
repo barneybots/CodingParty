@@ -1,4 +1,5 @@
 import { Canvas } from './canvas/Canvas'
+import { Dashboard } from './canvas/Dashboard'
 import { AttentionCenter } from './components/AttentionCenter'
 import { Icon } from './components/Icon'
 import { Logo } from './components/Logo'
@@ -34,7 +35,14 @@ export function App(): React.JSX.Element {
       <div className="app__main">
         {/* O canvas só monta depois de carregar o workspace, e remonta ao trocar de workspace,
             para abrir na posição salva */}
-        {loaded ? <Canvas key={workspaceId} /> : <main className="space" />}
+        {/* Sem workspace carregado (o app abre na tela inicial sem ligar nada), só ela aparece */}
+        {loaded ? (
+          <Canvas key={workspaceId} />
+        ) : (
+          <main className="space">
+            <Dashboard />
+          </main>
+        )}
         {/* Sem barra de título: o canvas ocupa a janela toda e os controles flutuam por cima.
             As pílulas de cima também servem para arrastar a janela. Com a barra lateral aberta,
             o workspace aparece nela; recolhida, volta para a pílula da esquerda. */}

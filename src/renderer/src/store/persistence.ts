@@ -288,13 +288,16 @@ export async function deleteWorkspace(id: string, removeWorktrees = false): Prom
 }
 
 // Descarrega um workspace: os processos dele saem da memória e voltam, continuando as conversas,
-// quando ele for aberto de novo. O aberto precisa dar lugar a outro antes.
+// quando ele for aberto de novo. Se é o aberto, ele fecha e fica a tela inicial, sem abrir outro
+// (o botão Abrir dela volta para ele).
 export async function unloadWorkspace(id: string): Promise<void> {
   const s = useWorkspace.getState()
   if (id === s.workspaceId) {
-    const other = s.workspaces.find((w) => w.id !== id)
-    if (!other) return
-    await switchWorkspace(other.id)
+    saveNow()
+    const meta = s.workspaces.find((w) => w.id === id) ?? { id, name: s.name }
+    useWorkspace.getState().closeWorkspace()
+    useWorkspace.setState({ pendingWorkspace: meta, name: meta.name })
+    lastTopology = ''
   }
   useWorkspace.getState().forgetProcesses(await api().workspace.unload(id))
 }

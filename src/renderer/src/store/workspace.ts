@@ -265,6 +265,8 @@ interface WorkspaceState {
   floor?: WorkspaceFile['floor']
 
   hydrate(id: string, ws: WorkspaceFile | null, fallbackName: string): void
+  // Nenhum workspace aberto: só a tela inicial (depois de descarregar o que estava aberto)
+  closeWorkspace(): void
   toFile(): WorkspaceFile
   topology(): Topology
   setWorkspaces(list: WorkspaceMeta[]): void
@@ -578,6 +580,23 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   drawColor: NODE_COLORS[0],
   settingsOpen: false,
   prefs: DEFAULT_PREFS,
+
+  closeWorkspace() {
+    set({
+      loaded: false,
+      workspaceId: '',
+      floor: undefined,
+      focused: null,
+      mesa: null,
+      drawTool: 'select',
+      nodes: [],
+      edges: [],
+      drafts: {},
+      composerTarget: null,
+      newAgentDialog: { open: false },
+      dashboardOpen: true
+    })
+  },
 
   hydrate(id, ws, fallbackName) {
     set({

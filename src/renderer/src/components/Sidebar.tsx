@@ -162,7 +162,7 @@ function Workspaces({ needle }: { needle: string }): React.JSX.Element {
               )
             )}
             <span className="sidebar__ws-actions">
-              {workspaces.length > 1 && (running[w.id] ?? 0) > 0 && (
+              {(running[w.id] ?? 0) > 0 && (
                 <button
                   className="icon-button"
                   aria-label={`Descarregar: encerra ${running[w.id]} processo(s) e libera memória`}
