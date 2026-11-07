@@ -122,6 +122,7 @@ interface Props {
   resume?: boolean
   // Outro agente do mesmo tipo na mesma pasta (o OpenCode sem conversa anotada não retoma)
   sharesFolder?: boolean
+  bypass?: boolean
   model?: ClaudeModel
   fontSize: number
   // Fonte do terminal (nome); sem ela, a fonte mono do tema
@@ -146,6 +147,7 @@ export function TerminalView({
   host,
   resume,
   sharesFolder,
+  bypass,
   model,
   fontSize,
   fontFamily,
@@ -160,8 +162,8 @@ export function TerminalView({
   const fitRef = useRef<FitAddon | null>(null)
   const unloaded = useWorkspace((s) => s.nodes.some((n) => n.id === id && n.type === 'terminal' && n.data.unloaded === true))
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
-  const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, sharesFolder, model, fontSize, fontFamily })
-  latest.current = { onExit, onFocus, onCols, roleId, host, resume, sharesFolder, model, fontSize, fontFamily }
+  const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, sharesFolder, bypass, model, fontSize, fontFamily })
+  latest.current = { onExit, onFocus, onCols, roleId, host, resume, sharesFolder, bypass, model, fontSize, fontFamily }
 
   useEffect(() => {
     // Descarregado: sem processo nem tela até a pessoa pedir de volta
@@ -277,6 +279,7 @@ export function TerminalView({
         resume: takeReloading(id) || latest.current.resume,
         sharesFolder: latest.current.sharesFolder,
         prompt: takePendingPrompt(id),
+        bypass: latest.current.bypass,
         model: latest.current.model,
         cols: term.cols,
         rows: term.rows

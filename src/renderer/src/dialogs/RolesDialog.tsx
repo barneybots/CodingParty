@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   AGENT_LABELS,
+  AI_AGENTS,
   CLAUDE_MODELS,
   NODE_COLORS,
   PERMISSION_LABELS,
@@ -12,7 +13,7 @@ import {
 import { useWorkspace } from '../store/workspace'
 import { ROLE_PRESETS, type RolePreset } from './rolePresets'
 
-const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex', 'zcode']
+const KINDS: AgentKind[] = AI_AGENTS
 
 const slug = (name: string): string =>
   name

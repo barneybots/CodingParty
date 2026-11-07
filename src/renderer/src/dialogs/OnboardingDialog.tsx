@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CREATOR, SETUP_AGENTS, SETUP_TOOLS, type AgentUpdate, type SetupCheck, type SetupItem } from '@shared/ipc'
 import { Logo } from '../components/Logo'
+import { startSetupRun, useSetupRun } from './SetupRunDialog'
 import { useWorkspace } from '../store/workspace'
 
 export function OnboardingDialog(): React.JSX.Element | null {
@@ -8,21 +9,8 @@ export function OnboardingDialog(): React.JSX.Element | null {
   return open ? <Onboarding /> : null
 }
 
-// Abre um terminal no meio da tela e digita o comando de instalação assim que ele estiver pronto:
-// a pessoa vê o andamento e responde o que o instalador perguntar
-export function runInTerminal(title: string, command: string): void {
-  const ws = useWorkspace.getState()
-  const { x, y, zoom } = ws.viewport
-  const center = { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom }
-  const id = ws.addTerminal({ title, kind: 'shell', cwd: '', center })
-  const off = window.spacepart.pty.onData(id, () => {
-    off()
-    setTimeout(() => void window.spacepart.pty.submit(id, command), 700)
-  })
-}
-
 // Primeiros passos: abre sozinha na primeira vez. Mostra quais agentes estão instalados (e o
-// Node.js e o Git, de que eles precisam), instala o que faltar num terminal à vista e leva à
+// Node.js e o Git, de que eles precisam), instala o que faltar numa janela de instalação (fora do canvas) e leva à
 // instalação da geração de imagens.
 function Onboarding(): React.JSX.Element {
   const { setOnboardingOpen, openImageSetup, refreshComfy } = useWorkspace.getState()
@@ -40,15 +28,20 @@ function Onboarding(): React.JSX.Element {
     // Versões novas vêm do npm (pela internet) e chegam depois
     setUpdates(await window.spacepart.app.agentUpdates(force).catch(() => []))
   }, [])
+  // Uma instalação terminou: confere de novo (e as versões, sem usar as guardadas)
+  const setupTick = useSetupRun((s) => s.tick)
+  useEffect(() => {
+    if (setupTick) void recheck(true)
+  }, [setupTick, recheck])
   useEffect(() => {
     void recheck()
     void refreshComfy(true, false)
   }, [recheck, refreshComfy])
 
+  // Roda numa janela própria, fora do canvas: não precisa de workspace aberto
   const install = (item: SetupItem): void => {
     if (!item.command) return
-    runInTerminal(`Instalar ${item.label}`, item.command)
-    close()
+    void startSetupRun(item.id, 'install', `Instalar ${item.label}`)
   }
 
   const row = (item: SetupItem): React.JSX.Element => {
@@ -79,10 +72,7 @@ function Onboarding(): React.JSX.Element {
             <button
               className="button button--primary"
               title={update.command}
-              onClick={() => {
-                runInTerminal(`Atualizar ${item.label}`, update.command)
-                close()
-              }}
+              onClick={() => void startSetupRun(item.id, 'update', `Atualizar ${item.label}`)}
             >
               Atualizar
             </button>

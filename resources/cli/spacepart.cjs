@@ -39,7 +39,8 @@ Uso:
                                         spacepart list mostra os modelos e o estilo de cada um
   spacepart banda "<nome>" <agente> <agente> [...]
                                         Junta agentes ligados a você num nó só no canvas
-  spacepart agente novo <claude|codex|opencode|freebuff|zcode> "<tarefa>" [--nome <nome>] [--papel <papel>] [--pasta <pasta>]
+  spacepart agente novo <tipo> "<tarefa>" [--nome <nome>] [--papel <papel>] [--pasta <pasta>]
+                                        (tipo: claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff, zcode)
                                         Cria um agente ao seu lado, ligado a você (você manda nele),
                                         que já começa trabalhando na tarefa
   spacepart esperar <agente> [--max <segundos>]

@@ -2,7 +2,8 @@
 
 <img src="build/icon.png" width="96" alt="Ícone do CodingParty: um computador sorridente de chapéu de festa">
 
-Canvas infinito para orquestrar agentes de IA (Claude Code, Codex, OpenCode, Freebuff, ZCode, shell), cada um no seu terminal.
+Canvas infinito para orquestrar agentes de IA (Claude Code, Codex, OpenCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build,
+Antigravity, Freebuff, ZCode e shell), cada um no seu terminal.
 Antes se chamava SpacePart: o comando `spacepart` dos agentes, os arquivos `.spacepart` e a pasta de dados continuam com o nome antigo (o comando `codingparty` também funciona).
 Ligue os terminais no canvas e os agentes trocam mensagens entre si, pela CLI `spacepart` ou por ferramentas MCP.
 
@@ -32,7 +33,11 @@ avisos, andares em git worktree, os agentes abrindo, canvas afastado com etiquet
 (com um ComfyUI de mentira: receita, imagem salva, `spacepart gerar` e o aviso de ComfyUI fora do ar), terminais remotos
 (com ssh/docker/wsl de mentira), mouse com zoom, temas e cor de destaque (inclusive a passagem do tema antigo para o
 novo), botões da janela, encaixe ao arrastar com e sem `Ctrl`, tela de carregamento e log sem erros. Nenhuma mensagem vai para
-agentes de IA, então não gasta limite de nenhuma conta. Para testar o app empacotado:
+agentes de IA, então não gasta limite de nenhuma conta. `node tests/e2e/novidades.mjs` (depois de `npm run build`) confere só as novidades: tela inicial sem ligar nada,
+mensagem esperando o rascunho, estado exato, `spacepart agente novo/ler/esperar/parar` e as ferramentas MCP, bypass,
+novos agentes, aviso de OneDrive, skills no Composer, Primeiros passos, aviso de limite, andares (`.env`, teste
+aprovado, o que mudou, conflito, Revisar), corrida, descarregar e celular. Usa um "pi" e um "kilo" de mentira, então
+também não chama nenhum agente de IA. Para testar o app empacotado:
 
 ```bash
 node tests/e2e/verificar.mjs --exe dist/win-unpacked/CodingParty.exe
@@ -71,8 +76,15 @@ carregamento, no instalador e em *Configurações → Sobre*.
 - **Versão nova dos agentes:** para os instalados pelo npm (OpenCode, Codex, Freebuff, ZCode), o app compara a versão
   da pasta global do npm com a publicada (`npm view`, guardado por 6 horas). Com versão nova, a tela inicial mostra
   "x.y.z disponível" e **Atualizar N agentes**, e os Primeiros passos ganham **Atualizar** (roda
-  `npm install -g <pacote>@latest` num terminal à vista; feche antes os agentes daquele tipo, porque o Windows trava o
+  `npm.cmd install -g <pacote>@latest` na janela de instalação; feche antes os agentes daquele tipo, porque o Windows trava o
   executável em uso). O Claude Code fica de fora: ele já se atualiza sozinho.
+- **Mais agentes:** Kilo e Qwen Code instalam pelo npm; Kimi Code, Pi, Grok Build e Antigravity pelo instalador
+  oficial de cada um (`irm <site>/install.ps1 | iex`, como o do Claude Code). Eles abrem, recebem as instruções e
+  mensagens como os outros (digitadas na primeira mensagem) e ainda não retomam a conversa ao reabrir o app.
+- **Janela de instalação:** *Instalar* e *Atualizar* rodam numa janela própria, fora do canvas (não abrem terminal
+  nem precisam de workspace aberto), com a saída do instalador. O comando roda no PowerShell com a política de
+  execução liberada só para ele, e o npm pelo `npm.cmd` (o atalho `npm.ps1` é bloqueado pela política padrão do
+  Windows); o winget vai com os termos aceitos, para não parar esperando resposta.
 - **Pasta na nuvem:** ao escolher a pasta de um agente, de uma equipe ou de uma partitura dentro do OneDrive, Dropbox,
   Google Drive ou iCloud (a Área de Trabalho e os Documentos costumam estar no OneDrive), aparece um aviso: a
   sincronização trava arquivos que os agentes escrevem e cria cópias em conflito.
@@ -307,6 +319,14 @@ Encerra os processos e libera a memória, sem perder nada do canvas:
 `@` cita outros agentes e notas (o conteúdo da nota citada vai junto), imagens coladas com `Ctrl+V` viram arquivos
 que o agente consegue abrir, e cada terminal guarda o próprio rascunho. `Ctrl+Enter` envia.
 
+**Skills no `/`:** digitar `/` no começo de uma palavra lista as skills e os comandos dos agentes, lidos das pastas que
+cada um usa (do usuário e do projeto, da pasta do agente até a raiz do repositório): `.claude/skills` e
+`.claude/commands` do Claude Code, `.agents/skills` e `~/.codex/skills` do Codex, `skill(s)` e `command(s)` do
+OpenCode e do Kilo, `.qwen`, `.kimi-code`, `.pi`, `.grok` e as do Antigravity. A do próprio agente entra do jeito dele
+(`/nome`; no Codex `$nome`; no Kimi Code e no Pi `/skill:nome`). A de outro agente, na cor dele, entra como um
+pedido para ler o arquivo dela e seguir as instruções: uma skill do Claude Code funciona no Codex, e assim por
+diante. Nada é copiado nem instalado.
+
 ### Workspaces
 
 Clique no nome do workspace (no canto superior esquerdo) para trocar, criar, renomear ou apagar.
@@ -340,7 +360,8 @@ que já trazem quadro de tarefas com o fluxo montado:
 Depois, as equipes simples (Dupla e Equipe de código) e as que você salvou ("sua"). A equipe nova sempre aparece num
 lugar livre do canvas.
 
-Você escolhe o tipo de cada agente (Claude Code, OpenCode, Freebuff, Codex, ZCode ou shell) e, nos Claude Code, o modelo. A
+Você escolhe o tipo de cada agente (Claude Code, Codex, OpenCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build,
+Antigravity, Freebuff, ZCode ou shell) e, nos Claude Code, o modelo. A
 fileira de tipos no alto troca todos de uma vez; depois dá para ajustar cada um. O Cérebro só trava de verdade no
 Claude Code.
 
@@ -405,6 +426,13 @@ nome e as ligações engrossam para continuar visíveis.
   (até 30 minutos), para dar para acompanhar a equipe sem chegar perto.
 - **OpenCode na interface mínima** (em Configurações): abre o OpenCode com `--mini`, sem a tela grande com o logo. O
   contador de contexto dele pode não aparecer nesse modo.
+- **Modo bypass:** em *Novo agente*, *Sem pedir permissão (bypass)*, ou no menu ⋯ do terminal (reinicia o agente).
+  O agente roda comandos e edita arquivos sem perguntar, com o flag de cada um (`--dangerously-skip-permissions` no
+  Claude Code e no Antigravity, `--dangerously-bypass-approvals-and-sandbox` no Codex, `--auto` no OpenCode, Kilo e
+  Kimi Code, `--yolo` no Qwen Code, `--approve` no Pi, `--always-approve` no Grok Build; Freebuff e ZCode não têm).
+  O cabeçalho mostra `bypass` em vermelho. A trava de segurança continua valendo no Claude Code (ela é um gancho).
+  Um agente criado por outro (`spacepart agente novo`) só nasce em bypass se o líder estiver em bypass.
+- **Título da janela:** com agentes esperando você, a barra de tarefas mostra `(2) CodingParty · esperando você`.
 - **Terminal estreito:** OpenCode, Freebuff e ZCode precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
   abrem com a largura certa; num terminal estreito aparece `↔ estreito` no cabeçalho, e um clique alarga.
 - **Temas** (em Configurações): Grafite (o padrão), Preto (fundo preto de verdade) e Claro (os
@@ -481,6 +509,34 @@ que falta (sem nome ou e-mail configurados no git, esses commits saem como Codin
 commit no original, nada é forçado. Por padrão o andar sai depois do merge
 (terminais, worktrees e a branch já juntada); *Manter este andar* deixa ele lá.
 
+**Arquivos que o git ignora:** ao criar o andar, o `.env` e o `.env.local` do projeto (se existirem e o git ignorar)
+são copiados para a worktree, junto com o que o `.codingparty.json` na raiz do repositório pedir:
+
+```json
+{ "copiar": [".env", "config/local.toml"], "teste": "npm test" }
+```
+
+Só entram arquivos que o git ignora (nunca aparecem nas mudanças nem entram ao aterrissar); caminhos fora do
+repositório são recusados. A janela do andar novo diz o que foi copiado.
+
+**Na barra lateral, cada andar mostra:**
+- `4 arq. +12 −3`: o que mudou desde que ele nasceu (commits, edições e arquivos novos), atualizado a cada 10 s;
+  o mouse em cima lista os arquivos.
+- `⚠ <outro andar>`: dois andares do mesmo repositório mexendo nos mesmos arquivos, antes que o segundo a
+  aterrissar dê conflito.
+- `✓ teste` / `✗ teste`: o `teste` do `.codingparty.json`, rodado na worktree sempre que um agente do andar termina
+  o turno (até 30 min; um turno novo substitui o que ainda roda). Como o comando vem do repositório, ele só roda
+  depois de você aprovar aquele comando exato (`? teste` → *Aprovar este comando*); se o comando mudar, pede de novo.
+  A aprovação fica em `testes-aprovados.json`. Clicando, aparece a saída da última vez.
+- **Revisar** (no andar aberto): revisão cruzada. Um agente de outro tipo (o Codex revisa o Claude Code, o Claude Code
+  revisa o resto) abre no andar com a tarefa de revisar o que mudou desde o commit base, listar bugs, riscos e testes
+  que faltam, e não alterar nenhum arquivo. Usa o papel Revisor, se existir.
+
+**Corrida:** *Novo andar → Corrida*. A mesma tarefa para 2 a 4 agentes instalados, cada um num andar só dele
+(worktree e branch próprias), que já começam trabalhando sem precisar abrir os andares. Compare na barra lateral o
+que cada um mudou e o teste; aterrisse o melhor com *Apagar os outros andares desta corrida* ligado, e os outros
+saem com as worktrees e as branches.
+
 ### Terminais remotos
 
 Ao criar um agente, escolha onde ele roda:
@@ -512,6 +568,27 @@ cartão mostra *Esperando você* ou *Terminou*, e a notificação diz qual dos d
 - Cada aviso só grava o tipo e a hora em `%APPDATA%\SpacePart\sinais\<terminal>.state`; nada da conversa vai para o disco.
 - A tela continua como reserva: para os outros agentes, e quando você interrompe com Esc (o Claude Code não avisa
   nesse caso), o agente conta como parado depois de 20 s sem mudar a tela.
+
+### Celular
+
+*Configurações → Celular → Ver e responder os agentes pelo celular.* Liga uma página na rede local (o mesmo Wi-Fi do PC)
+e mostra um QR code. A câmera do celular abre a página já pareada, com:
+- os agentes rodando, por workspace, com o estado de cada um (trabalhando, espera você, terminou);
+- a tela de cada agente (atualizada a cada 2 s), uma caixa de mensagem (entra como se você digitasse no PC, esperando
+  você terminar de escrever lá) e teclas rápidas: Enter, Esc, 1, 2, 3, setas, Tab e Ctrl+C, para responder permissões.
+
+Como funciona e o que protege:
+- Desligado por padrão; ligado, fica ligado até você desligar, inclusive ao reabrir o app. Escuta só no endereço da
+  rede local do PC, na porta 47821. Na primeira vez o Windows pergunta se o CodingParty pode usar a rede: permita em
+  redes privadas.
+- O código de pareamento vai no QR depois do `#`, parte do endereço que o navegador nunca manda pela rede. Cada pedido
+  do celular é assinado com ele (HMAC-SHA256 com a hora e um número que não se repete): quem escuta a rede não
+  consegue forjar nem repetir um pedido. O celular só manda as teclas da lista, nunca um texto cru para o terminal.
+- As telas e as mensagens passam **sem criptografia** pela rede local: o navegador do celular só libera a criptografia
+  nativa em páginas HTTPS, e um certificado próprio faria o celular mostrar alerta toda vez. Use em redes de confiança.
+- *Código novo* troca o código: os celulares pareados perdem o acesso. *Celulares conectados* conta quem falou com o
+  app nos últimos 30 s.
+- Fora de casa (túnel do Cloudflare ou do Tailscale) ainda não tem.
 
 ### Atalhos
 

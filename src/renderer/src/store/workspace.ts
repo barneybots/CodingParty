@@ -286,9 +286,11 @@ interface WorkspaceState {
     roleId?: string
     host?: TerminalHost
     model?: ClaudeModel
+    bypass?: boolean
     center: XYPosition
   }): string
   setTerminalModel(id: string, model: ClaudeModel | undefined): void
+  setTerminalBypass(id: string, bypass: boolean): void
   setNodeWidth(id: string, width: number): void
   setNodeHeight(id: string, height: number): void
   addNote(center: XYPosition): string
@@ -731,7 +733,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
   },
 
-  addTerminal({ title, kind, cwd, roleId, host, model, center }) {
+  addTerminal({ title, kind, cwd, roleId, host, model, bypass, center }) {
     const id = newId('t')
     createdThisSession.add(id)
     const { terminalSize, terminalFontSize } = get().prefs
@@ -747,7 +749,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         cwd,
         roleId,
         ...(host && host.type !== 'local' ? { host } : {}),
-        ...(kind === 'claude' && model ? { model } : {})
+        ...(kind === 'claude' && model ? { model } : {}),
+        ...(bypass ? { bypass: true } : {})
       }
     })
     // A "última pasta" lembrada é sempre do Windows; pastas remotas ficam só no nó
@@ -1223,6 +1226,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setNodeHeight(id, height) {
     set({ nodes: get().nodes.map((n) => (n.id === id ? { ...n, height } : n)) })
+  },
+
+  setTerminalBypass(id, bypass) {
+    set({
+      nodes: get().nodes.map((n) => {
+        if (n.id !== id || n.type !== 'terminal') return n
+        const data = { ...n.data }
+        if (bypass) data.bypass = true
+        else delete data.bypass
+        return { ...n, data }
+      })
+    })
   },
 
   setTerminalModel(id, model) {

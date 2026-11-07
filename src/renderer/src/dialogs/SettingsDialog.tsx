@@ -6,6 +6,7 @@ import {
   TERMINAL_FONTS,
   THEMES,
   type AppInfo,
+  type PhoneStatus,
   type SecondBrainInfo,
   type TerminalSizePref,
   type UpdateCheck
@@ -442,6 +443,9 @@ function Settings(): React.JSX.Element {
           onChange={(securityGuard) => setPrefs({ securityGuard })}
         />
 
+        <h3 className="settings__section">Celular</h3>
+        <PhoneField />
+
         <h3 className="settings__section">Notas</h3>
         <SecondBrainField path={prefs.secondBrainPath} onChange={(secondBrainPath) => setPrefs({ secondBrainPath })} />
 
@@ -503,5 +507,70 @@ function Toggle({
         <span className="field__hint">{hint}</span>
       </span>
     </label>
+  )
+}
+
+// Celular na rede local: liga a página que o celular abre pelo QR code (ver phone.ts no main)
+function PhoneField(): React.JSX.Element {
+  const [status, setStatus] = useState<PhoneStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    const read = (): void => void window.spacepart.app.phone.status().then((s) => alive && setStatus(s))
+    read()
+    const timer = setInterval(read, 5000)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [])
+  const run = async (action: () => Promise<PhoneStatus>): Promise<void> => {
+    setBusy(true)
+    setStatus(await action())
+    setBusy(false)
+  }
+  return (
+    <>
+      <Toggle
+        label="Ver e responder os agentes pelo celular"
+        hint="Liga uma página na rede local (o mesmo Wi-Fi do PC): a lista de agentes, a tela de cada um, uma caixa de mensagem e teclas como Enter, Esc e 1/2/3 para responder permissões. Na primeira vez o Windows pergunta se o CodingParty pode usar a rede: permita em redes privadas."
+        value={status?.enabled ?? false}
+        onChange={(enabled) => void run(() => window.spacepart.app.phone.set(enabled))}
+      />
+      {status?.enabled && (
+        <div className="field phone-pair">
+          {status.error ? (
+            <p className="dialog__error">{status.error}</p>
+          ) : (
+            <>
+              {status.qr && <img className="phone-pair__qr" src={status.qr} alt="QR code para abrir no celular" />}
+              <div className="phone-pair__text">
+                <span className="field__label">Aponte a câmera do celular para o QR code</span>
+                <span className="field__hint">
+                  Ele abre {status.shownUrl} já pareado. {status.phones ? `${status.phones} celular(es) conectado(s) agora.` : 'Nenhum celular conectado agora.'}
+                </span>
+                <span className="field__hint">
+                  Cada pedido do celular é assinado com o código do QR, que nunca passa pela rede. As telas e mensagens passam sem
+                  criptografia pela rede local: use em redes de confiança, como a de casa.
+                </span>
+                <div className="input-row">
+                  <button className="button" disabled={busy} onClick={() => status.url && void navigator.clipboard.writeText(status.url)}>
+                    Copiar link
+                  </button>
+                  <button
+                    className="button"
+                    disabled={busy}
+                    title="Os celulares pareados perdem o acesso"
+                    onClick={() => window.confirm('Gerar um código novo? Os celulares já pareados perdem o acesso.') && void run(() => window.spacepart.app.phone.renew())}
+                  >
+                    Código novo
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </>
   )
 }

@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import net from 'node:net'
 import {
   AGENT_LABELS,
+  AI_AGENTS,
   MODEL_STYLE_LABELS,
   modelStyle,
   type BoardAction,
@@ -93,7 +94,7 @@ const MAX_REQUEST_BYTES = 1024 * 1024
 const BETWEEN_MESSAGES_MS = 400
 const GUARD_TIMEOUT_MS = 3 * 60 * 1000
 // Agentes que outro agente pode criar
-const LEADABLE_KINDS: AgentKind[] = ['claude', 'codex', 'opencode', 'freebuff', 'zcode']
+const LEADABLE_KINDS: AgentKind[] = AI_AGENTS
 // Quanto a interface tem para criar o agente pedido
 const AGENT_REQUEST_TIMEOUT_MS = 20000
 // Agentes rodando que um mesmo líder pode ter criado
@@ -851,6 +852,11 @@ export class AgentBus {
     else this.stopReason.delete(ev.id)
   }
 
+  // Por que o terminal parou, se o próprio agente disse
+  reasonOf(id: string): PtyStatusEvent['reason'] {
+    return this.stopReason.get(id)
+  }
+
   // A interface criou (ou não) o agente pedido
   resolveAgentRequest(requestId: string, result: AgentRequestResult): void {
     const resolve = this.agentRequests.get(requestId)
@@ -862,7 +868,7 @@ export class AgentBus {
   // spacepart agente novo <tipo> "<tarefa>" [--nome N] [--papel P] [--pasta P]
   private async startAgent(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
     const usage =
-      'Uso: spacepart agente novo <claude|codex|opencode|freebuff|zcode> "<tarefa>" [--nome <nome>] [--papel <papel>] [--pasta <pasta>]'
+      `Uso: spacepart agente novo <${AI_AGENTS.join('|')}> "<tarefa>" [--nome <nome>] [--papel <papel>] [--pasta <pasta>]`
     const [sub, kindArg, ...rest] = args
     if (sub !== 'novo' && sub !== 'new') return fail(usage)
     const kind = LEADABLE_KINDS.find((k) => k === kindArg?.toLowerCase())

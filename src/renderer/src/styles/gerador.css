@@ -572,3 +572,70 @@
 .setup-row__actions a.button {
   text-decoration: none;
 }
+
+/* Janela de instalação: instalar e atualizar agentes fora do canvas */
+.setup-run {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.setup-run__command {
+  display: block;
+  margin-bottom: 10px;
+  font-family: var(--font-mono, 'Cascadia Code', monospace);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.setup-run__log {
+  height: 300px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font-family: var(--font-mono, 'Cascadia Code', monospace);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.setup-run__status {
+  margin: 10px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.setup-run__status.is-ok {
+  color: var(--text);
+}
+
+.setup-run__status.is-error {
+  color: var(--danger);
+}
+
+/* Celular: QR code de pareamento nas Configurações */
+.phone-pair {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.phone-pair__qr {
+  flex: none;
+  width: 150px;
+  height: 150px;
+  image-rendering: pixelated;
+  background: #fff;
+  border-radius: var(--radius-sm);
+}
+
+.phone-pair__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}

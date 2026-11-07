@@ -1,10 +1,10 @@
-import { DEFAULT_GENERATOR, migrateColor, type AgentKind, type BoardNodeData, type ClaudeModel, type EdgeData, type FlowStage, type GeneratorNodeData, type Partitura, type Role, type RolePermissions, type SavedTeam } from '@shared/ipc'
+import { AI_AGENTS, DEFAULT_GENERATOR, migrateColor, type AgentKind, type BoardNodeData, type ClaudeModel, type EdgeData, type FlowStage, type GeneratorNodeData, type Partitura, type Role, type RolePermissions, type SavedTeam } from '@shared/ipc'
 
 // Partituras: uma equipe inteira num arquivo (.spacepart). Este módulo valida o que chega de
 // fora (o arquivo pode vir de outra pessoa), resolve os papéis que já existem aqui e traz a
 // galeria de partituras prontas.
 
-const KINDS: AgentKind[] = ['claude', 'opencode', 'freebuff', 'codex', 'zcode', 'shell']
+const KINDS: AgentKind[] = [...AI_AGENTS, 'shell']
 const MODELS: ClaudeModel[] = ['opus', 'sonnet', 'haiku']
 const LIMITS = { members: 30, extras: 30, links: 300, roles: 30, stages: 12 }
 

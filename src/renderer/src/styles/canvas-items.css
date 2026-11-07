@@ -490,3 +490,99 @@
   color: var(--text-muted);
   user-select: text;
 }
+
+/* Números de um andar na barra lateral (o que mudou, conflitos, teste, revisão) */
+.floor-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.floor-stats__chip {
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+button.floor-stats__chip {
+  cursor: pointer;
+}
+
+button.floor-stats__chip:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.floor-stats__add {
+  color: var(--state-working, #3fb27f);
+}
+
+.floor-stats__del,
+.floor-stats__chip--warn,
+.floor-stats__test.is-fail {
+  color: var(--danger);
+}
+
+.floor-stats__chip--warn {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.floor-stats__test.is-pass {
+  color: var(--state-working, #3fb27f);
+}
+
+.floor-stats__test.is-untrusted {
+  color: var(--warning);
+}
+
+/* Agente em modo bypass (sem pedir permissão) */
+.host-chip.host-chip--bypass {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+/* "/" do Composer: skills e comandos dos agentes */
+.composer__skills .menu__item {
+  gap: 8px;
+}
+
+.composer__skill-name {
+  flex: none;
+  font-family: var(--font-mono);
+}
+
+.composer__skill-desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+/* Andar com os números embaixo do nome: a linha da barra lateral cresce em vez de cobrir a de baixo */
+.sidebar__section .sidebar__ws:has(.floor-stats) {
+  height: auto;
+  min-height: 32px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  align-items: flex-start;
+}
+
+.sidebar__section .sidebar__ws:has(.floor-stats) .sidebar__ws-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  overflow: visible;
+}
+
+.sidebar__section .sidebar__ws:has(.floor-stats) .sidebar__ws-name > .sidebar__land {
+  margin-left: 0;
+}

@@ -1,10 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useOnViewportChange, useReactFlow } from '@xyflow/react'
-import { AGENT_LABELS } from '@shared/ipc'
+import { AGENT_LABELS, type AgentKind, type SkillInfo } from '@shared/ipc'
 import { terminalsInside, useWorkspace, type AppNode, type GroupFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { focusTerminal } from '../canvas/actions'
 import { expandMentions, fold, mentionables } from './mentions'
 import { Icon } from '../components/Icon'
+import { AGENT_STYLE } from '../agents'
 import { promptsFor, savePrompt } from '../dialogs/PromptsDialog'
 
 const IMAGE_EXT: Record<string, string> = {
@@ -19,6 +20,17 @@ interface MentionState {
   query: string
   index: number
 }
+
+// Como cada agente chama uma skill sua
+function nativeCall(kind: AgentKind, skill: SkillInfo): string {
+  if (kind === 'codex') return `$${skill.name} `
+  if ((kind === 'kimi' || kind === 'pi') && skill.type === 'skill') return `/skill:${skill.name} `
+  return `/${skill.name} `
+}
+
+// Skill de outro agente: pede para ler o arquivo e seguir (nada é instalado)
+const foreignCall = (skill: SkillInfo): string =>
+  `Leia o arquivo ${skill.path.replace(/\\/g, '/')} e siga as instruções dessa ${skill.type === 'skill' ? 'skill' : 'instrução'} (${skill.name}). `
 
 // Editor flutuante para escrever prompts maiores: @ cita terminais e notas, imagens coladas
 // viram arquivos, e cada terminal guarda seu próprio rascunho.
@@ -83,6 +95,9 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
   const [mention, setMention] = useState<MentionState | null>(null)
   // "$algo" antes do cursor: escolher um prompt salvo
   const [promptPick, setPromptPick] = useState<MentionState | null>(null)
+  // "/algo" no começo de uma palavra: skills e comandos dos agentes
+  const [skillPick, setSkillPick] = useState<MentionState | null>(null)
+  const [skills, setSkills] = useState<SkillInfo[]>([])
   const saved = useWorkspace((s) => s.prefs.savedPrompts)
   const workspaceId = useWorkspace((s) => s.workspaceId)
   // Nome digitado para guardar o texto como prompt (null: fechado)
@@ -104,6 +119,28 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
       .slice(0, 8)
   }, [mention, nodes])
 
+  // Agente que recebe (com vários de tipos diferentes, toda skill vai como "leia o arquivo")
+  const firstRecipient = recipients[0]
+  const targetKind = firstRecipient && recipients.every((r) => r.data.kind === firstRecipient.data.kind) ? firstRecipient.data.kind : undefined
+  const skillCwd = firstRecipient?.data.cwd ?? ''
+  useEffect(() => {
+    if (!targetKind || targetKind === 'shell') return setSkills([])
+    let alive = true
+    void window.spacepart.app.skills(targetKind, skillCwd).then(
+      (list) => alive && setSkills(list),
+      () => undefined
+    )
+    return () => {
+      alive = false
+    }
+  }, [targetKind, skillCwd])
+
+  const skillOptions = useMemo(() => {
+    if (!skillPick) return []
+    const q = fold(skillPick.query)
+    return skills.filter((s) => fold(s.name).includes(q) || fold(s.description).includes(q)).slice(0, 10)
+  }, [skillPick, skills])
+
   const promptOptions = useMemo(() => {
     if (!promptPick) return []
     const q = fold(promptPick.query)
@@ -121,6 +158,15 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
     setMention(match ? { start: before.length - match[0].length, query: match[1], index: 0 } : null)
     const dollar = /(^|\s)\$([^\s$]*)$/.exec(before)
     setPromptPick(dollar ? { start: before.length - dollar[0].length + dollar[1].length, query: dollar[2], index: 0 } : null)
+    const slash = /(^|\s)\/([^\s/]*)$/.exec(before)
+    setSkillPick(slash ? { start: before.length - slash[0].length + slash[1].length, query: slash[2], index: 0 } : null)
+  }
+
+  const pickSkill = (skill: SkillInfo): void => {
+    if (!skillPick) return
+    const text = targetKind && skill.owner === targetKind ? nativeCall(targetKind, skill) : foreignCall(skill)
+    insertAt(skillPick.start, textRef.current!.selectionStart, text)
+    setSkillPick(null)
   }
 
   const insertAt = (start: number, end: number, insert: string): void => {
@@ -182,6 +228,24 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (skillPick && skillOptions.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        setSkillPick({ ...skillPick, index: (skillPick.index + step + skillOptions.length) % skillOptions.length })
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        pickSkill(skillOptions[skillPick.index])
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setSkillPick(null)
+        return
+      }
+    }
     if (promptPick && promptOptions.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
@@ -291,6 +355,30 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
             ))}
           </div>
         )}
+        {skillPick && skillOptions.length > 0 && (
+          <div className="menu composer__mentions composer__skills">
+            {skillOptions.map((s, i) => (
+              <button
+                key={s.path}
+                className={`menu__item${i === skillPick.index ? ' is-active' : ''}`}
+                title={`${s.path}${s.owner !== targetKind ? ' (de outro agente: vai como "leia o arquivo e siga")' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pickSkill(s)
+                }}
+              >
+                <span className="menu__kind" style={{ color: AGENT_STYLE[s.owner].color }}>
+                  /
+                </span>
+                <span className="composer__skill-name">{s.name}</span>
+                <span className="composer__skill-desc">
+                  {s.owner !== targetKind ? `${AGENT_LABELS[s.owner]} · ` : ''}
+                  {s.description}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         {promptPick && promptOptions.length > 0 && (
           <div className="menu composer__mentions">
             {promptOptions.map((p, i) => (
@@ -313,7 +401,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
       <footer className="composer__footer">
         {naming === null ? (
           <span className="composer__hints">
-            <kbd>Ctrl+Enter</kbd> envia · <kbd>@</kbd> cita · <kbd>$</kbd> prompts · <kbd>Esc</kbd> fecha
+            <kbd>Ctrl+Enter</kbd> envia · <kbd>@</kbd> cita · <kbd>$</kbd> prompts · <kbd>/</kbd> skills · <kbd>Esc</kbd> fecha
             {uploading && ' · salvando imagem…'}
           </span>
         ) : (

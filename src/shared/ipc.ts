@@ -18,7 +18,20 @@ export interface UpdateCheck {
 
 // Primeiros passos: o que o CodingParty usa e como instalar (no terminal, à vista da pessoa).
 // needs: o que precisa estar instalado antes (o npm vem com o Node.js; o Claude Code usa o Git Bash).
-export type SetupItemId = 'claude' | 'opencode' | 'codex' | 'freebuff' | 'zcode' | 'node' | 'git'
+export type SetupItemId =
+  | 'claude'
+  | 'opencode'
+  | 'codex'
+  | 'freebuff'
+  | 'zcode'
+  | 'kilo'
+  | 'qwen'
+  | 'kimi'
+  | 'pi'
+  | 'grok'
+  | 'agy'
+  | 'node'
+  | 'git'
 
 export interface SetupItem {
   id: SetupItemId
@@ -50,7 +63,7 @@ export const SETUP_AGENTS: SetupItem[] = [
     label: 'OpenCode',
     hint: 'Aberto, funciona com vários provedores de modelo.',
     bin: 'opencode',
-    command: 'npm install -g opencode-ai',
+    command: 'npm.cmd install -g opencode-ai',
     npmPackage: 'opencode-ai',
     url: 'https://opencode.ai',
     needs: ['node']
@@ -60,7 +73,7 @@ export const SETUP_AGENTS: SetupItem[] = [
     label: 'Codex',
     hint: 'O agente da OpenAI, com a sua conta do ChatGPT.',
     bin: 'codex',
-    command: 'npm install -g @openai/codex',
+    command: 'npm.cmd install -g @openai/codex',
     npmPackage: '@openai/codex',
     url: 'https://github.com/openai/codex',
     needs: ['node']
@@ -70,7 +83,7 @@ export const SETUP_AGENTS: SetupItem[] = [
     label: 'Freebuff',
     hint: 'Agente gratuito, bom para tarefas simples.',
     bin: 'freebuff',
-    command: 'npm install -g freebuff',
+    command: 'npm.cmd install -g freebuff',
     npmPackage: 'freebuff',
     url: 'https://www.npmjs.com/package/freebuff',
     needs: ['node']
@@ -84,10 +97,63 @@ export const SETUP_AGENTS: SetupItem[] = [
     label: 'ZCode',
     hint: 'Agente da Z.ai, com os modelos GLM. Versão de terminal feita pela comunidade (não oficial), até a Z.ai lançar a dela.',
     bin: 'zcode',
-    command: 'npm install -g zcode-app-cli@latest',
+    command: 'npm.cmd install -g zcode-app-cli@latest',
     npmPackage: 'zcode-app-cli',
     url: 'https://github.com/kingsword09/zcode-cli',
     needs: ['node']
+  },
+  // Os de baixo: comandos e instaladores oficiais de cada um (os mesmos que o Octo usa)
+  {
+    id: 'kilo',
+    label: 'Kilo',
+    hint: 'Kilo CLI, aberto e com vários provedores (comando kilo).',
+    bin: 'kilo',
+    command: 'npm.cmd install -g @kilocode/cli',
+    npmPackage: '@kilocode/cli',
+    url: 'https://kilo.ai',
+    needs: ['node']
+  },
+  {
+    id: 'qwen',
+    label: 'Qwen Code',
+    hint: 'Agente da Alibaba, com os modelos Qwen (comando qwen).',
+    bin: 'qwen',
+    command: 'npm.cmd install -g @qwen-code/qwen-code',
+    npmPackage: '@qwen-code/qwen-code',
+    url: 'https://github.com/QwenLM/qwen-code',
+    needs: ['node']
+  },
+  {
+    id: 'kimi',
+    label: 'Kimi Code',
+    hint: 'Agente da Moonshot, com os modelos Kimi (comando kimi).',
+    bin: 'kimi',
+    command: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex',
+    url: 'https://code.kimi.com'
+  },
+  {
+    id: 'pi',
+    label: 'Pi',
+    hint: 'Agente de terminal enxuto e extensível (comando pi).',
+    bin: 'pi',
+    command: 'irm https://pi.dev/install.ps1 | iex',
+    url: 'https://pi.dev'
+  },
+  {
+    id: 'grok',
+    label: 'Grok Build',
+    hint: 'Agente da xAI, com os modelos Grok (comando grok).',
+    bin: 'grok',
+    command: 'irm https://x.ai/cli/install.ps1 | iex',
+    url: 'https://x.ai'
+  },
+  {
+    id: 'agy',
+    label: 'Antigravity',
+    hint: 'Antigravity CLI do Google, sucessor do Gemini CLI (comando agy).',
+    bin: 'agy',
+    command: 'irm https://antigravity.google/cli/install.ps1 | iex',
+    url: 'https://antigravity.google'
   }
 ]
 
@@ -118,6 +184,36 @@ export interface SetupCheck {
   winget: boolean
 }
 
+// Celular na rede local (ver phone.ts)
+export interface PhoneStatus {
+  enabled: boolean
+  // Endereço com o código de pareamento (vai no QR) e o mesmo sem o código, para mostrar
+  url?: string
+  shownUrl?: string
+  qr?: string
+  // Celulares que falaram com o app nos últimos 30 s
+  phones: number
+  error?: string
+}
+
+// Skill ou comando de um agente, para o "/" do Composer (ver skills.ts)
+export interface SkillInfo {
+  name: string
+  description: string
+  path: string
+  // Agente de onde ela vem
+  owner: AgentKind
+  type: 'skill' | 'command'
+}
+
+// Saída de uma instalação rodando na janela de instalação (ver setup-runner.ts)
+export interface SetupRunEvent {
+  runId: string
+  text?: string
+  done?: boolean
+  code?: number
+}
+
 // Agente instalado pelo npm com versão nova publicada
 export interface AgentUpdate {
   id: SetupItemId
@@ -136,7 +232,24 @@ export interface AppInfo {
   mica: boolean
 }
 
-export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff' | 'zcode'
+export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff' | 'zcode' | 'kilo' | 'qwen' | 'kimi' | 'pi' | 'grok' | 'agy'
+
+// Agentes de IA (tudo menos o shell), na ordem em que aparecem nas listas
+export const AI_AGENTS: Exclude<AgentKind, 'shell'>[] = ['claude', 'codex', 'opencode', 'kilo', 'qwen', 'kimi', 'pi', 'grok', 'agy', 'freebuff', 'zcode']
+
+// Modo bypass: o agente roda ferramentas, comandos e edições sem pedir aprovação (flag de cada um).
+// A trava de segurança do CodingParty continua valendo no Claude Code (ela é um gancho).
+export const BYPASS_FLAGS: Partial<Record<AgentKind, string[]>> = {
+  claude: ['--dangerously-skip-permissions'],
+  codex: ['--dangerously-bypass-approvals-and-sandbox'],
+  opencode: ['--auto'],
+  kilo: ['--auto'],
+  qwen: ['--yolo'],
+  kimi: ['--auto'],
+  pi: ['--approve'],
+  grok: ['--always-approve'],
+  agy: ['--dangerously-skip-permissions']
+}
 
 export interface PtySpawnOptions {
   id: string
@@ -155,6 +268,8 @@ export interface PtySpawnOptions {
   prompt?: string
   // Há outro agente do mesmo tipo na mesma pasta (o OpenCode sem conversa anotada não retoma)
   sharesFolder?: boolean
+  // Modo bypass (ver BYPASS_FLAGS)
+  bypass?: boolean
 }
 
 export type ClaudeModel = 'opus' | 'sonnet' | 'haiku'
@@ -461,6 +576,8 @@ export interface TerminalNodeData {
   roleId?: string
   host?: TerminalHost
   model?: ClaudeModel
+  // Modo bypass: o agente não pede aprovação (ver BYPASS_FLAGS)
+  bypass?: boolean
   // Descarregado: o processo foi encerrado para liberar memória e só volta quando a pessoa pedir
   unloaded?: boolean
   [key: string]: unknown
@@ -809,6 +926,42 @@ export interface FloorInfo {
   baseWorkspaceId: string
   branch: string
   worktrees: { repo: string; path: string }[]
+  // Commit de onde cada repositório partiu (para contar o que o andar mudou)
+  bases?: Record<string, string>
+  // Andar de uma corrida: a mesma tarefa para vários agentes, cada um no seu andar
+  race?: { id: string; task: string }
+}
+
+// Teste do projeto (o "teste" do .codingparty.json) rodando num andar
+export interface FloorTest {
+  command: string
+  // untrusted: a pessoa ainda não aprovou este comando; idle: ainda não rodou
+  state: 'untrusted' | 'idle' | 'running' | 'pass' | 'fail'
+  at?: number
+  output?: string
+}
+
+// O que mudou num repositório de um andar desde que ele nasceu
+export interface FloorRepoStatus {
+  repo: string
+  path: string
+  base?: string
+  files: string[]
+  added: number
+  removed: number
+  // Outros andares do mesmo repositório que mexem nos mesmos arquivos
+  conflictsWith: { floorId: string; name: string; files: string[] }[]
+  test?: FloorTest
+  missing?: boolean
+}
+
+export type FloorStatusMap = Record<string, FloorRepoStatus[]>
+
+// Corrida: a mesma tarefa para 2 a 4 agentes, cada um num andar próprio
+export interface RaceRequest {
+  task: string
+  kinds: AgentKind[]
+  cwd: string
 }
 
 export interface WorkspaceMeta {
@@ -830,6 +983,8 @@ export interface FloorResult {
   meta: WorkspaceMeta
   // Pastas que não estão em repositório git e ficaram como estavam
   unchanged: string[]
+  // Arquivos ignorados pelo git copiados do projeto para o andar (.env e o que o .codingparty.json pedir)
+  copied?: string[]
 }
 
 // O que aterrissar um andar faria em cada repositório
@@ -963,6 +1118,7 @@ export interface AgentRequest {
   prompt: string
 }
 
+
 export type AgentRequestResult = { id: string; title: string } | { error: string }
 
 // Um agente pediu uma banda (spacepart banda): a interface cria
@@ -1062,6 +1218,10 @@ export const IPC = {
   boardUpdate: 'bus:board-update',
   boardAction: 'bus:board-action',
   bandRequest: 'bus:band-request',
+  floorStatus: 'floor:status',
+  floorTrust: 'floor:trust',
+  floorRace: 'floor:race',
+  floorDiscardRace: 'floor:discard-race',
   agentRequest: 'bus:agent-request',
   agentRequestDone: 'bus:agent-request-done',
   guardRequest: 'bus:guard-request',
@@ -1091,6 +1251,13 @@ export const IPC = {
   updateInstall: 'app:update-install',
   setupCheck: 'app:setup-check',
   agentUpdates: 'app:agent-updates',
+  setupRun: 'app:setup-run',
+  skillsList: 'skills:list',
+  phoneStatus: 'phone:status',
+  phoneSet: 'phone:set',
+  phoneRenew: 'phone:renew',
+  setupRunEvent: 'app:setup-run-event',
+  setupCancel: 'app:setup-cancel',
   reportProblem: 'app:report-problem',
   openLicenses: 'app:open-licenses',
   imageSetupPending: 'gen:setup-pending',
@@ -1113,7 +1280,13 @@ export const AGENT_LABELS: Record<AgentKind, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   freebuff: 'Freebuff',
-  zcode: 'ZCode'
+  zcode: 'ZCode',
+  kilo: 'Kilo',
+  qwen: 'Qwen Code',
+  kimi: 'Kimi Code',
+  pi: 'Pi',
+  grok: 'Grok Build',
+  agy: 'Antigravity'
 }
 
 export const HOST_LABELS: Record<HostType, string> = {

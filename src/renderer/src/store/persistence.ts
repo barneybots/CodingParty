@@ -1,4 +1,14 @@
-import { AGENT_LABELS, type AgentRequest, type AgentRequestResult, type FloorResult, type SavedNode, type WorkspaceMeta } from '@shared/ipc'
+import {
+  AGENT_LABELS,
+  AI_AGENTS,
+  type AgentRequest,
+  type AgentRequestResult,
+  type FloorRepoStatus,
+  type FloorResult,
+  type RaceRequest,
+  type SavedNode,
+  type WorkspaceMeta
+} from '@shared/ipc'
 import { applyTheme } from '../components/theme'
 import { travel, type TravelKind } from '../motion'
 import { clearHistory, initHistory } from './history'
@@ -71,6 +81,12 @@ export async function initWorkspace(): Promise<void> {
   if (prefs.dashboardOnStart) useWorkspace.setState({ pendingWorkspace: current, name: current.name })
   else await openWorkspace(current)
   initHistory()
+  // Título da janela (aparece na barra de tarefas): quantos agentes esperam você
+  useWorkspace.subscribe((s, prev) => {
+    if (s.attention === prev.attention) return
+    const waiting = Object.keys(s.attention).length
+    document.title = waiting ? `(${waiting}) CodingParty · esperando você` : 'CodingParty'
+  })
   // Fechou a tela inicial sem escolher (Esc, Ctrl+Shift+H, Início): abre o último workspace
   useWorkspace.subscribe((s, prev) => {
     if (prev.dashboardOpen && !s.dashboardOpen && s.pendingWorkspace && !s.workspaceId) void switchWorkspace(s.pendingWorkspace.id)
@@ -169,6 +185,8 @@ function createLedAgent(r: AgentRequest): AgentRequestResult {
     kind: r.kind,
     cwd: r.cwd?.trim() || leader.data.cwd,
     roleId: role?.id,
+    // Só ganha o bypass quem foi criado por um líder em bypass
+    bypass: leader.data.bypass === true,
     center
   })
   setPendingPrompt(id, r.prompt)
@@ -322,6 +340,51 @@ export async function createFloor(name: string): Promise<FloorResult> {
   await refreshList()
   await switchWorkspace(result.meta.id)
   return result
+}
+
+// Corrida: a mesma tarefa para 2 a 4 agentes, cada um num andar só dele (já começam trabalhando)
+export async function startRace(req: RaceRequest): Promise<WorkspaceMeta[]> {
+  saveNow()
+  const created = await api().floor.race(useWorkspace.getState().workspaceId, req)
+  await refreshList()
+  return created
+}
+
+// Escolheu o vencedor da corrida (aterrissou): os outros andares saem, com worktrees e branches
+export async function discardRace(raceId: string, keepId: string): Promise<string[]> {
+  const failures = await api().floor.discardRace(raceId, keepId)
+  await refreshList()
+  return failures
+}
+
+// Revisão cruzada: um agente de outro tipo revisa o trabalho do andar aberto, sem mudar nada
+export async function startCrossReview(repos: FloorRepoStatus[]): Promise<string | null> {
+  const s = useWorkspace.getState()
+  if (!s.floor) return null
+  const terminals = s.nodes.filter((n): n is TerminalFlowNode => n.type === 'terminal' && n.data.kind !== 'shell')
+  const count = new Map<string, number>()
+  for (const t of terminals) count.set(t.data.kind, (count.get(t.data.kind) ?? 0) + 1)
+  const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+  const check = await api().app.setupCheck()
+  const order = AI_AGENTS
+  const kind = order.find((k) => k !== main && check.installed[k]) ?? order.find((k) => check.installed[k])
+  if (!kind) return null
+  const parts = repos.flatMap((r) => {
+    const base = r.base?.slice(0, 12)
+    return base && !r.missing ? [`na pasta ${r.path}, compare com o commit base ${base} (git diff ${base} e git status para os arquivos novos)`] : []
+  })
+  if (!parts.length) return null
+  const prompt =
+    `Revise o trabalho feito neste andar (branch ${s.floor.branch}) sem alterar nenhum arquivo: ${parts.join('; ')}. ` +
+    'Liste bugs, riscos, casos não tratados e testes que faltam, do mais grave ao menos grave, com arquivo e linha. ' +
+    'No fim, diga se dá para aterrissar.'
+  const reviewer = s.roles.find((r) => r.name.toLowerCase() === 'revisor')
+  const { x, y, zoom } = s.viewport
+  const center = { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom }
+  const id = s.addTerminal({ title: `Revisão ${AGENT_LABELS[kind]}`, kind, cwd: repos[0].path, roleId: reviewer?.id, center })
+  setPendingPrompt(id, prompt)
+  s.setDashboardOpen(false)
+  return id
 }
 
 // Papel padrão novo numa versão nova: aparece uma vez para quem já tinha papéis salvos.

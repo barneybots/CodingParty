@@ -13,6 +13,7 @@ import { FloorDialog } from './dialogs/FloorDialog'
 import { ImageSetupDialog } from './dialogs/ImageSetupDialog'
 import { LandDialog } from './dialogs/LandDialog'
 import { OnboardingDialog } from './dialogs/OnboardingDialog'
+import { SetupRunDialog } from './dialogs/SetupRunDialog'
 import { PromptsDialog } from './dialogs/PromptsDialog'
 import { RolesDialog } from './dialogs/RolesDialog'
 import { RoutinesDialog } from './dialogs/RoutinesDialog'
@@ -116,6 +117,7 @@ export function App(): React.JSX.Element {
       <SettingsDialog />
       <ImageSetupDialog />
       <OnboardingDialog />
+      <SetupRunDialog />
     </div>
   )
 }

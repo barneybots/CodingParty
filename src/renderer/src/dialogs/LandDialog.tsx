@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { LandPreview, LandResult } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
-import { finishLanding } from '../store/persistence'
+import { discardRace, finishLanding } from '../store/persistence'
 
 export function LandDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.landDialogOpen)
@@ -14,7 +14,9 @@ const errorText = (err: unknown): string => String(err).replace(/^.*Error: /, ''
 // entra o que tem commit; com conflito ou mudança sem commit no original, nada é forçado.
 function LandForm(): React.JSX.Element {
   // O andar de quando a janela abriu: aterrissar troca o workspace aberto antes de ela fechar
-  const [{ workspaceId, name }] = useState(() => useWorkspace.getState())
+  const [{ workspaceId, name, floor }] = useState(() => useWorkspace.getState())
+  const race = floor?.race
+  const [dropOthers, setDropOthers] = useState(true)
   const { setLandDialogOpen } = useWorkspace.getState()
   const [preview, setPreview] = useState<LandPreview | null>(null)
   const [message, setMessage] = useState('Trabalho do andar')
@@ -58,6 +60,11 @@ function LandForm(): React.JSX.Element {
     try {
       const landed = await window.spacepart.floor.land(workspaceId)
       setResult(landed)
+      // Vencedor da corrida: os outros andares dela saem (worktrees e branches)
+      if (!landed.failures.length && race && dropOthers) {
+        const failures = await discardRace(race.id, workspaceId)
+        if (failures.length) landed.failures.push(...failures)
+      }
       if (!landed.failures.length && !keep && preview) {
         const failures = await finishLanding(workspaceId, preview.baseWorkspaceId)
         if (failures.length) setResult({ ...landed, failures })
@@ -130,6 +137,16 @@ function LandForm(): React.JSX.Element {
           </span>
         </label>
 
+        {race && (
+          <label className="toggle">
+            <input type="checkbox" checked={dropOthers} onChange={(e) => setDropOthers(e.target.checked)} />
+            <span className="toggle__switch" />
+            <span className="toggle__text">
+              <span className="toggle__label">Apagar os outros andares desta corrida</span>
+              <span className="field__hint">Este é o vencedor: os outros saem com as worktrees e as branches (o trabalho deles é descartado).</span>
+            </span>
+          </label>
+        )}
         {error && <p className="dialog__error">{error}</p>}
         {result && result.merged.length > 0 && <p className="dialog__notice">Juntado: {result.merged.join(', ')}.</p>}
         {result && result.failures.length > 0 && <p className="dialog__error">{result.failures.join('\n')}</p>}

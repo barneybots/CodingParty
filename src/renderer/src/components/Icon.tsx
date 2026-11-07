@@ -159,6 +159,22 @@ const PATHS = {
     </>
   ),
   'agent-zcode': <path d="M6 6h12L6 18h12" />,
+  'agent-kilo': <path d="M7 4v16M7 12l9-8M7 12l9 8" />,
+  'agent-qwen': (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M15.5 15.5L20 20" />
+    </>
+  ),
+  'agent-kimi': <path d="M15 4a8 8 0 1 0 5 13A7 7 0 0 1 15 4z" />,
+  'agent-pi': <path d="M5 7h14M9 7v12M15 7v9c0 2 1 3 3 3" />,
+  'agent-grok': (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M7 17L17 7" />
+    </>
+  ),
+  'agent-agy': <path d="M12 4l8 15H4z" />,
   'agent-shell': <path d="M5 7l5 5-5 5M12.5 17.5h6.5" />,
   // Modo Mesa e os arranjos dela
   mesa: (

@@ -83,6 +83,7 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
         resume: takeReloading(m.id) || shouldResume(m, nodes),
         sharesFolder: sharesFolderOf(m, nodes),
         prompt: takePendingPrompt(m.id),
+        bypass: m.data.bypass === true,
         cols: 110,
         rows: 32
       })

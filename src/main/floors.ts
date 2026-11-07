@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
 import type { FloorInfo, FloorResult, LandPreview, LandRepoPreview, LandResult, SavedNode, TerminalNodeData, WorkspaceFile } from '@shared/ipc'
+import { copyIgnoredFiles } from './floor-tools'
 import { saveWorkspaceSync } from './workspace-store'
 
 // Andares: cópias isoladas de um workspace. Cada repositório git usado pelos terminais ganha uma
@@ -52,7 +53,12 @@ function isLocalTerminal(n: SavedNode): n is SavedNode & { data: TerminalNodeDat
   return !host || host.type === 'local'
 }
 
-export async function createFloor(sourceId: string, ws: WorkspaceFile, name: string): Promise<FloorResult> {
+export async function createFloor(
+  sourceId: string,
+  ws: WorkspaceFile,
+  name: string,
+  race?: FloorInfo['race']
+): Promise<FloorResult> {
   const terminals = ws.nodes.filter(isLocalTerminal).filter((n) => n.data.cwd)
   const rootOf = new Map<string, string | null>()
   for (const t of terminals) {
@@ -76,10 +82,15 @@ export async function createFloor(sourceId: string, ws: WorkspaceFile, name: str
   const branch = `spacepart/${slug}`
 
   const worktrees: FloorInfo['worktrees'] = []
+  const bases: Record<string, string> = {}
+  const copied: string[] = []
   for (const repo of roots) {
     const path = worktreePath(repo, slug)
     try {
+      bases[repo] = await git(repo, ['rev-parse', 'HEAD'])
       await git(repo, ['worktree', 'add', '-b', branch, path])
+      // .env e o que o .codingparty.json pedir (só arquivos que o git ignora)
+      for (const f of await copyIgnoredFiles(repo, path).catch(() => [])) copied.push(roots.length > 1 ? `${basename(repo)}/${f}` : f)
     } catch (err) {
       // Desfaz o que já foi criado, para não deixar meio andar para trás
       await removeFloor({ baseWorkspaceId: sourceId, branch, worktrees })
@@ -115,11 +126,11 @@ export async function createFloor(sourceId: string, ws: WorkspaceFile, name: str
     nodes,
     edges,
     drafts: {},
-    floor: { baseWorkspaceId: sourceId, branch, worktrees }
+    floor: { baseWorkspaceId: sourceId, branch, worktrees, bases, ...(race ? { race } : {}) }
   })
 
   const unchanged = [...rootOf.entries()].filter(([, r]) => r === null).map(([cwd]) => cwd)
-  return { meta: { id, name: floorName, floor: true }, unchanged }
+  return { meta: { id, name: floorName, floor: true }, unchanged, copied }
 }
 
 const lines = (text: string): string[] => text.split(/\r?\n/).filter(Boolean)
@@ -225,6 +236,20 @@ export async function finishFloor(floor: FloorInfo): Promise<string[]> {
     await git(wt.repo, ['branch', '-d', floor.branch]).catch((err: { stderr?: string }) => {
       failures.push(`${wt.repo}: ${err.stderr?.trim() || String(err)}`)
     })
+  }
+  return failures
+}
+
+// Andar descartado (perdeu a corrida): worktrees e a branch saem, mesmo com trabalho não juntado.
+export async function discardFloor(floor: FloorInfo): Promise<string[]> {
+  const failures: string[] = []
+  for (const wt of floor.worktrees) {
+    if (existsSync(wt.path)) {
+      await git(wt.repo, ['worktree', 'remove', '--force', wt.path]).catch((err: { stderr?: string }) => {
+        failures.push(`${wt.path}: ${err.stderr?.trim() || String(err)}`)
+      })
+    }
+    await git(wt.repo, ['branch', '-D', floor.branch]).catch(() => undefined)
   }
   return failures
 }

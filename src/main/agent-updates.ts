@@ -54,7 +54,7 @@ async function check(findExecutable: (name: string) => string | null): Promise<A
       }
       const latest = await npm(npmPath, ['view', pkg, 'version'])
       if (!current || !/^\d/.test(latest) || !isNewer(latest, current)) return null
-      return { id: a.id, label: a.label, current, latest, command: `npm install -g ${pkg}@latest` }
+      return { id: a.id, label: a.label, current, latest, command: `npm.cmd install -g ${pkg}@latest` }
     })
   )
   return found.filter((u): u is AgentUpdate => u !== null)

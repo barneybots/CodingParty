@@ -4,6 +4,7 @@ import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { Logo } from '../components/Logo'
+import { useSetupRun } from '../dialogs/SetupRunDialog'
 import { createWorkspace, switchWorkspace } from '../store/persistence'
 import { useWorkspace, type TerminalFlowNode } from '../store/workspace'
 import { goToAgent } from './actions'
@@ -331,10 +332,12 @@ function ActivityCard(): React.JSX.Element {
 function ToolsCard(): React.JSX.Element {
   const [check, setCheck] = useState<SetupCheck | null>(null)
   const [updates, setUpdates] = useState<AgentUpdate[]>([])
+  // Confere de novo quando uma instalação termina
+  const setupTick = useSetupRun((s) => s.tick)
   useEffect(() => {
     void window.spacepart.app.setupCheck().then(setCheck)
-    void window.spacepart.app.agentUpdates().then(setUpdates, () => undefined)
-  }, [])
+    void window.spacepart.app.agentUpdates(setupTick > 0).then(setUpdates, () => undefined)
+  }, [setupTick])
   const items = [...SETUP_AGENTS, ...SETUP_TOOLS]
   const missing = check ? items.filter((i) => !check.installed[i.id]).length : 0
   return (

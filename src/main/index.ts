@@ -19,8 +19,14 @@ import {
   type IpcMainInvokeEvent
 } from 'electron'
 import {
+  AGENT_LABELS,
+  AI_AGENTS,
   IPC,
   type AgentRequestResult,
+  type AgentKind,
+  type WorkspaceMeta,
+  type RaceRequest,
+  type SetupItemId,
   type BoardAction,
   type GeneratorRun,
   type ImageSetupChoice,
@@ -41,12 +47,16 @@ import { ComfySetup, takePendingChoice } from './comfy-setup'
 import { fileInfo, listFolder, openFile, revealFile } from './files'
 import { GeneratorManager, imagesFolder } from './generators'
 import { openPartitura, readPartitura, savePartitura } from './partituras'
-import { commitFloor, createFloor, finishFloor, landFloor, previewLanding, removeFloor } from './floors'
+import { commitFloor, createFloor, discardFloor, finishFloor, landFloor, previewLanding, removeFloor } from './floors'
+import { FloorTools } from './floor-tools'
 import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager, type SpawnContext } from './pty-manager'
 import { openLicenses, reportProblem, setupCheck } from './support'
 import { agentUpdates } from './agent-updates'
+import { cancelSetup, runSetup } from './setup-runner'
+import { listSkills } from './skills'
+import { PhoneBridge } from './phone'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
 import { RoutineRunner } from './routines'
 import { insideBrain, inspectSecondBrain, readNote, recentNotes } from './second-brain'
@@ -58,6 +68,7 @@ import {
   cleanupTempFiles,
   createWorkspace,
   deleteWorkspace,
+  emptyWorkspace,
   getCurrentWorkspace,
   listBackups,
   listWorkspaces,
@@ -122,6 +133,10 @@ const bus = new AgentBus({
 let ptys: PtyManager
 // Ambiente dos terminais (PATH e como achar os agentes), também usado pelos Primeiros passos
 let spawnContext: SpawnContext
+// Andares: teste do projeto depois de cada turno, o que mudou e conflitos entre andares
+let floorTools: FloorTools
+// Celular na rede local
+let phone: PhoneBridge
 const portals = new PortalManager()
 const comfy = new ComfyLauncher(() => getPrefs())
 const comfySetup = new ComfySetup(
@@ -393,7 +408,9 @@ function registerIpc(): void {
     bus.forgetWorkspace(id)
     routines.forgetWorkspace(id)
     // Lê o andar antes de o arquivo ir para a Lixeira
-    const floor = removeWorktrees ? peekWorkspace(id)?.floor : undefined
+    const saved = peekWorkspace(id)?.floor
+    if (saved) floorTools.stopTests(saved)
+    const floor = removeWorktrees ? saved : undefined
     await deleteWorkspace(id)
     return floor ? removeFloor(floor) : []
   })
@@ -462,6 +479,57 @@ function registerIpc(): void {
   handleIpc(IPC.floorCreate, (_e, sourceId: string, ws: WorkspaceFile, name: string) =>
     createFloor(sourceId, ws, name)
   )
+  handleIpc(IPC.floorStatus, () => {
+    const floors = listWorkspaces().flatMap((meta) => {
+      const floor = meta.floor ? peekWorkspace(meta.id)?.floor : undefined
+      return floor ? [{ meta, floor }] : []
+    })
+    return floorTools.status(floors)
+  })
+  handleIpc(IPC.floorTrust, (_e, repo: string, command: string) => floorTools.trust(String(repo), String(command)))
+  // Corrida: um andar por agente, só com ele, que já começa na tarefa
+  handleIpc(IPC.floorRace, async (_e, sourceId: string, req: RaceRequest) => {
+    const allowed: AgentKind[] = AI_AGENTS
+    const kinds = (Array.isArray(req.kinds) ? req.kinds : []).filter((k) => allowed.includes(k)).slice(0, 4)
+    const task = String(req.task ?? '').trim()
+    if (kinds.length < 2) throw new Error('Escolha de 2 a 4 agentes.')
+    if (!task) throw new Error('Escreva a tarefa.')
+    const race = { id: `corrida-${Date.now().toString(36)}`, task }
+    const short = task.split(/\s+/).slice(0, 4).join(' ')
+    const created: WorkspaceMeta[] = []
+    for (const [i, kind] of kinds.entries()) {
+      const ws = emptyWorkspace('Corrida')
+      ws.nodes.push({
+        id: `t-${crypto.randomUUID().slice(0, 8)}`,
+        type: 'terminal',
+        position: { x: 0, y: 0 },
+        width: 900,
+        height: 600,
+        data: { title: `${AGENT_LABELS[kind]} ${i + 1}`, kind, cwd: String(req.cwd ?? '') }
+      })
+      const result = await createFloor(sourceId, ws, `${kind} ${short}`, race)
+      created.push(result.meta)
+      const node = peekWorkspace(result.meta.id)?.nodes[0]
+      const data = node?.data as { kind: AgentKind; cwd: string } | undefined
+      if (node && data) ptys.spawn({ id: node.id, workspaceId: result.meta.id, kind, cwd: data.cwd, cols: 110, rows: 34, prompt: task })
+    }
+    return created
+  })
+  // Depois de escolher o vencedor: os outros andares da corrida saem (worktrees e branches)
+  handleIpc(IPC.floorDiscardRace, async (_e, raceId: string, keepId: string) => {
+    const failures: string[] = []
+    for (const meta of listWorkspaces()) {
+      const floor = meta.floor && meta.id !== keepId ? peekWorkspace(meta.id)?.floor : undefined
+      if (!floor || floor.race?.id !== raceId) continue
+      ptys.killWorkspace(meta.id)
+      bus.forgetWorkspace(meta.id)
+      routines.forgetWorkspace(meta.id)
+      floorTools.stopTests(floor)
+      failures.push(...(await discardFloor(floor)))
+      await deleteWorkspace(meta.id)
+    }
+    return failures
+  })
   handleIpc(IPC.floorPreview, (_e, id: string) => previewLanding(floorOf(id)))
   handleIpc(IPC.floorCommit, (_e, id: string, message: string) => commitFloor(floorOf(id), String(message)))
   handleIpc(IPC.floorLand, (_e, id: string) => landFloor(floorOf(id)))
@@ -470,6 +538,7 @@ function registerIpc(): void {
     ptys.killWorkspace(id)
     bus.forgetWorkspace(id)
     routines.forgetWorkspace(id)
+    floorTools.stopTests(floor)
     const failures = await finishFloor(floor)
     await deleteWorkspace(id)
     return failures
@@ -498,6 +567,17 @@ function registerIpc(): void {
   // Primeiros passos, relatório de problema e licenças
   handleIpc(IPC.setupCheck, () => setupCheck(spawnContext.findExecutable))
   onIpc(IPC.agentRequestDone, (_e, requestId: string, result: AgentRequestResult) => bus.resolveAgentRequest(requestId, result))
+  // Instalar e atualizar agentes fora do canvas (janela de instalação)
+  handleIpc(IPC.setupRun, (_e, id: SetupItemId, action: 'install' | 'update') =>
+    runSetup(id, action === 'update' ? 'update' : 'install', spawnContext.env, (ev) => send(IPC.setupRunEvent, ev))
+  )
+  onIpc(IPC.setupCancel, () => cancelSetup())
+  // Celular na rede local
+  handleIpc(IPC.phoneStatus, () => phone.status())
+  handleIpc(IPC.phoneSet, (_e, enabled: boolean) => phone.setEnabled(enabled === true))
+  handleIpc(IPC.phoneRenew, () => phone.renew())
+  // Skills e comandos dos agentes, para o "/" do Composer
+  handleIpc(IPC.skillsList, (_e, target: AgentKind, cwd: string) => listSkills(target, String(cwd ?? ''), AI_AGENTS))
   handleIpc(IPC.agentUpdates, (_e, force: boolean) => agentUpdates(spawnContext.findExecutable, force === true))
   handleIpc(IPC.reportProblem, async () => reportProblem(setupCheck(spawnContext.findExecutable), await comfy.status(undefined, false)))
   onIpc(IPC.openLicenses, () => openLicenses())
@@ -562,17 +642,44 @@ app.whenReady().then(async () => {
   cleanupTempFiles()
   splash.status('Preparando os terminais…')
   spawnContext = setupCli(bus, findRole, getPrefs)
+  floorTools = new FloorTools(join(app.getPath('userData'), 'testes-aprovados.json'))
+  phone = new PhoneBridge(join(app.getPath('userData'), 'celular.json'), {
+    agents: () => {
+      const names = new Map(listWorkspaces().map((w) => [w.id, w.name]))
+      return ptys
+        .list()
+        .filter((t) => t.kind !== 'shell')
+        .map((t) => ({
+          id: t.id,
+          title: bus.titleOf(t.id) ?? AGENT_LABELS[t.kind],
+          kind: t.kind,
+          workspace: names.get(t.workspaceId) ?? 'Workspace',
+          state: t.state,
+          reason: bus.reasonOf(t.id)
+        }))
+    },
+    screen: (id, lines) => ptys.readScreen(id, lines),
+    send: (id, text) => void ptys.submit(id, text),
+    write: (id, data) => ptys.write(id, data)
+  })
   ptys = new PtyManager(spawnContext, {
     data: (id, data, offset) => send(IPC.ptyData, id, data, offset),
     exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
     status: (ev) => {
       send(IPC.ptyStatus, ev)
       bus.onStatus(ev)
+      // Um agente de um andar terminou o turno: roda o teste do projeto (se aprovado)
+      if (ev.state === 'idle' && (ev.reason === 'done' || (ev.notify && !ev.reason))) {
+        const info = ptys.infoOf(ev.id)
+        const floor = info ? peekWorkspace(info.workspaceId)?.floor : undefined
+        if (info && floor) floorTools.runTestFor(floor, info.cwd)
+      }
       notifyIdle(ev)
       routines.onStatus(ev.id, ev.state)
     }
   })
   ptys.watchSignals()
+  void phone.start()
   bus.attach(ptys, portals, generators)
   routines.start()
   registerIpc()

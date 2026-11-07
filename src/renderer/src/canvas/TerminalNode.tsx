@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import { NodeResizer, useReactFlow, type NodeProps } from '@xyflow/react'
-import { AGENT_LABELS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
+import { AGENT_LABELS, BYPASS_FLAGS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
 import { AGENT_STYLE, MIN_COLS, minWidthFor } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
@@ -142,6 +142,11 @@ export const TerminalNode = memo(function TerminalNode({
           <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
           {/* Detalhes discretos depois do nome: modelo, papel, máquina e pasta (somem se faltar espaço) */}
           <span className="node-meta">
+            {data.bypass && (
+              <span className="host-chip host-chip--bypass" title="Modo bypass: este agente roda comandos e edita arquivos sem pedir permissão">
+                bypass
+              </span>
+            )}
             {data.host && data.host.type !== 'local' && (
               <span className="host-chip" title={hostDescription(data.host)}>
                 {HOST_LABELS[data.host.type]}
@@ -211,6 +216,19 @@ export const TerminalNode = memo(function TerminalNode({
               { label: 'Abrir grande', icon: 'focus', hint: 'Ctrl+Shift+F', onClick: () => openFocus(id) },
               { label: 'Zoom 100% aqui', icon: 'target', hint: 'Ctrl+Shift+1', onClick: () => focusNode(rf, id) },
               { label: 'Reiniciar', icon: 'restart', onClick: restart },
+              ...(BYPASS_FLAGS[data.kind] && isLocal
+                ? [
+                    {
+                      label: data.bypass ? 'Voltar a pedir permissão (reinicia)' : 'Sem pedir permissão: bypass (reinicia)',
+                      icon: 'shield' as const,
+                      onClick: () => {
+                        if (!data.bypass && !window.confirm(`Ligar o modo bypass em ${data.title}? Ele vai rodar comandos e editar arquivos sem perguntar.`)) return
+                        useWorkspace.getState().setTerminalBypass(id, !data.bypass)
+                        restart()
+                      }
+                    }
+                  ]
+                : []),
               unloaded
                 ? { label: 'Recarregar', icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], false) }
                 : { label: 'Descarregar (libera memória)', icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], true) },
@@ -247,6 +265,7 @@ export const TerminalNode = memo(function TerminalNode({
             // Ao reabrir o app, continua a conversa; terminal novo ou reiniciado começa do zero
             resume={generation === 0 && !wasCreatedThisSession(id) && (data.kind === 'claude' || data.kind === 'opencode' || !sharesFolder)}
             sharesFolder={sharesFolder}
+            bypass={data.bypass === true}
             fontSize={fontSize}
             fontFamily={fontFamily}
             autoFocus={generation > 0}

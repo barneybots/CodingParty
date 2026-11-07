@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import {
   AGENT_LABELS,
+  BYPASS_FLAGS,
   CLAUDE_MODELS,
   HOST_LABELS,
   type AgentKind,
@@ -29,6 +30,12 @@ const KINDS: { kind: AgentKind; hint: string }[] = [
   { kind: 'opencode', hint: 'Agente open source (comando opencode)' },
   { kind: 'freebuff', hint: 'Agente gratuito do Codebuff (comando freebuff)' },
   { kind: 'zcode', hint: 'Agente da Z.ai, modelos GLM (comando zcode)' },
+  { kind: 'kilo', hint: 'Kilo CLI, aberto e com vários provedores (comando kilo)' },
+  { kind: 'qwen', hint: 'Agente da Alibaba, modelos Qwen (comando qwen)' },
+  { kind: 'kimi', hint: 'Agente da Moonshot, modelos Kimi (comando kimi)' },
+  { kind: 'pi', hint: 'Agente de terminal enxuto e extensível (comando pi)' },
+  { kind: 'grok', hint: 'Agente da xAI, modelos Grok (comando grok)' },
+  { kind: 'agy', hint: 'Antigravity CLI do Google, sucessor do Gemini CLI (comando agy)' },
   { kind: 'shell', hint: 'PowerShell comum, sem agente' }
 ]
 
@@ -52,6 +59,7 @@ function NewAgentForm(): React.JSX.Element {
   const [hostType, setHostType] = useState<HostType>('local')
   // Distro do WSL, destino do SSH (usuario@servidor) ou nome do container
   const [hostValue, setHostValue] = useState('')
+  const [bypass, setBypass] = useState(false)
   const remote = hostType !== 'local'
   const cloud = remote ? null : cloudSyncFolder(cwd)
   const hostMissing = (hostType === 'ssh' || hostType === 'docker') && !hostValue.trim()
@@ -86,6 +94,7 @@ function NewAgentForm(): React.JSX.Element {
       roleId: kind === 'shell' ? undefined : roleId,
       model: kind === 'claude' ? model : undefined,
       host: buildHost(),
+      bypass: Boolean(BYPASS_FLAGS[kind]) && bypass,
       center
     })
     closeNewAgentDialog()
@@ -216,6 +225,19 @@ function NewAgentForm(): React.JSX.Element {
               placeholder={HOST_FIELDS[hostType]!.placeholder}
               onChange={(e) => setHostValue(e.target.value)}
             />
+          </label>
+        )}
+
+        {!remote && BYPASS_FLAGS[kind] && (
+          <label className="check">
+            <input type="checkbox" checked={bypass} onChange={(e) => setBypass(e.target.checked)} />
+            <span>
+              <strong>Sem pedir permissão (bypass)</strong>
+              <span className="field__hint">
+                O agente roda comandos e edita arquivos sem perguntar ({BYPASS_FLAGS[kind]!.join(' ')}). Use só em pastas em que você
+                confia nisso. A trava de segurança do CodingParty continua valendo no Claude Code.
+              </span>
+            </span>
           </label>
         )}
 

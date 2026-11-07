@@ -47,7 +47,7 @@ const AGENT_INSTRUCTIONS = [
   "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
   'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help);',
   'spacepart tarefas (o quadro de tarefas ligado a você, com as etapas do fluxo e quem é responsável por cada uma);',
-  "spacepart agente novo TIPO 'tarefa completa' (cria um agente ao seu lado, ligado a você, já trabalhando na tarefa; TIPO é claude, codex, opencode, freebuff ou zcode);",
+  "spacepart agente novo TIPO 'tarefa completa' (cria um agente ao seu lado, ligado a você, já trabalhando na tarefa; TIPO é claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff ou zcode);",
   'spacepart esperar NOME (espera o agente terminar ou pedir uma resposta e mostra o fim da tela dele);',
   'spacepart ler NOME (estado e fim da tela de um agente ligado a você, sem esperar);',
   'spacepart parar NOME (encerra um agente que você criou ou em que manda);',

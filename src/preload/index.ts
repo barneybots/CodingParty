@@ -8,6 +8,13 @@ import {
   type AgentRequest,
   type AgentRequestResult,
   type AgentUpdate,
+  type FloorStatusMap,
+  type RaceRequest,
+  type SetupItemId,
+  type SetupRunEvent,
+  type SkillInfo,
+  type PhoneStatus,
+  type AgentKind,
   type UpdateCheck,
   type BandRequest,
   type BoardAction,
@@ -168,6 +175,19 @@ const api = {
     setupCheck: (): Promise<SetupCheck> => ipcRenderer.invoke(IPC.setupCheck),
     // Agentes do npm com versão nova (force: confere de novo em vez de usar o resultado guardado)
     agentUpdates: (force = false): Promise<AgentUpdate[]> => ipcRenderer.invoke(IPC.agentUpdates, force),
+    // Instala ou atualiza um item dos Primeiros passos fora do canvas; a saída chega por onSetupRun
+    setupRun: (id: SetupItemId, action: 'install' | 'update'): Promise<{ runId: string; command: string } | { error: string }> =>
+      ipcRenderer.invoke(IPC.setupRun, id, action),
+    setupCancel: (): void => ipcRenderer.send(IPC.setupCancel),
+    // Celular na rede local: estado (com o QR), ligar/desligar e código novo
+    phone: {
+      status: (): Promise<PhoneStatus> => ipcRenderer.invoke(IPC.phoneStatus),
+      set: (enabled: boolean): Promise<PhoneStatus> => ipcRenderer.invoke(IPC.phoneSet, enabled),
+      renew: (): Promise<PhoneStatus> => ipcRenderer.invoke(IPC.phoneRenew)
+    },
+    // Skills e comandos de todos os agentes (as do agente de destino primeiro)
+    skills: (target: AgentKind, cwd: string): Promise<SkillInfo[]> => ipcRenderer.invoke(IPC.skillsList, target, cwd),
+    onSetupRun: (cb: (ev: SetupRunEvent) => void): (() => void) => subscribe(IPC.setupRunEvent, cb),
     // Gera o relatório na Área de Trabalho e mostra na pasta; devolve o caminho
     reportProblem: (): Promise<string> => ipcRenderer.invoke(IPC.reportProblem),
     openLicenses: (): void => ipcRenderer.send(IPC.openLicenses),
@@ -197,7 +217,13 @@ const api = {
     preview: (id: string): Promise<LandPreview> => ipcRenderer.invoke(IPC.floorPreview, id),
     commit: (id: string, message: string): Promise<string[]> => ipcRenderer.invoke(IPC.floorCommit, id, message),
     land: (id: string): Promise<LandResult> => ipcRenderer.invoke(IPC.floorLand, id),
-    finish: (id: string): Promise<string[]> => ipcRenderer.invoke(IPC.floorFinish, id)
+    finish: (id: string): Promise<string[]> => ipcRenderer.invoke(IPC.floorFinish, id),
+    // O que mudou em cada andar, conflitos entre andares e o teste do projeto
+    status: (): Promise<FloorStatusMap> => ipcRenderer.invoke(IPC.floorStatus),
+    // A pessoa aprova o comando de teste do .codingparty.json deste repositório
+    trust: (repo: string, command: string): Promise<boolean> => ipcRenderer.invoke(IPC.floorTrust, repo, command),
+    race: (sourceId: string, req: RaceRequest): Promise<WorkspaceMeta[]> => ipcRenderer.invoke(IPC.floorRace, sourceId, req),
+    discardRace: (raceId: string, keepId: string): Promise<string[]> => ipcRenderer.invoke(IPC.floorDiscardRace, raceId, keepId)
   },
 
   dialog: {

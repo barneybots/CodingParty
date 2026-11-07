@@ -6,6 +6,7 @@ import { goToAgent } from '../canvas/actions'
 import { openMesaForGroup } from '../canvas/MesaView'
 import { fold } from '../composer/mentions'
 import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace, unloadWorkspace } from '../store/persistence'
+import { FloorStats, useFloorStatus } from './FloorStats'
 import { terminalsInside, useWorkspace, type TerminalFlowNode } from '../store/workspace'
 import { AgentGlyph } from './AgentGlyph'
 import { Icon } from './Icon'
@@ -82,6 +83,8 @@ function Workspaces({ needle }: { needle: string }): React.JSX.Element {
   const [editing, setEditing] = useState<{ id: string | null; value: string } | null>(null)
   // Quantos processos cada workspace tem rodando (para saber o que dá para descarregar)
   const [running, setRunning] = useState<Record<string, number>>({})
+  // O que mudou em cada andar, conflitos entre andares e o teste do projeto
+  const floorStatus = useFloorStatus(workspaces.some((w) => w.floor))
   useEffect(() => {
     const read = (): void => void window.spacepart.workspace.running().then(setRunning)
     read()
@@ -151,6 +154,7 @@ function Workspaces({ needle }: { needle: string }): React.JSX.Element {
                   <Icon name="land" size={12} /> Aterrissar
                 </button>
               )}
+              {w.floor && <FloorStats repos={floorStatus[w.id]} current={w.id === currentId} />}
             </span>
             {w.id === currentId ? (
               <span className="sidebar__ws-count">{agents}</span>

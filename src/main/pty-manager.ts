@@ -17,7 +17,7 @@ import type {
   RolePermissions,
   TerminalHost
 } from '@shared/ipc'
-import { SETUP_AGENTS } from '@shared/ipc'
+import { BYPASS_FLAGS, SETUP_AGENTS } from '@shared/ipc'
 import { Terminal } from '@xterm/headless'
 import { codexNotifyOverride, parseSignal, type AgentSignal } from './agent-signals'
 import { secondBrainBriefing } from './second-brain'
@@ -167,7 +167,13 @@ const AGENT_BINARIES: Record<AgentKind, string | null> = {
   codex: 'codex',
   opencode: 'opencode',
   freebuff: 'freebuff',
-  zcode: 'zcode'
+  zcode: 'zcode',
+  kilo: 'kilo',
+  qwen: 'qwen',
+  kimi: 'kimi',
+  pi: 'pi',
+  grok: 'grok',
+  agy: 'agy'
 }
 
 // Flag para continuar a última conversa na pasta (o Claude Code usa o ID da conversa de cada
@@ -189,7 +195,13 @@ const AGENT_NAMES: Record<AgentKind, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   freebuff: 'Freebuff',
-  zcode: 'ZCode'
+  zcode: 'ZCode',
+  kilo: 'Kilo',
+  qwen: 'Qwen Code',
+  kimi: 'Kimi Code',
+  pi: 'Pi',
+  grok: 'Grok Build',
+  agy: 'Antigravity'
 }
 
 // Segundo cérebro do papel, se o papel pedir e a pasta estiver configurada
@@ -300,6 +312,8 @@ interface LaunchExtra {
   prompt?: string
   // Outro agente do mesmo tipo na mesma pasta: o --continue pegaria a conversa dele
   sharesFolder?: boolean
+  // Modo bypass: sem pedir aprovação (BYPASS_FLAGS)
+  bypass?: boolean
 }
 
 // Tarefa que dá para passar na linha de comando do PowerShell. Aspas duplas somem no caminho até
@@ -385,6 +399,12 @@ function localAgentCommand(
       prompted = true
     }
   }
+  // Modo bypass: o agente não pede aprovação (o Kilo só respeita o --auto sem o daemon dele)
+  let bypassEnv: Record<string, string> | undefined
+  if (extra.bypass && BYPASS_FLAGS[kind]) {
+    parts.push(...BYPASS_FLAGS[kind]!)
+    if (kind === 'kilo') bypassEnv = { KILO_NO_DAEMON: '1' }
+  }
   // Codex: avisa o fim de cada turno (estado exato)
   if (kind === 'codex') {
     const notify = codexNotifyOverride(ctx.signalCmd)
@@ -428,7 +448,7 @@ function localAgentCommand(
     parts.splice(parts.indexOf('--prompt'), 2)
     prompted = false
   }
-  return { command: parts.join(' '), running: true, resumed, briefed: false, prompted }
+  return { command: parts.join(' '), running: true, resumed, briefed: false, prompted, env: bypassEnv }
 }
 
 interface Launch {
@@ -536,7 +556,7 @@ export class PtyManager {
     private on: Listeners
   ) {}
 
-  spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder }: PtySpawnOptions): PtySpawnResult {
+  spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder, bypass }: PtySpawnOptions): PtySpawnResult {
     // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes):
     // devolve o histórico para o terminal ser redesenhado.
     const existing = this.sessions.get(id)
@@ -549,7 +569,7 @@ export class PtyManager {
     const role = this.ctx.findRole(roleId)
     // Retomar só vale para agentes locais (do outro lado não dá para saber se há conversa)
     const wantsResume = Boolean(resume) && where.type === 'local' && this.ctx.getPrefs().resumeConversations
-    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder })
+    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder, bypass })
 
     const proc = pty.spawn(launch.file, launch.args, {
       name: 'xterm-256color',
@@ -722,6 +742,17 @@ export class PtyManager {
     for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? '')
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
     return lines.slice(-maxLines).join('\n')
+  }
+
+  // Terminais rodando (para o celular)
+  list(): { id: string; workspaceId: string; kind: AgentKind; state: 'working' | 'idle' }[] {
+    return [...this.sessions].map(([id, s]) => ({ id, workspaceId: s.workspaceId, kind: s.kind, state: s.state }))
+  }
+
+  // Workspace e pasta de um terminal rodando
+  infoOf(id: string): { workspaceId: string; cwd: string; kind: AgentKind } | undefined {
+    const s = this.sessions.get(id)
+    return s ? { workspaceId: s.workspaceId, cwd: s.cwd, kind: s.kind } : undefined
   }
 
   hasPendingPrompt(id: string): boolean {

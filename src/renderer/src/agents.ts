@@ -8,6 +8,12 @@ export const AGENT_STYLE: Record<AgentKind, { color: string; glyph: string }> = 
   opencode: { color: 'var(--agent-opencode)', glyph: '▣' },
   freebuff: { color: 'var(--agent-freebuff)', glyph: 'ϟ' },
   zcode: { color: 'var(--agent-zcode)', glyph: 'Z' },
+  kilo: { color: 'var(--agent-kilo)', glyph: 'K' },
+  qwen: { color: 'var(--agent-qwen)', glyph: 'Q' },
+  kimi: { color: 'var(--agent-kimi)', glyph: '☾' },
+  pi: { color: 'var(--agent-pi)', glyph: 'π' },
+  grok: { color: 'var(--agent-grok)', glyph: '⊘' },
+  agy: { color: 'var(--agent-agy)', glyph: '▲' },
   shell: { color: 'var(--agent-shell)', glyph: '›_' }
 }
 
@@ -19,6 +25,12 @@ export const MIN_COLS: Record<AgentKind, number> = {
   opencode: 80,
   freebuff: 80,
   zcode: 80,
+  kilo: 80,
+  qwen: 70,
+  kimi: 70,
+  pi: 70,
+  grok: 70,
+  agy: 70,
   shell: 0
 }
 

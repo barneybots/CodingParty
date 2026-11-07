@@ -138,7 +138,11 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['claude', 'codex', 'opencode', 'freebuff', 'zcode'], description: 'Tipo de agente.' },
+        kind: {
+          type: 'string',
+          enum: ['claude', 'codex', 'opencode', 'kilo', 'qwen', 'kimi', 'pi', 'grok', 'agy', 'freebuff', 'zcode'],
+          description: 'Tipo de agente (precisa estar instalado).'
+        },
         task: { type: 'string', description: 'A tarefa, completa e autoexplicativa: o agente novo não sabe nada da sua conversa.' },
         name: { type: 'string', description: 'Nome no canvas (opcional).' },
         role: { type: 'string', description: 'Papel (opcional), como Programador, Revisor ou Testador.' },
