@@ -396,7 +396,7 @@ function Settings(): React.JSX.Element {
         />
         <Toggle
           label="Abrir na tela inicial"
-          hint="Ao abrir o app, mostra o resumo dos workspaces e dos agentes. Desligado, abre direto no canvas."
+          hint="Ao abrir o app, mostra o resumo dos workspaces e dos agentes, sem ligar nenhum agente até você entrar num workspace. Desligado, abre direto no canvas do último workspace."
           value={prefs.dashboardOnStart}
           onChange={(dashboardOnStart) => setPrefs({ dashboardOnStart })}
         />
@@ -410,7 +410,7 @@ function Settings(): React.JSX.Element {
         />
         <Toggle
           label="Continuar as conversas ao reabrir"
-          hint="Ao abrir o app, Claude Code, OpenCode e Freebuff continuam a última conversa na pasta deles."
+          hint="Ao abrir o app, Claude Code, OpenCode, Freebuff e ZCode continuam a última conversa na pasta deles."
           value={prefs.resumeConversations}
           onChange={(resumeConversations) => setPrefs({ resumeConversations })}
         />
@@ -426,6 +426,13 @@ function Settings(): React.JSX.Element {
           hint="Mostra a porcentagem no painel de uso. Usa a barra de status do Claude Code, que passa a mostrar contexto e limites no rodapé dele, no lugar da maioria das dicas de teclado. Vale para agentes iniciados depois da mudança."
           value={prefs.claudeLimitMeter}
           onChange={(claudeLimitMeter) => setPrefs({ claudeLimitMeter })}
+        />
+
+        <Toggle
+          label="OpenCode na interface mínima"
+          hint="Abre o OpenCode com --mini: sem a tela grande com o logo, ocupando menos espaço no cartão. O contador de contexto pode não aparecer nesse modo. Vale para agentes iniciados depois da mudança."
+          value={prefs.openCodeMini}
+          onChange={(openCodeMini) => setPrefs({ openCodeMini })}
         />
 
         <Toggle

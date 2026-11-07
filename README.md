@@ -63,10 +63,19 @@ carregamento, no instalador e em *Configurações → Sobre*.
   `npm run dev`), e `SPACEPART_UPDATE_ANSWER=depois|agora` responde a pergunta sozinho.
 - **Primeiros passos:** na primeira vez, uma janela mostra quais agentes estão instalados (Claude Code, OpenCode,
   Codex, Freebuff, ZCode) e o que eles precisam (Node.js para os de npm, Git para o Claude Code), com **Instalar**: abre um
-  terminal no canvas com o comando oficial, para a pessoa acompanhar e responder. O ZCode ainda não tem instalador
-  oficial da versão de terminal no Windows: a linha dele só leva ao repositório, onde está como montar o comando `zcode`. As pastas onde esses instaladores
+  terminal no canvas com o comando de instalação, para a pessoa acompanhar e responder. A Z.ai ainda não publica
+  instalador da versão de terminal do ZCode, então a linha dele instala o `zcode-app-cli` (da comunidade, não oficial),
+  que cria o mesmo comando `zcode`; trocar pelo oficial quando sair. As pastas onde esses instaladores
   põem os comandos (`~\.local\bin`, `%APPDATA%\npm`, `Program Files\nodejs` e `Git\cmd`) estão sempre no PATH dos
   terminais, então o que for instalado com o app aberto já funciona. Reabre pela paleta ou em *Configurações → Sobre*.
+- **Versão nova dos agentes:** para os instalados pelo npm (OpenCode, Codex, Freebuff, ZCode), o app compara a versão
+  da pasta global do npm com a publicada (`npm view`, guardado por 6 horas). Com versão nova, a tela inicial mostra
+  "x.y.z disponível" e **Atualizar N agentes**, e os Primeiros passos ganham **Atualizar** (roda
+  `npm install -g <pacote>@latest` num terminal à vista; feche antes os agentes daquele tipo, porque o Windows trava o
+  executável em uso). O Claude Code fica de fora: ele já se atualiza sozinho.
+- **Pasta na nuvem:** ao escolher a pasta de um agente, de uma equipe ou de uma partitura dentro do OneDrive, Dropbox,
+  Google Drive ou iCloud (a Área de Trabalho e os Documentos costumam estar no OneDrive), aparece um aviso: a
+  sincronização trava arquivos que os agentes escrevem e cria cópias em conflito.
 - **Reportar problema** (*Configurações → Sobre* ou a paleta): gera um relatório na Área de Trabalho (versão, Windows,
   placa de vídeo, o que está instalado e o fim dos logs) e abre a pasta com ele; nada sai do computador sozinho.
 - **Licenças de terceiros:** `npm run licencas` gera `resources/LICENCAS-TERCEIROS.txt` (também roda no `dist` e no
@@ -81,6 +90,10 @@ carregamento, no instalador e em *Configurações → Sobre*.
 
 Ao abrir, uma tela de carregamento aparece na hora e dá lugar à janela principal quando o workspace termina
 de carregar.
+
+Abrindo na tela inicial (o padrão), nenhum workspace carrega e nenhum agente liga: o último workspace só abre quando
+você entra nele (clicando nele, em **Abrir**, em **Novo agente** ou fechando a tela inicial). Depois de entrar,
+voltar à tela inicial não desliga nada.
 
 - **Novo agente:** botão `+ Agente`, `Ctrl+Shift+T` ou botão direito no canvas. Escolha nome, tipo, papel,
   onde roda (Windows, WSL, SSH ou Docker) e pasta.
@@ -230,6 +243,9 @@ O botão no canto inferior direito, ao lado do zoom, tem um anel com o maior lim
 - **Tokens gastos:** hoje e em 7 dias, com os modelos que mais gastaram. Para Claude Code, Codex e OpenCode, somados do
   histórico que eles guardam neste computador, inclusive de sessões fora do app. A leitura de cache não entra na conta.
 - **Contexto:** quanto cada agente do workspace aberto já usou.
+
+Quando um limite passa de 80% (e de novo ao passar de 90%), aparece um aviso acima do botão, com quando ele renova.
+Fechado, não volta naquele ciclo; clicando, abre o painel.
 
 O OpenCode não informa limite, só os tokens; Freebuff e ZCode não informam consumo. O app nunca lê as credenciais dos
 agentes, e nada disso sai do computador.
@@ -385,6 +401,10 @@ nome e as ligações engrossam para continuar visíveis.
   a borda de quem recebe acende quando ela chega; enquanto quem recebeu está trabalhando
   no pedido, traços continuam correndo na direção dele.
 - **Minimapa:** quem está trabalhando aparece na cor de destaque, quem espera você em âmbar; o resto fica em cinza.
+- **Mapa afastado:** a etiqueta de cada agente mostra, numa segunda linha, a última mensagem que passou por ele
+  (até 30 minutos), para dar para acompanhar a equipe sem chegar perto.
+- **OpenCode na interface mínima** (em Configurações): abre o OpenCode com `--mini`, sem a tela grande com o logo. O
+  contador de contexto dele pode não aparecer nesse modo.
 - **Terminal estreito:** OpenCode, Freebuff e ZCode precisam de umas 80 colunas, ou a tela deles embaralha. Agentes novos já
   abrem com a largura certa; num terminal estreito aparece `↔ estreito` no cabeçalho, e um clique alarga.
 - **Temas** (em Configurações): Grafite (o padrão), Preto (fundo preto de verdade) e Claro (os
@@ -483,6 +503,16 @@ vazado = encerrado.
 Quando um agente trabalha e para enquanto você está olhando outra coisa, ele fica âmbar, a pílula do workspace mostra
 "esperando você" e, se o app estiver em segundo plano, o Windows mostra uma notificação. `Ctrl+Shift+A` vai até ele.
 
+**Estado exato:** o Claude Code e o OpenCode dizem ao app quando começam a trabalhar, quando esperam você (pedido de
+permissão, pergunta ou plano para aprovar) e quando terminam o turno; o Codex avisa o fim de cada turno. Assim o
+cartão mostra *Esperando você* ou *Terminou*, e a notificação diz qual dos dois, sem depender do silêncio da tela.
+- Claude Code: ganchos assíncronos no `--settings` de cada terminal (somados aos seus, não atrasam o agente).
+  OpenCode: um plugin carregado pela configuração extra dele. Codex: o `notify` (só se você não tiver um no
+  `config.toml`).
+- Cada aviso só grava o tipo e a hora em `%APPDATA%\SpacePart\sinais\<terminal>.state`; nada da conversa vai para o disco.
+- A tela continua como reserva: para os outros agentes, e quando você interrompe com Esc (o Claude Code não avisa
+  nesse caso), o agente conta como parado depois de 20 s sem mudar a tela.
+
 ### Atalhos
 
 | Atalho | Ação |
@@ -533,6 +563,11 @@ spacepart tarefa mover <nº> <etapa>
 spacepart tarefa passar <nº> <agente>
 spacepart tarefa ver <nº>              detalhes e histórico
 spacepart banda "<nome>" <agente> <agente>   junta agentes ligados a você numa banda
+spacepart agente novo <tipo> "<tarefa>" [--nome N] [--papel P] [--pasta P]
+                                       cria um agente ao seu lado, ligado a você (você manda nele), já na tarefa
+spacepart esperar <nome> [--max s]     espera ele terminar o turno ou pedir uma resposta; mostra o fim da tela
+spacepart ler <nome> [--linhas n]      estado e últimas linhas da tela de um agente ligado
+spacepart parar <nome>                 encerra um agente que você criou ou em que manda
 spacepart gerar <gerador> "<prompt>" [--negativo "<texto>"] [--tamanho 512x768] [--seed <nº>] [--passos <nº>]
                                        gera uma imagem; o caminho chega numa mensagem quando ficar pronta
 ```
@@ -542,7 +577,17 @@ spacepart gerar <gerador> "<prompt>" [--negativo "<texto>"] [--tamanho 512x768] 
 O Claude Code e o OpenCode abrem com o servidor MCP `spacepart` configurado, com as mesmas ações como ferramentas
 nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note`,
 `spacepart_portal`, `spacepart_tasks`, `spacepart_task_create`, `spacepart_task_done`, `spacepart_task_failed` e
-`spacepart_task_move`, `spacepart_band` e `spacepart_generate_image`.
+`spacepart_task_move`, `spacepart_band`, `spacepart_generate_image` e, para um agente liderar outros,
+`spacepart_start_agent`, `spacepart_wait_agent`, `spacepart_read_agent` e `spacepart_stop_agent`.
+
+**Agentes que lideram agentes:** com `agente novo`, um líder (o Brain, por exemplo) monta a equipe sozinho: o agente
+nasce ao lado dele no canvas, com uma ligação de comando, e já começa na tarefa. No Claude Code e no OpenCode a tarefa
+vai na abertura (`claude -- "<tarefa>"`, `opencode --prompt`), e eles enviam quando terminam de carregar; nos outros,
+ou com aspas duplas e quebras de linha (que o PowerShell não passa direito), ela é digitada quando a tela do agente
+se acalma. Depois, `esperar` devolve quando ele termina o turno ou pede uma resposta, com o fim da tela dele (uma
+cópia da tela fica no app, com `@xterm/headless`). Regras: o workspace precisa estar aberto; no máximo 8 agentes
+criados rodando por líder; só dá para parar quem você criou ou comanda; uma permissão ou pergunta do agente novo
+continua sendo respondida pela pessoa, no terminal dele.
 
 ### Como cada agente recebe as instruções
 
@@ -557,9 +602,10 @@ nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read
 - **Agente não instalado:** o terminal mostra como instalar. O CodingParty chama o executável do agente direto
   (não o atalho `.ps1` do npm, que o PowerShell bloqueia) e procura também em `%USERPROFILE%\.local\bin` e
   `%APPDATA%\npm`.
-- **Ao reabrir o app:** cada Claude Code continua a própria conversa (o app guarda o ID da conversa de cada
-  terminal, então dois agentes na mesma pasta não se misturam). OpenCode, Freebuff e ZCode (`--continue`) continuam a última conversa
-  da pasta, quando são o único agente do tipo nela. Terminais novos ou reiniciados começam do zero.
+- **Ao reabrir o app:** cada Claude Code e cada OpenCode continua a própria conversa (o app guarda o ID da conversa de
+  cada terminal, então vários na mesma pasta não se misturam; no OpenCode, o plugin do CodingParty anota o ID, com
+  `--session <id>` ao reabrir). Um OpenCode sem conversa anotada, o Freebuff e o ZCode (`--continue`) continuam a
+  última conversa da pasta, quando são o único agente do tipo nela. Terminais novos ou reiniciados começam do zero.
   Dá para desligar nas Configurações.
 - **Variáveis de ambiente:** marcas de uma sessão do Claude Code que tenha aberto o CodingParty não passam para os
   terminais (fariam os agentes se acharem "sessões filhas"). As que você configurou no Windows passam normalmente.
@@ -570,6 +616,10 @@ nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read
 - As instruções pedem respostas curtas (até 5 linhas) e nenhuma resposta a mensagens que só agradecem, para os
   agentes não ficarem trocando "obrigado" e gastando tokens.
 - Para um **shell**, a mensagem é digitada e executada como comando (uma linha por comando).
+- **Enquanto você escreve:** mensagens de outros agentes, tarefas, imagens e rotinas esperam você parar de digitar
+  (1,5 s) e enviar ou apagar o que estava escrevendo naquele terminal; antes, o Enter da mensagem mandava o seu texto
+  pela metade junto. O app conta o rascunho pelas teclas, sem ler a tela: se o texto sumir de um jeito que ele não vê
+  (Ctrl+W, Esc Esc), a mensagem entra depois de 5 minutos sem digitar.
 - No Windows PowerShell 5.1, aspas duplas *dentro* de aspas simples somem ao chamar programas externos
   (limitação do próprio PowerShell). O Claude Code usa Bash e não é afetado.
 

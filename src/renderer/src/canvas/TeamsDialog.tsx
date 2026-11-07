@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { AGENT_LABELS, CLAUDE_MODELS, type AgentKind, type ClaudeModel, type Role, type SavedTeam } from '@shared/ipc'
+import { AGENT_LABELS, CLAUDE_MODELS, type AgentKind, type ClaudeModel, type Role, type SavedTeam, cloudSyncFolder, cloudSyncWarning } from '@shared/ipc'
 import { AGENT_STYLE, terminalSizeFor } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { useWorkspace, type AppNode } from '../store/workspace'
@@ -42,6 +42,7 @@ function TeamsForm(): React.JSX.Element {
   const template = templates.find((t) => t.id === templateId) ?? TEAMS[0]
   const [choices, setChoices] = useState(() => initialChoices(template, defaultKind, roles))
   const [cwd, setCwd] = useState(lastCwd ?? '')
+  const cloud = cloudSyncFolder(cwd)
   const close = (): void => setTeamsDialogOpen(false)
 
   const pickTemplate = (t: TeamTemplate): void => {
@@ -207,6 +208,7 @@ function TeamsForm(): React.JSX.Element {
               Escolher…
             </button>
           </div>
+          {cloud && <span className="field__hint field__hint--warn">{cloudSyncWarning(cloud)}</span>}
         </label>
 
         <div className="dialog__actions">

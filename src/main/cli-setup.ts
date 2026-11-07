@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
+import { claudeSignalHooks, fileUrl, OPENCODE_PLUGIN, SIGNAL_CMD } from './agent-signals'
 import type { AgentBus } from './bus'
 import { imagesFolder } from './generators'
 import type { SpawnContext } from './pty-manager'
@@ -46,6 +47,10 @@ const AGENT_INSTRUCTIONS = [
   "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
   'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help);',
   'spacepart tarefas (o quadro de tarefas ligado a você, com as etapas do fluxo e quem é responsável por cada uma);',
+  "spacepart agente novo TIPO 'tarefa completa' (cria um agente ao seu lado, ligado a você, já trabalhando na tarefa; TIPO é claude, codex, opencode, freebuff ou zcode);",
+  'spacepart esperar NOME (espera o agente terminar ou pedir uma resposta e mostra o fim da tela dele);',
+  'spacepart ler NOME (estado e fim da tela de um agente ligado a você, sem esperar);',
+  'spacepart parar NOME (encerra um agente que você criou ou em que manda);',
   "spacepart gerar NOME 'prompt em inglês' --modelo anime|realista (gera uma imagem num gerador ligado a você; escolha o modelo pelo estilo que pediram, spacepart list mostra os modelos; o caminho do arquivo chega numa mensagem [CodingParty] quando ficar pronta, e aí você abre o arquivo para conferir).",
   'Com um quadro ligado, prefira dividir o trabalho criando tarefas (spacepart tarefa nova "título" --detalhe "...") em vez de mensagens:',
   'cada tarefa vai sozinha para o responsável de cada etapa, e você é avisado no fim.',
@@ -120,7 +125,14 @@ export function setupCli(
   const mcpDir = join(userData, 'mcp')
   const briefingDir = join(userData, 'instrucoes')
   const imagesDir = imagesFolder()
-  for (const d of [binDir, mcpDir, briefingDir, imagesDir]) mkdirSync(d, { recursive: true })
+  // Estado exato e conversas dos agentes (ver agent-signals.ts); o que sobrou da última execução sai
+  const signalsDir = join(userData, 'sinais')
+  for (const d of [binDir, mcpDir, briefingDir, imagesDir, signalsDir]) mkdirSync(d, { recursive: true })
+  for (const f of readdirSync(signalsDir)) if (f.endsWith('.state')) rmSync(join(signalsDir, f), { force: true })
+  const signalCmd = join(binDir, 'spacepart-signal.cmd')
+  writeFileSync(signalCmd, SIGNAL_CMD)
+  const openCodePlugin = join(binDir, 'codingparty-opencode-plugin.js')
+  writeFileSync(openCodePlugin, OPENCODE_PLUGIN)
   writeFileSync(join(binDir, 'spacepart.cmd'), CMD_SHIM)
   writeFileSync(join(binDir, 'spacepart'), SH_SHIM)
   // O mesmo comando com o nome novo do app (spacepart continua valendo para papéis e equipes antigos)
@@ -147,21 +159,26 @@ export function setupCli(
     return found.stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => /\.(exe|cmd|bat|com)$/i.test(l)) ?? null
   }
 
-  // terminal → ID da conversa do Claude Code, em sessoes-claude.json
-  const sessionsFile = join(userData, 'sessoes-claude.json')
-  let sessions: Record<string, string> = {}
-  try {
-    if (existsSync(sessionsFile)) sessions = JSON.parse(readFileSync(sessionsFile, 'utf8'))
-  } catch {
-    // arquivo ilegível: as conversas recomeçam do zero
-  }
-  const claudeSessions: SpawnContext['claudeSessions'] = {
-    get: (terminalId) => sessions[terminalId],
-    set: (terminalId, sessionId) => {
-      sessions[terminalId] = sessionId
-      writeFileSync(sessionsFile, JSON.stringify(sessions, null, 2), 'utf8')
+  // terminal → ID da conversa, um arquivo por agente (sessoes-claude.json, sessoes-opencode.json)
+  const sessionStore = (name: string): SpawnContext['claudeSessions'] => {
+    const file = join(userData, name)
+    let sessions: Record<string, string> = {}
+    try {
+      if (existsSync(file)) sessions = JSON.parse(readFileSync(file, 'utf8'))
+    } catch {
+      // arquivo ilegível: as conversas recomeçam do zero
+    }
+    return {
+      get: (terminalId) => sessions[terminalId],
+      set: (terminalId, sessionId) => {
+        if (sessions[terminalId] === sessionId) return
+        sessions[terminalId] = sessionId
+        writeFileSync(file, JSON.stringify(sessions, null, 2), 'utf8')
+      }
     }
   }
+  const claudeSessions = sessionStore('sessoes-claude.json')
+  const openCodeSessions = sessionStore('sessoes-opencode.json')
 
   const briefingFileFor = (terminalId: string, text: string): string => {
     const file = join(briefingDir, `${terminalId}.md`)
@@ -199,6 +216,8 @@ export function setupCli(
     const config = {
       $schema: 'https://opencode.ai/config.json',
       instructions: [briefingFile],
+      // Avisa o estado (trabalhando, esperando você, terminou) e o ID da conversa
+      plugin: [fileUrl(openCodePlugin)],
       // Bloqueios do papel (comandos, edição, internet, administrador)
       ...(permission ? { permission } : {}),
       mcp: {
@@ -225,24 +244,23 @@ export function setupCli(
   // (programa + argumentos): funciona com ou sem Git Bash.
   // Painel de uso: a barra de status é o único lugar onde o Claude Code entrega os limites do plano
   // sem precisar das credenciais. Quem já tem uma barra própria continua com ela.
+  // Estado exato: ganchos assíncronos que avisam quando ele trabalha, espera você ou termina.
   const claudeSettingsFor = (terminalId: string): string | undefined => {
     const prefs = getPrefs()
     const meter = prefs.claudeLimitMeter && !hasOwnStatusLine()
-    if (!prefs.securityGuard && !meter) return undefined
     const file = join(mcpDir, `${terminalId}.guard.json`)
+    const hooks = claudeSignalHooks(signalCmd) as Record<string, unknown[]>
+    if (prefs.securityGuard) {
+      hooks.PreToolUse = [
+        {
+          matcher: 'Bash|PowerShell',
+          hooks: [{ type: 'command', command: 'cmd.exe', args: ['/d', '/c', join(binDir, 'spacepart.cmd'), 'guard'], timeout: 220 }]
+        },
+        ...hooks.PreToolUse
+      ]
+    }
     const settings = {
-      ...(prefs.securityGuard
-        ? {
-            hooks: {
-              PreToolUse: [
-                {
-                  matcher: 'Bash|PowerShell',
-                  hooks: [{ type: 'command', command: 'cmd.exe', args: ['/d', '/c', join(binDir, 'spacepart.cmd'), 'guard'], timeout: 220 }]
-                }
-              ]
-            }
-          }
-        : {}),
+      hooks,
       ...(meter ? { statusLine: { type: 'command', command: 'spacepart status-line' } } : {})
     }
     writeFileSync(file, JSON.stringify(settings, null, 2))
@@ -252,6 +270,8 @@ export function setupCli(
   return {
     binDir,
     imagesDir,
+    signalsDir,
+    signalCmd,
     claudeSettingsFor,
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
@@ -259,6 +279,7 @@ export function setupCli(
     openCodeConfigFor,
     briefingFileFor,
     claudeSessions,
+    openCodeSessions,
     findExecutable,
     findRole,
     getPrefs,
@@ -274,7 +295,8 @@ export function setupCli(
       SPACEPART_CLI: cliScript('spacepart.cjs'),
       SPACEPART_LIMITS: limitsFile(),
       SPACEPART_BUS: bus.pipePath,
-      SPACEPART_TOKEN: bus.token
+      SPACEPART_TOKEN: bus.token,
+      SPACEPART_SIGNALS: signalsDir
     }
   }
 }

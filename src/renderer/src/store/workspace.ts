@@ -210,6 +210,8 @@ interface WorkspaceState {
   // Desde quando cada agente está no estado atual (para "trabalhando há 3 min")
   statusSince: Record<string, number>
   attention: Record<string, true>
+  // Por que parou, quando o próprio agente disse (espera você ou terminou)
+  stopReason: Record<string, 'waiting' | 'done'>
   // Terminal aberto grande, fora do canvas (modo foco)
   focused: string | null
   focusLayout: FocusLayout
@@ -218,6 +220,9 @@ interface WorkspaceState {
   floorsOverviewOpen: boolean
   // Tela inicial por cima do canvas (os terminais continuam rodando embaixo dela)
   dashboardOpen: boolean
+  // Workspace que o app abriria ao iniciar, ainda sem carregar: ao abrir na tela inicial, nada
+  // liga até a pessoa entrar num workspace (ou fechar a tela inicial)
+  pendingWorkspace: WorkspaceMeta | null
   //Quadro com o editor de fluxo aberto
   flowEditor: string | null
   // Grupo sendo salvo como equipe pronta
@@ -329,7 +334,7 @@ interface WorkspaceState {
   logActivity(entry: Pick<ActivityEntry, 'from' | 'to' | 'kind' | 'summary' | 'image'>): void
   setActivityOpen(open: boolean): void
   setTeamsDialogOpen(open: boolean): void
-  setStatus(id: string, status: AgentStatus, notify: boolean): void
+  setStatus(id: string, status: AgentStatus, notify: boolean, reason?: 'waiting' | 'done'): void
   clearAttention(id: string): void
   setFocused(id: string | null): void
   setFocusLayout(layout: FocusLayout): void
@@ -381,6 +386,15 @@ export const wasCreatedThisSession = (id: string): boolean => createdThisSession
 // Terminais recarregados: o próximo início continua a conversa, mesmo depois de um reinício
 const reloading = new Set<string>()
 export const takeReloading = (id: string): boolean => reloading.delete(id)
+
+// Primeira tarefa de um terminal criado por outro agente: vai junto na abertura (uma vez só)
+const pendingPrompts = new Map<string, string>()
+export const setPendingPrompt = (id: string, prompt: string): void => void pendingPrompts.set(id, prompt)
+export const takePendingPrompt = (id: string): string | undefined => {
+  const prompt = pendingPrompts.get(id)
+  pendingPrompts.delete(id)
+  return prompt
+}
 
 // Ligações feitas agora: o cabo dá um tranco ao nascer (ver NeonEdge)
 const justLinked = new Set<string>()
@@ -530,11 +544,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   status: {},
   statusSince: {},
   attention: {},
+  stopReason: {},
   focused: null,
   focusLayout: 'panel',
   mesa: null,
   floorsOverviewOpen: false,
   dashboardOpen: false,
+  pendingWorkspace: null,
   flowEditor: null,
   saveTeamFrom: null,
   teamPanelOpen: false,
@@ -1270,7 +1286,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }, PULSE_MS)
   },
 
-  setStatus(id, status, notify) {
+  setStatus(id, status, notify, reason) {
+    const stopReason = { ...get().stopReason }
+    if (status === 'idle' && reason) stopReason[id] = reason
+    else delete stopReason[id]
     const attention = { ...get().attention }
     if (status === 'working') delete attention[id]
     // Pede atenção se parou depois de trabalhar e você não está olhando para ele
@@ -1279,7 +1298,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const onImage = waitingImage(get().generating, id)
     if (status === 'idle' && notify && !onImage && (focusedTerminal !== id || !document.hasFocus())) attention[id] = true
     const statusSince = get().status[id] === status ? get().statusSince : { ...get().statusSince, [id]: Date.now() }
-    set({ status: { ...get().status, [id]: status }, statusSince, attention })
+    set({ status: { ...get().status, [id]: status }, statusSince, attention, stopReason })
   },
 
   clearAttention(id) {

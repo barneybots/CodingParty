@@ -14,6 +14,50 @@ const DANGER_AT = 90
 const MAX_CONTEXT_ROWS = 6
 const RING_RADIUS = 7.5
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS
+// Aviso em destaque quando um limite do plano passa disso (e de novo ao passar de DANGER_AT)
+const ALERT_AT = 80
+const ALERTS_SEEN_KEY = 'usage-alerts-seen'
+
+interface LimitAlert {
+  key: string
+  kind: AgentKind
+  window: LimitWindow
+}
+
+// Avisos já fechados (por agente, janela, faixa e renovação), para não repetir a cada leitura
+function seenAlerts(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(ALERTS_SEEN_KEY) ?? '[]') as string[])
+  } catch {
+    return new Set()
+  }
+}
+
+function markAlertSeen(key: string): void {
+  try {
+    const seen = [...seenAlerts(), key].slice(-50)
+    localStorage.setItem(ALERTS_SEEN_KEY, JSON.stringify(seen))
+  } catch {
+    // sem armazenamento: o aviso só não fica lembrado
+  }
+}
+
+function pendingAlert(limits: AgentLimits[]): LimitAlert | undefined {
+  const seen = seenAlerts()
+  const all = limits
+    .flatMap((a) =>
+      a.windows
+        .filter((w) => w.usedPercent >= ALERT_AT)
+        .map((w): LimitAlert => {
+          const band = w.usedPercent >= DANGER_AT ? DANGER_AT : ALERT_AT
+          // A renovação muda a cada ciclo: um ciclo novo pode avisar de novo
+          const cycle = w.resetsAt ? Math.round(w.resetsAt / 3_600_000) : 0
+          return { key: `${a.kind}:${w.label}:${band}:${cycle}`, kind: a.kind, window: w }
+        })
+    )
+    .filter((x) => !seen.has(x.key))
+  return all.sort((x, y) => y.window.usedPercent - x.window.usedPercent)[0]
+}
 
 const level = (percent: number): 'low' | 'warn' | 'danger' => (percent >= DANGER_AT ? 'danger' : percent >= WARN_AT ? 'warn' : 'low')
 
@@ -27,6 +71,8 @@ function resetsIn(at: number, now: number): string {
   if (hours < 48) return `renova em ${hours} h`
   return `renova em ${Math.round(hours / 24)} dias`
 }
+
+const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
 function readAgo(at: number, now: number): string {
   const minutes = Math.round((now - at) / 60_000)
@@ -66,6 +112,12 @@ export function UsageButton(): React.JSX.Element {
   }, [open])
 
   const highest = Math.max(-1, ...limits.flatMap((a) => a.windows.map((w) => w.usedPercent)))
+  const [, setSeenTick] = useState(0)
+  const alert = open ? undefined : pendingAlert(limits)
+  const dismissAlert = (): void => {
+    if (alert) markAlertSeen(alert.key)
+    setSeenTick((n) => n + 1)
+  }
   const tip = highest >= 0 ? `Uso dos agentes · maior limite em ${Math.round(highest)}%` : 'Uso dos agentes'
 
   return (
@@ -99,6 +151,28 @@ export function UsageButton(): React.JSX.Element {
         )}
       </button>
       {open && <UsagePop limits={limits} refreshLimits={readLimits} close={() => setOpen(false)} />}
+      {alert && (
+        <div className={`usage-alert usage-alert--${level(alert.window.usedPercent)}`} role="status">
+          <button
+            className="usage-alert__body"
+            onClick={() => {
+              dismissAlert()
+              setOpen(true)
+            }}
+          >
+            <strong>
+              {AGENT_LABELS[alert.kind]}: {alert.window.label} em {Math.round(alert.window.usedPercent)}%
+            </strong>
+            <span>
+              {alert.window.usedPercent >= DANGER_AT ? 'Quase no fim do limite.' : 'Passou de 80% do limite do plano.'}
+              {alert.window.resetsAt ? ` ${capitalize(resetsIn(alert.window.resetsAt, Date.now()))}.` : ''}
+            </span>
+          </button>
+          <button className="usage-alert__close" aria-label="Fechar aviso" onClick={dismissAlert}>
+            <Icon name="close" size={12} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

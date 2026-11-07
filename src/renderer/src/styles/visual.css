@@ -282,6 +282,21 @@ body {
   color: var(--state-attention);
 }
 
+/* Última mensagem do agente, numa segunda linha da etiqueta */
+.node-tag:has(.node-tag__last) {
+  flex-wrap: wrap;
+  row-gap: calc(2px / var(--canvas-zoom));
+}
+
+.node-tag__last {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(12px / var(--canvas-zoom));
+  color: var(--text-muted);
+}
+
 /* Com o mapa afastado, os cabeçalhos dos nós são ilegíveis: as etiquetas falam por eles */
 .space.is-far .term-node .node-header > :not(.status-dot):not(.node-glyph) {
   visibility: hidden;

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { AGENT_LABELS, PERMISSION_LABELS, type AgentKind, type Partitura } from '@shared/ipc'
+import { AGENT_LABELS, PERMISSION_LABELS, type AgentKind, type Partitura, cloudSyncFolder, cloudSyncWarning } from '@shared/ipc'
 import { terminalSizeFor } from '../agents'
 import { Icon } from '../components/Icon'
 import { ensureRole } from '../store/persistence'
@@ -116,6 +116,7 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
   const { roles, lastCwd, setPartituraImport, setRoles, addTeam } = useWorkspace.getState()
   const [plan] = useState(() => planRoles(partitura, roles))
   const [cwd, setCwd] = useState(lastCwd ?? '')
+  const cloud = cloudSyncFolder(cwd)
   const [keep, setKeep] = useState(false)
   const [openRole, setOpenRole] = useState<string | null>(null)
   const close = (): void => setPartituraImport(null)
@@ -222,6 +223,7 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
               Escolher…
             </button>
           </div>
+          {cloud && <span className="field__hint field__hint--warn">{cloudSyncWarning(cloud)}</span>}
         </label>
         <label className="check">
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />

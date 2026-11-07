@@ -1,8 +1,8 @@
-import type { FloorResult, SavedNode, WorkspaceMeta } from '@shared/ipc'
+import { AGENT_LABELS, type AgentRequest, type AgentRequestResult, type FloorResult, type SavedNode, type WorkspaceMeta } from '@shared/ipc'
 import { applyTheme } from '../components/theme'
 import { travel, type TravelKind } from '../motion'
 import { clearHistory, initHistory } from './history'
-import { useWorkspace } from './workspace'
+import { setPendingPrompt, useWorkspace, type TerminalFlowNode } from './workspace'
 
 // Liga o estado do canvas ao disco e ao AgentBus:
 // - carrega o último workspace aberto e os papéis
@@ -66,8 +66,15 @@ export async function initWorkspace(): Promise<void> {
   useWorkspace.setState({ prefs, dashboardOpen: prefs.dashboardOnStart })
   await offerNewRole('cerebro')
   await refreshList()
-  await openWorkspace(current)
+  // Abrindo na tela inicial, o último workspace só carrega (e liga os agentes) quando a pessoa
+  // entra nele; depois disso, voltar à tela inicial não desliga nada
+  if (prefs.dashboardOnStart) useWorkspace.setState({ pendingWorkspace: current, name: current.name })
+  else await openWorkspace(current)
   initHistory()
+  // Fechou a tela inicial sem escolher (Esc, Ctrl+Shift+H, Início): abre o último workspace
+  useWorkspace.subscribe((s, prev) => {
+    if (prev.dashboardOpen && !s.dashboardOpen && s.pendingWorkspace && !s.workspaceId) void switchWorkspace(s.pendingWorkspace.id)
+  })
 
   useWorkspace.subscribe((s, prev) => {
     if (s.workspaceId !== prev.workspaceId) return // troca de workspace: tratada em switchWorkspace
@@ -108,6 +115,8 @@ export async function initWorkspace(): Promise<void> {
     useWorkspace.getState().addGuard(r)
     setTimeout(() => useWorkspace.getState().resolveGuard(r.id), 3 * 60 * 1000)
   })
+  // Um agente pediu outro (spacepart agente novo): nasce ao lado dele, ligado (ele manda no novo)
+  api().bus.onAgentRequest((r) => api().bus.agentRequestDone(r.requestId, createLedAgent(r)))
   api().bus.onBandRequest((r) => {
     if (r.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().createBand(r.members, r.title)
   })
@@ -137,7 +146,49 @@ export async function initWorkspace(): Promise<void> {
     useWorkspace.getState().setOnboardingOpen(true)
     useWorkspace.getState().setPrefs({ onboardingDone: true })
   } else if (pending) useWorkspace.getState().openImageSetup(pending)
-  api().pty.onStatus(({ id, state, notify }) => useWorkspace.getState().setStatus(id, state, notify))
+  api().pty.onStatus(({ id, state, notify, reason }) => useWorkspace.getState().setStatus(id, state, notify, reason))
+}
+
+function createLedAgent(r: AgentRequest): AgentRequestResult {
+  const s = useWorkspace.getState()
+  if (r.workspaceId !== s.workspaceId) {
+    return { error: 'O workspace deste agente não está aberto no CodingParty: peça para a pessoa abrir e tente de novo.' }
+  }
+  const leader = s.nodes.find((n): n is TerminalFlowNode => n.id === r.leaderId && n.type === 'terminal')
+  if (!leader) return { error: 'Você não foi encontrado no canvas.' }
+  const wanted = r.role?.trim().toLowerCase()
+  const role = wanted ? s.roles.find((x) => x.id.toLowerCase() === wanted || x.name.toLowerCase() === wanted) : undefined
+  if (wanted && !role) return { error: `Não existe o papel "${r.role}". Papéis: ${s.roles.map((x) => x.name).join(', ')}.` }
+  // Ao lado do líder (a posição de um nó dentro de um grupo é relativa ao grupo)
+  const parent = leader.parentId ? s.nodes.find((n) => n.id === leader.parentId) : undefined
+  const x = leader.position.x + (parent?.position.x ?? 0)
+  const y = leader.position.y + (parent?.position.y ?? 0)
+  const center = { x: x + (leader.width ?? 640) + 420, y: y + 220 }
+  const id = s.addTerminal({
+    title: r.title?.trim() || role?.name || AGENT_LABELS[r.kind],
+    kind: r.kind,
+    cwd: r.cwd?.trim() || leader.data.cwd,
+    roleId: role?.id,
+    center
+  })
+  setPendingPrompt(id, r.prompt)
+  useWorkspace.setState({
+    edges: [
+      ...useWorkspace.getState().edges,
+      {
+        id: `e-${crypto.randomUUID().slice(0, 8)}`,
+        source: leader.id,
+        target: id,
+        sourceHandle: 'r',
+        targetHandle: 'l',
+        type: 'neon',
+        data: { kind: 'comanda' }
+      }
+    ]
+  })
+  const title = useWorkspace.getState().nodes.find((n) => n.id === id)?.data.title ?? r.title ?? AGENT_LABELS[r.kind]
+  useWorkspace.getState().logActivity({ from: leader.id, to: id, kind: 'message', summary: `Novo agente: ${r.prompt}` })
+  return { id, title }
 }
 
 // Um nó mudou num workspace que não está aberto (tarefas de um quadro, imagens de um gerador:
@@ -184,6 +235,8 @@ export async function restoreBackup(name: string): Promise<void> {
 
 // Os terminais do workspace anterior continuam rodando em segundo plano.
 export async function switchWorkspace(id: string, arrival?: TravelKind): Promise<void> {
+  // Sai da espera do início antes de fechar a tela inicial (senão abriria o workspace pendente)
+  if (useWorkspace.getState().pendingWorkspace) useWorkspace.setState({ pendingWorkspace: null })
   const s = useWorkspace.getState()
   s.setDashboardOpen(false)
   if (id === s.workspaceId) return

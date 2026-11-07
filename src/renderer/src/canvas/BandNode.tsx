@@ -6,7 +6,7 @@ import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { TerminalView } from '../terminal/TerminalView'
-import { takeReloading, useWorkspace, wasCreatedThisSession, type AppNode, type BandFlowNode, type TerminalFlowNode } from '../store/workspace'
+import { takePendingPrompt, takeReloading, useWorkspace, wasCreatedThisSession, type AppNode, type BandFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { closeMesa } from './MesaView'
 import { EditableTitle } from './EditableTitle'
 import { ModelChip } from './ModelChip'
@@ -22,8 +22,11 @@ const STATE_LABEL: Record<MemberState, string> = { attention: 'esperando você',
 function shouldResume(t: TerminalFlowNode, nodes: AppNode[]): boolean {
   if (wasCreatedThisSession(t.id)) return false
   const sharesFolder = nodes.some((n) => n.id !== t.id && n.type === 'terminal' && n.data.kind === t.data.kind && n.data.cwd === t.data.cwd)
-  return t.data.kind === 'claude' || !sharesFolder
+  return t.data.kind === 'claude' || t.data.kind === 'opencode' || !sharesFolder
 }
+
+const sharesFolderOf = (t: TerminalFlowNode, nodes: AppNode[]): boolean =>
+  nodes.some((n) => n.id !== t.id && n.type === 'terminal' && n.data.kind === t.data.kind && n.data.cwd === t.data.cwd)
 
 // Banda: vários terminais num nó só. A lista mostra quem está trabalhando e quem espera você
 // (quem coordena fica no topo); clicar num nome troca o terminal mostrado. Os membros continuam
@@ -78,6 +81,8 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
         host: m.data.host,
         model: m.data.model,
         resume: takeReloading(m.id) || shouldResume(m, nodes),
+        sharesFolder: sharesFolderOf(m, nodes),
+        prompt: takePendingPrompt(m.id),
         cols: 110,
         rows: 32
       })

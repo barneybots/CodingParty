@@ -30,6 +30,9 @@ function hostDescription(host: TerminalHost): string {
   }
 }
 
+// Por quanto tempo a etiqueta do mapa afastado mostra a última mensagem do agente
+const TAG_ACTIVITY_MS = 30 * 60 * 1000
+
 export const TerminalNode = memo(function TerminalNode({
   id,
   data,
@@ -39,9 +42,12 @@ export const TerminalNode = memo(function TerminalNode({
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const status = useWorkspace((s) => s.status[id])
   const attention = useWorkspace((s) => s.attention[id] === true)
+  const stopReason = useWorkspace((s) => s.stopReason[id])
   // Pediu uma imagem e espera o gerador
   const onImage = useWorkspace((s) => waitingImage(s.generating, id))
   const hasDraft = useWorkspace((s) => Boolean(s.drafts[id]))
+  // Última mensagem que passou por este agente (aparece na etiqueta do mapa afastado)
+  const lastActivity = useWorkspace((s) => s.activity.find((a) => a.from === id || a.to === id))
   const fontSize = useWorkspace((s) => s.prefs.terminalFontSize)
   const fontFamily = useWorkspace((s) => s.prefs.terminalFont)
   // Aberto grande no modo foco ou na mesa: aqui fica só um aviso
@@ -95,7 +101,7 @@ export const TerminalNode = memo(function TerminalNode({
   const hasRoutine = useWorkspace((s) => s.routines.some((r) => r.targetId === id && !r.paused))
   const unloaded = data.unloaded === true
   const state = exited || unloaded ? 'off' : status === 'working' ? 'working' : onImage ? 'image' : attention ? 'attention' : 'idle'
-  const stateLabel = { off: unloaded ? 'Descarregado' : 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', image: 'Esperando a imagem', idle: 'Parado' }[state]
+  const stateLabel = { off: unloaded ? 'Descarregado' : 'Encerrado', attention: stopReason === 'done' ? 'Terminou' : 'Esperando você', working: 'Trabalhando…', image: 'Esperando a imagem', idle: stopReason === 'done' ? 'Terminou' : 'Parado' }[state]
 
   return (
     <>
@@ -106,6 +112,11 @@ export const TerminalNode = memo(function TerminalNode({
         <AgentGlyph kind={data.kind} className="node-tag__glyph" />
         <span className="node-tag__title">{data.title}</span>
         <span className="node-tag__state">{stateLabel}</span>
+        {lastActivity && Date.now() - lastActivity.at < TAG_ACTIVITY_MS && (
+          <span className="node-tag__last">
+            {lastActivity.from === id ? `→ ${lastActivity.toTitle}` : lastActivity.fromTitle}: {lastActivity.summary}
+          </span>
+        )}
       </div>
       <div
         className={`term-node term-node--${state}${selected ? ' is-selected' : ''}${attention ? ' needs-attention' : ''}${status === 'working' && !exited ? ' is-working' : ''}`}
@@ -234,7 +245,8 @@ export const TerminalNode = memo(function TerminalNode({
             host={data.host}
             model={data.model}
             // Ao reabrir o app, continua a conversa; terminal novo ou reiniciado começa do zero
-            resume={generation === 0 && !wasCreatedThisSession(id) && (data.kind === 'claude' || !sharesFolder)}
+            resume={generation === 0 && !wasCreatedThisSession(id) && (data.kind === 'claude' || data.kind === 'opencode' || !sharesFolder)}
+            sharesFolder={sharesFolder}
             fontSize={fontSize}
             fontFamily={fontFamily}
             autoFocus={generation > 0}

@@ -31,6 +31,8 @@ export interface SetupItem {
   winget?: boolean
   url: string
   needs?: SetupItemId[]
+  // Pacote do npm (instalado com npm install -g): o app confere se há versão nova
+  npmPackage?: string
 }
 
 export const SETUP_AGENTS: SetupItem[] = [
@@ -49,6 +51,7 @@ export const SETUP_AGENTS: SetupItem[] = [
     hint: 'Aberto, funciona com vários provedores de modelo.',
     bin: 'opencode',
     command: 'npm install -g opencode-ai',
+    npmPackage: 'opencode-ai',
     url: 'https://opencode.ai',
     needs: ['node']
   },
@@ -58,6 +61,7 @@ export const SETUP_AGENTS: SetupItem[] = [
     hint: 'O agente da OpenAI, com a sua conta do ChatGPT.',
     bin: 'codex',
     command: 'npm install -g @openai/codex',
+    npmPackage: '@openai/codex',
     url: 'https://github.com/openai/codex',
     needs: ['node']
   },
@@ -67,18 +71,23 @@ export const SETUP_AGENTS: SetupItem[] = [
     hint: 'Agente gratuito, bom para tarefas simples.',
     bin: 'freebuff',
     command: 'npm install -g freebuff',
+    npmPackage: 'freebuff',
     url: 'https://www.npmjs.com/package/freebuff',
     needs: ['node']
   },
   {
-    // O comando zcode (a versão de terminal do ZCode) ainda não tem instalador oficial para o
-    // Windows: monta a partir do repositório (Node.js e pnpm), como explica o README de lá
+    // A Z.ai ainda não publica instalador da versão de terminal (só monta pelo repositório).
+    // Enquanto isso, usa o zcode-app-cli: cliente de terminal da comunidade, não oficial, que
+    // traz o agente do ZCode Desktop e cria o mesmo comando zcode (aceita --continue).
+    // Trocar pelo oficial quando a Z.ai publicar um.
     id: 'zcode',
     label: 'ZCode',
-    hint: 'Agente da Z.ai, com os modelos GLM. A versão de terminal se instala pelo repositório (veja o Site).',
+    hint: 'Agente da Z.ai, com os modelos GLM. Versão de terminal feita pela comunidade (não oficial), até a Z.ai lançar a dela.',
     bin: 'zcode',
-    url: 'https://github.com/zai-org/ZCode',
-    needs: ['node', 'git']
+    command: 'npm install -g zcode-app-cli@latest',
+    npmPackage: 'zcode-app-cli',
+    url: 'https://github.com/kingsword09/zcode-cli',
+    needs: ['node']
   }
 ]
 
@@ -86,7 +95,7 @@ export const SETUP_TOOLS: SetupItem[] = [
   {
     id: 'node',
     label: 'Node.js',
-    hint: 'Necessário para instalar OpenCode, Codex e Freebuff.',
+    hint: 'Necessário para instalar OpenCode, Codex, Freebuff e ZCode.',
     bin: 'npm',
     command: 'winget install -e --id OpenJS.NodeJS.LTS',
     winget: true,
@@ -107,6 +116,15 @@ export interface SetupCheck {
   installed: Partial<Record<SetupItemId, boolean>>
   // O instalador de apps do Windows (winget) existe: Node.js e Git instalam pelo terminal
   winget: boolean
+}
+
+// Agente instalado pelo npm com versão nova publicada
+export interface AgentUpdate {
+  id: SetupItemId
+  label: string
+  current: string
+  latest: string
+  command: string
 }
 
 export interface AppInfo {
@@ -133,6 +151,10 @@ export interface PtySpawnOptions {
   model?: ClaudeModel
   cols: number
   rows: number
+  // Primeira tarefa do agente (Claude Code e OpenCode recebem na abertura; os outros, digitada)
+  prompt?: string
+  // Há outro agente do mesmo tipo na mesma pasta (o OpenCode sem conversa anotada não retoma)
+  sharesFolder?: boolean
 }
 
 export type ClaudeModel = 'opus' | 'sonnet' | 'haiku'
@@ -167,6 +189,8 @@ export interface Prefs {
   copyOnSelect: boolean
   // Lê os limites do plano pela barra de status do Claude Code (painel de uso)
   claudeLimitMeter: boolean
+  // OpenCode na interface mínima (--mini), sem a tela grande com o logo
+  openCodeMini: boolean
   // Mensagens prontas, inseridas no Composer com $
   savedPrompts: SavedPrompt[]
   // Barra lateral com os workspaces e os agentes aberta
@@ -209,6 +233,21 @@ export const ACCENTS: { id: AccentId; label: string; color: string; onLight: str
 ]
 
 // Fontes mono comuns no Windows; as que não estiverem instaladas caem na próxima da lista
+// Pasta sincronizada na nuvem (OneDrive, Dropbox, Google Drive, iCloud): a sincronização trava
+// arquivos que os agentes estão escrevendo (node_modules, .git, bancos) e cria cópias em conflito.
+// Devolve o nome do serviço, ou null. A Área de Trabalho e os Documentos costumam ficar no OneDrive.
+export function cloudSyncFolder(path: string): string | null {
+  const parts = path.split(/[\\/]+/).map((p) => p.toLowerCase())
+  if (parts.some((p) => p === 'onedrive' || p.startsWith('onedrive - '))) return 'OneDrive'
+  if (parts.some((p) => p === 'dropbox' || p.startsWith('dropbox ('))) return 'Dropbox'
+  if (parts.some((p) => p === 'google drive' || p === 'my drive' || p === 'meu drive')) return 'Google Drive'
+  if (parts.some((p) => p === 'iclouddrive' || p === 'icloud drive')) return 'iCloud Drive'
+  return null
+}
+
+export const cloudSyncWarning = (service: string): string =>
+  `Esta pasta fica no ${service}. A sincronização costuma travar arquivos que os agentes estão escrevendo (node_modules, .git, bancos de dados) e criar cópias em conflito. Prefira uma pasta fora dele, como C:\\Projetos.`
+
 export const TERMINAL_FONTS = ['Cascadia Code', 'Cascadia Mono', 'Consolas', 'JetBrains Mono', 'Fira Code']
 
 // 2: visual limpo (canvas Grafite, controles flutuantes)
@@ -228,6 +267,7 @@ export const DEFAULT_PREFS: Prefs = {
   animations: true,
   copyOnSelect: false,
   claudeLimitMeter: true,
+  openCodeMini: false,
   savedPrompts: [],
   sidebarOpen: true,
   dashboardOnStart: true,
@@ -361,6 +401,8 @@ export interface PtyStatusEvent {
   id: string
   state: 'working' | 'idle'
   notify: boolean
+  // Dito pelo próprio agente: espera você (permissão ou pergunta) ou terminou o turno
+  reason?: 'waiting' | 'done'
 }
 
 // ---------- Papéis ----------
@@ -907,6 +949,22 @@ export interface GuardRequest {
   command: string
 }
 
+// Um agente pediu outro agente (spacepart agente novo): a interface cria o nó, ligado a ele
+// (o líder manda no novo), e o terminal abre já com a tarefa
+export interface AgentRequest {
+  requestId: string
+  workspaceId: string
+  leaderId: string
+  kind: AgentKind
+  title?: string
+  // Nome ou id do papel
+  role?: string
+  cwd?: string
+  prompt: string
+}
+
+export type AgentRequestResult = { id: string; title: string } | { error: string }
+
 // Um agente pediu uma banda (spacepart banda): a interface cria
 export interface BandRequest {
   workspaceId: string
@@ -1004,6 +1062,8 @@ export const IPC = {
   boardUpdate: 'bus:board-update',
   boardAction: 'bus:board-action',
   bandRequest: 'bus:band-request',
+  agentRequest: 'bus:agent-request',
+  agentRequestDone: 'bus:agent-request-done',
   guardRequest: 'bus:guard-request',
   guardAnswer: 'bus:guard-answer',
   teamsList: 'teams:list',
@@ -1030,6 +1090,7 @@ export const IPC = {
   updateCheck: 'app:update-check',
   updateInstall: 'app:update-install',
   setupCheck: 'app:setup-check',
+  agentUpdates: 'app:agent-updates',
   reportProblem: 'app:report-problem',
   openLicenses: 'app:open-licenses',
   imageSetupPending: 'gen:setup-pending',

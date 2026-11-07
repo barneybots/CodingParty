@@ -39,6 +39,14 @@ Uso:
                                         spacepart list mostra os modelos e o estilo de cada um
   spacepart banda "<nome>" <agente> <agente> [...]
                                         Junta agentes ligados a você num nó só no canvas
+  spacepart agente novo <claude|codex|opencode|freebuff|zcode> "<tarefa>" [--nome <nome>] [--papel <papel>] [--pasta <pasta>]
+                                        Cria um agente ao seu lado, ligado a você (você manda nele),
+                                        que já começa trabalhando na tarefa
+  spacepart esperar <agente> [--max <segundos>]
+                                        Espera o agente terminar o turno ou pedir uma resposta
+                                        (padrão 600 s, máximo 1800) e mostra o fim da tela dele
+  spacepart ler <agente> [--linhas <n>] Estado e últimas linhas da tela de um agente ligado
+  spacepart parar <agente>              Encerra um agente que você criou ou em que manda
   spacepart help                        Mostra esta ajuda
 
 Só terminais, notas, portals, quadros e geradores ligados no canvas podem ser usados.`
@@ -101,6 +109,17 @@ async function statusLine() {
   if (parts.length) process.stdout.write(parts.join(' · ') + '\n')
 }
 
+// Comandos que demoram: esperar fica até o --max; criar um agente espera a interface
+function timeoutFor(cmd, args) {
+  if (cmd === 'esperar' || cmd === 'wait') {
+    const at = args.indexOf('--max')
+    const max = at >= 0 ? Math.min(1800, Math.max(5, Number(args[at + 1]) || 600)) : 600
+    return (max + 30) * 1000
+  }
+  if (cmd === 'agente' || cmd === 'agent') return 30000
+  return undefined
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2)
   if (cmd === 'guard') return guard()
@@ -110,7 +129,7 @@ async function main() {
     return
   }
   try {
-    process.stdout.write((await request(cmd, args)) + '\n')
+    process.stdout.write((await request(cmd, args, timeoutFor(cmd, args))) + '\n')
   } catch (err) {
     process.stderr.write('spacepart: ' + err.message + '\n')
     process.exitCode = 1

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AGENT_LABELS, SETUP_AGENTS, SETUP_TOOLS, type AgentKind, type SetupCheck, type WorkspaceFile, type WorkspaceMeta } from '@shared/ipc'
+import { AGENT_LABELS, SETUP_AGENTS, SETUP_TOOLS, type AgentKind, type AgentUpdate, type SetupCheck, type WorkspaceFile, type WorkspaceMeta } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
@@ -43,6 +43,8 @@ function Home(): React.JSX.Element {
   const workspaces = useWorkspace((s) => s.workspaces)
   const currentId = useWorkspace((s) => s.workspaceId)
   const name = useWorkspace((s) => s.name)
+  // Ainda na tela inicial do começo: nenhum workspace carregado
+  const pending = useWorkspace((s) => (s.workspaceId ? null : s.pendingWorkspace))
   const nodes = useWorkspace((s) => s.nodes)
   const status = useWorkspace((s) => s.status)
   const attention = useWorkspace((s) => s.attention)
@@ -94,16 +96,18 @@ function Home(): React.JSX.Element {
   }, [workspaces, currentId])
 
   const rows = useMemo<WorkspaceRow[]>(() => {
+    const rest = [...(others ?? [])].sort((a, b) => (b.meta.modified ?? 0) - (a.meta.modified ?? 0))
+    if (!currentId) return rest
     const meta = metas.find((w) => w.id === currentId) ?? { id: currentId, name }
     const current = summarize({ ...meta, name }, nodes)
-    return [current, ...[...(others ?? [])].sort((a, b) => (b.meta.modified ?? 0) - (a.meta.modified ?? 0))]
+    return [current, ...rest]
   }, [metas, others, currentId, name, nodes])
 
   const terminals = rows.flatMap((r) => r.terminals)
   const working = terminals.filter((t) => status[t.id] === 'working').length
   const waiting = terminals.filter((t) => attention[t.id]).length
   const floors = rows.filter((r) => r.meta.floor).length
-  const here = rows[0].terminals.length
+  const here = currentId ? (rows[0]?.terminals.length ?? 0) : 0
   const ready = others !== null
 
   const today = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -118,18 +122,29 @@ function Home(): React.JSX.Element {
             <p className="dashboard__date">{today}</p>
           </div>
           <span className="node-spacer" />
-          <button className="button" onClick={() => useWorkspace.getState().openNewAgentDialog()}>
+          <button
+            className="button"
+            onClick={async () => {
+              // O agente nasce no canvas: sem workspace carregado, entra antes no último
+              if (pending) await switchWorkspace(pending.id)
+              useWorkspace.getState().openNewAgentDialog()
+            }}
+          >
             Novo agente
           </button>
-          <button className="button button--primary dashboard__continue" title={`Abrir o canvas de ${name}`} onClick={close}>
-            <span className="dashboard__continue-name">Abrir {name}</span>
+          <button
+            className="button button--primary dashboard__continue"
+            title={`Abrir o canvas de ${pending?.name ?? name}`}
+            onClick={() => (pending ? void switchWorkspace(pending.id) : close())}
+          >
+            <span className="dashboard__continue-name">Abrir {pending?.name ?? name}</span>
             <Icon name="arrowRight" size={14} />
           </button>
         </header>
 
         <section className="dashboard__tiles" aria-label="Resumo">
           <Tile label="Workspaces" value={ready ? rows.length : '–'} hint={floors ? plural(floors, 'andar', 'andares') : 'nenhum andar'} />
-          <Tile label="Agentes" value={ready ? terminals.length : '–'} hint={`${here} neste workspace`} />
+          <Tile label="Agentes" value={ready ? terminals.length : '–'} hint={currentId ? `${here} neste workspace` : 'nenhum ligado ainda'} />
           <Tile
             label="Trabalhando"
             value={ready ? working : '–'}
@@ -315,8 +330,10 @@ function ActivityCard(): React.JSX.Element {
 // O que está instalado neste computador (os mesmos itens dos Primeiros passos)
 function ToolsCard(): React.JSX.Element {
   const [check, setCheck] = useState<SetupCheck | null>(null)
+  const [updates, setUpdates] = useState<AgentUpdate[]>([])
   useEffect(() => {
     void window.spacepart.app.setupCheck().then(setCheck)
+    void window.spacepart.app.agentUpdates().then(setUpdates, () => undefined)
   }, [])
   const items = [...SETUP_AGENTS, ...SETUP_TOOLS]
   const missing = check ? items.filter((i) => !check.installed[i.id]).length : 0
@@ -324,7 +341,11 @@ function ToolsCard(): React.JSX.Element {
     <Card
       title="Neste computador"
       action={
-        missing > 0 ? (
+        updates.length > 0 ? (
+          <button className="dashboard__link" onClick={() => useWorkspace.getState().setOnboardingOpen(true)}>
+            {updates.length === 1 ? 'Atualizar 1 agente' : `Atualizar ${updates.length} agentes`}
+          </button>
+        ) : missing > 0 ? (
           <button className="dashboard__link" onClick={() => useWorkspace.getState().setOnboardingOpen(true)}>
             Instalar o que falta
           </button>
@@ -334,11 +355,17 @@ function ToolsCard(): React.JSX.Element {
       <div className="dashboard__tools">
         {items.map((item) => {
           const installed = check?.installed[item.id]
+          const update = updates.find((u) => u.id === item.id)
           return (
             <span key={item.id} className={`dashboard__tool${check && !installed ? ' is-missing' : ''}`} title={check ? (installed ? 'Instalado' : 'Não instalado') : undefined}>
               <span className={`status-dot${installed ? '' : ' status-dot--off'}`} />
               {item.label}
               {check && !installed && <span className="dashboard__tool-state">não instalado</span>}
+              {update && (
+                <span className="dashboard__tool-state is-update" title={`Você tem ${update.current}`}>
+                  {update.latest} disponível
+                </span>
+              )}
             </span>
           )
         })}

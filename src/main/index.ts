@@ -20,6 +20,7 @@ import {
 } from 'electron'
 import {
   IPC,
+  type AgentRequestResult,
   type BoardAction,
   type GeneratorRun,
   type ImageSetupChoice,
@@ -45,6 +46,7 @@ import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager, type SpawnContext } from './pty-manager'
 import { openLicenses, reportProblem, setupCheck } from './support'
+import { agentUpdates } from './agent-updates'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
 import { RoutineRunner } from './routines'
 import { insideBrain, inspectSecondBrain, readNote, recentNotes } from './second-brain'
@@ -98,6 +100,10 @@ const bus = new AgentBus({
   noteAppend: (n) => send(IPC.noteAppend, n),
   boardUpdate: (u) => send(IPC.boardUpdate, u),
   bandRequest: (r) => send(IPC.bandRequest, r),
+  agentRequest: (r) => {
+    if (mainWindow && !mainWindow.isDestroyed()) send(IPC.agentRequest, r)
+    else bus.resolveAgentRequest(r.requestId, { error: 'A janela do CodingParty está fechada.' })
+  },
   guardRequest: (r) => {
     send(IPC.guardRequest, r)
     // A pessoa pode estar em outra janela: avisa
@@ -150,11 +156,13 @@ function notifyIdle(ev: PtyStatusEvent): void {
   const title = bus.titleOf(ev.id) ?? 'Um agente'
   mainWindow.flashFrame(true)
   if (!Notification.isSupported()) return
-  const n = new Notification({
-    title: `${title} parou`,
-    body: 'Terminou ou está esperando você. Clique para ver.',
-    silent: false
-  })
+  const text =
+    ev.reason === 'waiting'
+      ? { title: `${title} espera você`, body: 'Pediu uma permissão ou fez uma pergunta. Clique para responder.' }
+      : ev.reason === 'done'
+        ? { title: `${title} terminou`, body: 'Clique para ver o que ele fez.' }
+        : { title: `${title} parou`, body: 'Terminou ou está esperando você. Clique para ver.' }
+  const n = new Notification({ ...text, silent: false })
   n.on('click', () => {
     mainWindow?.show()
     mainWindow?.focus()
@@ -370,7 +378,7 @@ function registerIpc(): void {
 
   // Terminais
   handleIpc(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))
-  onIpc(IPC.ptyWrite, (_e, id: string, data: string) => ptys.write(id, data))
+  onIpc(IPC.ptyWrite, (_e, id: string, data: string) => ptys.userWrite(id, data))
   handleIpc(IPC.ptySubmit, (_e, id: string, text: string) => ptys.submit(id, text))
   onIpc(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
   onIpc(IPC.ptyKill, (_e, id: string) => ptys.kill(id))
@@ -489,6 +497,8 @@ function registerIpc(): void {
 
   // Primeiros passos, relatório de problema e licenças
   handleIpc(IPC.setupCheck, () => setupCheck(spawnContext.findExecutable))
+  onIpc(IPC.agentRequestDone, (_e, requestId: string, result: AgentRequestResult) => bus.resolveAgentRequest(requestId, result))
+  handleIpc(IPC.agentUpdates, (_e, force: boolean) => agentUpdates(spawnContext.findExecutable, force === true))
   handleIpc(IPC.reportProblem, async () => reportProblem(setupCheck(spawnContext.findExecutable), await comfy.status(undefined, false)))
   onIpc(IPC.openLicenses, () => openLicenses())
 
@@ -557,10 +567,12 @@ app.whenReady().then(async () => {
     exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
     status: (ev) => {
       send(IPC.ptyStatus, ev)
+      bus.onStatus(ev)
       notifyIdle(ev)
       routines.onStatus(ev.id, ev.state)
     }
   })
+  ptys.watchSignals()
   bus.attach(ptys, portals, generators)
   routines.start()
   registerIpc()

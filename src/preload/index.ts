@@ -5,6 +5,9 @@ import {
   type AgentUsage,
   type AppInfo,
   type SetupCheck,
+  type AgentRequest,
+  type AgentRequestResult,
+  type AgentUpdate,
   type UpdateCheck,
   type BandRequest,
   type BoardAction,
@@ -139,6 +142,10 @@ const api = {
     answerGuard: (id: string, allow: boolean): void => ipcRenderer.send(IPC.guardAnswer, id, allow),
     // Um agente pediu uma banda (spacepart banda)
     onBandRequest: (cb: (r: BandRequest) => void): (() => void) => subscribe(IPC.bandRequest, cb),
+    // Agente pedido por outro agente: a interface cria e responde
+    onAgentRequest: (cb: (r: AgentRequest) => void): (() => void) => subscribe(IPC.agentRequest, cb),
+    agentRequestDone: (requestId: string, result: AgentRequestResult): void =>
+      ipcRenderer.send(IPC.agentRequestDone, requestId, result),
     boardAction: (workspaceId: string, boardId: string, action: BoardAction): void =>
       ipcRenderer.send(IPC.boardAction, workspaceId, boardId, action)
   },
@@ -159,6 +166,8 @@ const api = {
     installUpdate: (): Promise<boolean> => ipcRenderer.invoke(IPC.updateInstall),
     // Primeiros passos: o que está instalado (agentes, Node.js, Git)
     setupCheck: (): Promise<SetupCheck> => ipcRenderer.invoke(IPC.setupCheck),
+    // Agentes do npm com versão nova (force: confere de novo em vez de usar o resultado guardado)
+    agentUpdates: (force = false): Promise<AgentUpdate[]> => ipcRenderer.invoke(IPC.agentUpdates, force),
     // Gera o relatório na Área de Trabalho e mostra na pasta; devolve o caminho
     reportProblem: (): Promise<string> => ipcRenderer.invoke(IPC.reportProblem),
     openLicenses: (): void => ipcRenderer.send(IPC.openLicenses),

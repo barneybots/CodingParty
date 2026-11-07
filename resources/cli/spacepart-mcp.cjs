@@ -131,6 +131,73 @@ const TOOLS = [
     run: ({ name, members }) => request('banda', [String(name), ...(Array.isArray(members) ? members.map(String) : [])])
   },
   {
+    name: 'spacepart_start_agent',
+    description:
+      'Cria outro agente ao seu lado no canvas, ligado a você (você manda nele), que já começa trabalhando na tarefa. ' +
+      'Use para dividir um trabalho grande; depois acompanhe com spacepart_wait_agent. Máximo de 8 rodando por líder.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['claude', 'codex', 'opencode', 'freebuff', 'zcode'], description: 'Tipo de agente.' },
+        task: { type: 'string', description: 'A tarefa, completa e autoexplicativa: o agente novo não sabe nada da sua conversa.' },
+        name: { type: 'string', description: 'Nome no canvas (opcional).' },
+        role: { type: 'string', description: 'Papel (opcional), como Programador, Revisor ou Testador.' },
+        folder: { type: 'string', description: 'Pasta onde ele trabalha (opcional; padrão: a sua).' }
+      },
+      required: ['kind', 'task']
+    },
+    run: ({ kind, task, name, role, folder }) =>
+      request(
+        'agente',
+        [
+          'novo',
+          String(kind),
+          String(task),
+          ...(name ? ['--nome', String(name)] : []),
+          ...(role ? ['--papel', String(role)] : []),
+          ...(folder ? ['--pasta', String(folder)] : [])
+        ],
+        30000
+      )
+  },
+  {
+    name: 'spacepart_wait_agent',
+    description:
+      'Espera um agente ligado a você terminar o turno, pedir uma resposta (permissão ou pergunta, que só a pessoa responde) ' +
+      'ou sair, e devolve o estado e as últimas linhas da tela dele.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: { type: 'string', description: 'Nome do agente.' },
+        max_seconds: { type: 'number', description: 'Tempo máximo de espera (padrão 600, máximo 1800).' }
+      },
+      required: ['agent']
+    },
+    run: ({ agent, max_seconds }) => {
+      const max = Math.min(1800, Math.max(5, Number(max_seconds) || 600))
+      return request('esperar', [String(agent), '--max', String(max)], (max + 30) * 1000)
+    }
+  },
+  {
+    name: 'spacepart_read_agent',
+    description: 'Mostra o estado e as últimas linhas da tela de um agente ligado a você, sem esperar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: { type: 'string', description: 'Nome do agente.' },
+        lines: { type: 'number', description: 'Quantas linhas (padrão 40, máximo 200).' }
+      },
+      required: ['agent']
+    },
+    run: ({ agent, lines }) => request('ler', [String(agent), ...(lines ? ['--linhas', String(lines)] : [])])
+  },
+  {
+    name: 'spacepart_stop_agent',
+    description: 'Encerra um agente que você criou ou em que você manda (ligação de comando). O nó continua no canvas.',
+    inputSchema: { type: 'object', properties: { agent: { type: 'string', description: 'Nome do agente.' } }, required: ['agent'] },
+    run: ({ agent }) => request('parar', [String(agent)])
+  },
+  {
     name: 'spacepart_tasks',
     description:
       'Mostra o quadro de tarefas ligado a você: as etapas do fluxo (com o responsável de cada uma) e as tarefas em cada etapa.',

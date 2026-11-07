@@ -24,6 +24,7 @@
     "licencas": "node scripts/licencas.mjs"
   },
   "dependencies": {
+    "@xterm/headless": "^6.0.0",
     "7zip-bin": "^5.2.0",
     "electron-updater": "^6.8.11",
     "node-pty": "^1.1.0"

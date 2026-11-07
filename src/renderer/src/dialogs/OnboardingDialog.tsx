@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CREATOR, SETUP_AGENTS, SETUP_TOOLS, type SetupCheck, type SetupItem } from '@shared/ipc'
+import { CREATOR, SETUP_AGENTS, SETUP_TOOLS, type AgentUpdate, type SetupCheck, type SetupItem } from '@shared/ipc'
 import { Logo } from '../components/Logo'
 import { useWorkspace } from '../store/workspace'
 
@@ -10,7 +10,7 @@ export function OnboardingDialog(): React.JSX.Element | null {
 
 // Abre um terminal no meio da tela e digita o comando de instalação assim que ele estiver pronto:
 // a pessoa vê o andamento e responde o que o instalador perguntar
-function runInTerminal(title: string, command: string): void {
+export function runInTerminal(title: string, command: string): void {
   const ws = useWorkspace.getState()
   const { x, y, zoom } = ws.viewport
   const center = { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom }
@@ -30,12 +30,15 @@ function Onboarding(): React.JSX.Element {
   const imageProgress = useWorkspace((s) => s.imageSetup.progress)
   const [check, setCheck] = useState<SetupCheck | null>(null)
   const [checking, setChecking] = useState(false)
+  const [updates, setUpdates] = useState<AgentUpdate[]>([])
   const close = (): void => setOnboardingOpen(false)
 
-  const recheck = useCallback(async () => {
+  const recheck = useCallback(async (force = false) => {
     setChecking(true)
     setCheck(await window.spacepart.app.setupCheck())
     setChecking(false)
+    // Versões novas vêm do npm (pela internet) e chegam depois
+    setUpdates(await window.spacepart.app.agentUpdates(force).catch(() => []))
   }, [])
   useEffect(() => {
     void recheck()
@@ -53,13 +56,16 @@ function Onboarding(): React.JSX.Element {
     const missing = (item.needs ?? []).filter((n) => check && !check.installed[n])
     const label = (id: string): string => [...SETUP_AGENTS, ...SETUP_TOOLS].find((t) => t.id === id)?.label ?? id
     const canInstall = check && !ok && missing.length === 0 && (!item.winget || check.winget)
+    const update = ok ? updates.find((u) => u.id === item.id) : undefined
     return (
       <div key={item.id} className={`setup-row${ok ? ' is-ok' : ''}`}>
         <span className={`setup-row__mark${check ? (ok ? ' is-ok' : ' is-missing') : ''}`}>{check ? (ok ? '✓' : '–') : '…'}</span>
         <div className="setup-row__text">
           <span className="setup-row__name">{item.label}</span>
           <span className="setup-row__hint">
-            {!check || ok
+            {update
+              ? `Versão nova: ${update.latest} (você tem ${update.current}). Feche os agentes ${item.label} abertos antes de atualizar.`
+              : !check || ok
               ? item.hint
               : missing.length
                 ? `Precisa de ${missing.map(label).join(' e ')} antes.`
@@ -68,6 +74,20 @@ function Onboarding(): React.JSX.Element {
                   : item.hint}
           </span>
         </div>
+        {update && (
+          <div className="setup-row__actions">
+            <button
+              className="button button--primary"
+              title={update.command}
+              onClick={() => {
+                runInTerminal(`Atualizar ${item.label}`, update.command)
+                close()
+              }}
+            >
+              Atualizar
+            </button>
+          </div>
+        )}
         {check && !ok && (
           <div className="setup-row__actions">
             <a className="button" href={item.url} target="_blank" rel="noreferrer">
@@ -138,7 +158,7 @@ function Onboarding(): React.JSX.Element {
         </div>
 
         <div className="dialog__actions">
-          <button className="button button--left" disabled={checking} onClick={() => void recheck()}>
+          <button className="button button--left" disabled={checking} onClick={() => void recheck(true)}>
             {checking ? 'Conferindo…' : 'Conferir de novo'}
           </button>
           <button className="button button--primary" onClick={close}>

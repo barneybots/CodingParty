@@ -577,3 +577,63 @@
   visibility: visible;
   animation: fade-in var(--motion-fast) var(--ease-out);
 }
+
+/* Aviso de limite do plano passando de 80%, acima do botão de uso */
+.usage-alert {
+  position: absolute;
+  right: -6px;
+  bottom: calc(100% + 14px);
+  z-index: 29;
+  display: flex;
+  align-items: flex-start;
+  width: 280px;
+  color: var(--text);
+  text-align: left;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  animation: usage-pop-in var(--motion-base) var(--ease-spring);
+}
+
+.usage-alert--danger {
+  border-left-color: var(--danger);
+}
+
+.usage-alert__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 4px 10px 12px;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.usage-alert__body span {
+  color: var(--text-dim);
+}
+
+.usage-alert__close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 6px 6px 0 0;
+  color: var(--text-dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.usage-alert__close:hover {
+  color: var(--text);
+  background: var(--bg-hover, rgb(127 127 127 / 0.12));
+}

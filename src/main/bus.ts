@@ -7,7 +7,11 @@ import {
   type BoardAction,
   type BoardNodeData,
   type BoardTask,
+  type AgentKind,
+  type AgentRequest,
+  type AgentRequestResult,
   type BandRequest,
+  type PtyStatusEvent,
   type BoardUpdate,
   type BusActivity,
   type FlowStage,
@@ -50,6 +54,8 @@ interface BusEvents {
   noteAppend(n: NoteAppend): void
   boardUpdate(u: BoardUpdate): void
   bandRequest(r: BandRequest): void
+  // Um agente pediu outro agente (spacepart agente novo): a interface cria o nó e responde
+  agentRequest(r: AgentRequest): void
   guardRequest(r: GuardRequest): void
 }
 
@@ -86,6 +92,18 @@ const PORTAL_HELP =
 const MAX_REQUEST_BYTES = 1024 * 1024
 const BETWEEN_MESSAGES_MS = 400
 const GUARD_TIMEOUT_MS = 3 * 60 * 1000
+// Agentes que outro agente pode criar
+const LEADABLE_KINDS: AgentKind[] = ['claude', 'codex', 'opencode', 'freebuff', 'zcode']
+// Quanto a interface tem para criar o agente pedido
+const AGENT_REQUEST_TIMEOUT_MS = 20000
+// Agentes rodando que um mesmo líder pode ter criado
+const MAX_STARTED_PER_LEADER = 8
+// esperar: padrão e máximo, em segundos; parado há quanto tempo conta como "terminou"
+const WAIT_DEFAULT_S = 600
+const WAIT_MAX_S = 1800
+const SETTLED_MS = 3000
+const WAIT_POLL_MS = 1000
+const SCREEN_LINES_DEFAULT = 40
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const ok = (output: string): BusReply => ({ ok: true, output })
@@ -117,6 +135,13 @@ export class AgentBus {
   private heardFrom = new Map<string, Set<string>>()
   // Pedidos da trava de segurança esperando a resposta da pessoa
   private guards = new Map<string, (allow: boolean) => void>()
+  // Pedidos de agente novo esperando a interface criar
+  private agentRequests = new Map<string, (result: AgentRequestResult) => void>()
+  // Agentes criados por cada líder
+  private startedBy = new Map<string, Set<string>>()
+  // Última mudança de estado de cada terminal e o motivo da última parada
+  private statusAt = new Map<string, number>()
+  private stopReason = new Map<string, PtyStatusEvent['reason']>()
 
   constructor(private events: BusEvents) {}
 
@@ -226,6 +251,18 @@ export class AgentBus {
       case 'gerar':
       case 'generate':
         return this.generate(me, topology, args)
+      case 'agente':
+      case 'agent':
+        return this.startAgent(me, topology, args)
+      case 'ler':
+      case 'read':
+        return this.readAgent(me, topology, args)
+      case 'esperar':
+      case 'wait':
+        return this.waitAgent(me, topology, args)
+      case 'parar':
+      case 'stop':
+        return this.stopAgent(me, topology, args)
       default:
         return fail(`Comando desconhecido: ${req.cmd}. Use "spacepart help".`)
     }
@@ -803,6 +840,153 @@ export class AgentBus {
       else out.push(args[i])
     }
     return out
+  }
+
+  // ---------- Agentes que lideram agentes ----------
+
+  // Estado dos terminais, vindo do PtyManager (para o "esperar")
+  onStatus(ev: PtyStatusEvent): void {
+    this.statusAt.set(ev.id, Date.now())
+    if (ev.state === 'idle') this.stopReason.set(ev.id, ev.reason)
+    else this.stopReason.delete(ev.id)
+  }
+
+  // A interface criou (ou não) o agente pedido
+  resolveAgentRequest(requestId: string, result: AgentRequestResult): void {
+    const resolve = this.agentRequests.get(requestId)
+    if (!resolve) return
+    this.agentRequests.delete(requestId)
+    resolve(result)
+  }
+
+  // spacepart agente novo <tipo> "<tarefa>" [--nome N] [--papel P] [--pasta P]
+  private async startAgent(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
+    const usage =
+      'Uso: spacepart agente novo <claude|codex|opencode|freebuff|zcode> "<tarefa>" [--nome <nome>] [--papel <papel>] [--pasta <pasta>]'
+    const [sub, kindArg, ...rest] = args
+    if (sub !== 'novo' && sub !== 'new') return fail(usage)
+    const kind = LEADABLE_KINDS.find((k) => k === kindArg?.toLowerCase())
+    if (!kind) return fail(usage)
+    let title: string | undefined
+    let role: string | undefined
+    let cwd: string | undefined
+    const words: string[] = []
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]
+      if (a === '--nome' || a === '--name') title = rest[++i]
+      else if (a === '--papel' || a === '--role') role = rest[++i]
+      else if (a === '--pasta' || a === '--cwd') cwd = rest[++i]
+      else words.push(a)
+    }
+    const prompt = words.join(' ').trim()
+    if (!prompt) return fail(usage)
+    const mine = [...(this.startedBy.get(me.id) ?? [])].filter((id) => this.ptys?.has(id))
+    if (mine.length >= MAX_STARTED_PER_LEADER) {
+      return fail(`Você já tem ${mine.length} agentes rodando que criou. Pare um (spacepart parar <nome>) antes de criar outro.`)
+    }
+    const workspaceId = [...this.topologies.entries()].find(([, t]) => t === topology)?.[0]
+    if (!workspaceId) return fail('Workspace não encontrado.')
+    const requestId = crypto.randomUUID()
+    const result = await new Promise<AgentRequestResult>((resolve) => {
+      this.agentRequests.set(requestId, resolve)
+      setTimeout(
+        () => this.resolveAgentRequest(requestId, { error: 'A interface do CodingParty não respondeu.' }),
+        AGENT_REQUEST_TIMEOUT_MS
+      )
+      this.events.agentRequest({ requestId, workspaceId, leaderId: me.id, kind, title, role, cwd, prompt })
+    })
+    if ('error' in result) return fail(result.error)
+    const started = this.startedBy.get(me.id) ?? new Set<string>()
+    started.add(result.id)
+    this.startedBy.set(me.id, started)
+    return ok(
+      `Agente ${result.title} (${AGENT_LABELS[kind]}) criado e ligado a você (você manda nele), já com a tarefa. ` +
+        `Acompanhe com spacepart esperar ${cliName(result.title)} ou spacepart ler ${cliName(result.title)}.`
+    )
+  }
+
+  // Terminal ligado a mim (ou criado por mim) pelo nome
+  private linkedTerminal(me: TerminalInfo, topology: Topology, name: string | undefined): TerminalInfo | BusReply {
+    if (!name) return fail('Diga o nome do agente.')
+    const { terminals } = this.neighbors(me.id, topology)
+    const started = this.startedBy.get(me.id)
+    const pool = [...terminals, ...topology.terminals.filter((t) => started?.has(t.id) && !terminals.includes(t))]
+    const target = this.findByName(pool, name)
+    if (!target) {
+      return fail(
+        this.findByName(topology.terminals, name)
+          ? `"${name}" não está ligado a você. Ligue os dois terminais no canvas.`
+          : `Não existe terminal "${name}". Use "spacepart list" para ver quem está ligado a você.`
+      )
+    }
+    if (target.id === me.id) return fail('Esse é você.')
+    return target
+  }
+
+  private stateLine(t: TerminalInfo): string {
+    const state = this.ptys?.stateOf(t.id)
+    if (!state) return `${t.title} não está rodando.`
+    if (state === 'working') return `${t.title} está trabalhando.`
+    const reason = this.stopReason.get(t.id)
+    return reason === 'waiting'
+      ? `${t.title} parou e espera uma resposta (permissão ou pergunta); só a pessoa responde isso, no terminal dele.`
+      : reason === 'done'
+        ? `${t.title} terminou o turno.`
+        : `${t.title} está parado.`
+  }
+
+  private screenOf(t: TerminalInfo, lines: number): string {
+    const screen = this.ptys?.readScreen(t.id, lines)
+    return screen ? `Tela de ${t.title} (últimas linhas):\n${screen}` : ''
+  }
+
+  // spacepart ler <nome> [--linhas N]
+  private readAgent(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+    const linesAt = args.findIndex((a) => a === '--linhas' || a === '--lines')
+    const lines = linesAt >= 0 ? Math.min(200, Math.max(5, Number(args[linesAt + 1]) || SCREEN_LINES_DEFAULT)) : SCREEN_LINES_DEFAULT
+    const name = args.filter((_, i) => linesAt < 0 || (i !== linesAt && i !== linesAt + 1)).join(' ')
+    const target = this.linkedTerminal(me, topology, name)
+    if ('ok' in target) return target
+    if (!this.ptys?.has(target.id)) return fail(`${target.title} não está rodando.`)
+    return ok([this.stateLine(target), this.screenOf(target, lines)].filter(Boolean).join('\n\n'))
+  }
+
+  // spacepart esperar <nome> [--max segundos]: até ele terminar o turno, pedir uma resposta ou sair
+  private async waitAgent(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
+    const maxAt = args.findIndex((a) => a === '--max')
+    const maxS = maxAt >= 0 ? Math.min(WAIT_MAX_S, Math.max(5, Number(args[maxAt + 1]) || WAIT_DEFAULT_S)) : WAIT_DEFAULT_S
+    const name = args.filter((_, i) => maxAt < 0 || (i !== maxAt && i !== maxAt + 1)).join(' ')
+    const target = this.linkedTerminal(me, topology, name)
+    if ('ok' in target) return target
+    const ptys = this.ptys
+    if (!ptys?.has(target.id)) return fail(`${target.title} não está rodando.`)
+    const deadline = Date.now() + maxS * 1000
+    const settled = (): boolean => {
+      if (!ptys.has(target.id)) return true
+      if (ptys.stateOf(target.id) === 'working' || this.queues.has(target.id) || ptys.hasPendingPrompt(target.id)) return false
+      const since = Math.max(this.statusAt.get(target.id) ?? 0, ptys.lastOutputAt(target.id) ?? 0)
+      return this.stopReason.get(target.id) !== undefined || Date.now() - since >= SETTLED_MS
+    }
+    while (!settled()) {
+      if (Date.now() >= deadline) {
+        return ok([`Depois de ${maxS} s, ${target.title} ainda está trabalhando.`, this.screenOf(target, 20)].filter(Boolean).join('\n\n'))
+      }
+      await sleep(WAIT_POLL_MS)
+    }
+    return ok([this.stateLine(target), this.screenOf(target, SCREEN_LINES_DEFAULT)].filter(Boolean).join('\n\n'))
+  }
+
+  // spacepart parar <nome>: só quem você comanda (ligação "comanda") ou criou
+  private stopAgent(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+    const target = this.linkedTerminal(me, topology, args.join(' '))
+    if ('ok' in target) return target
+    const { subordinates } = this.neighbors(me.id, topology)
+    if (!subordinates.has(target.id) && !this.startedBy.get(me.id)?.has(target.id)) {
+      return fail(`Você só pode parar agentes em que manda (ligação de comando) ou que criou. ${target.title} não é um deles.`)
+    }
+    if (!this.ptys?.has(target.id)) return fail(`${target.title} já não está rodando.`)
+    this.ptys.stop(target.id)
+    return ok(`${target.title} foi parado. O nó continua no canvas; a pessoa pode reiniciar com ↻.`)
   }
 
   // ---------- Entrega ----------

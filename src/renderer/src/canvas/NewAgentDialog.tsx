@@ -7,7 +7,9 @@ import {
   type AgentKind,
   type ClaudeModel,
   type HostType,
-  type TerminalHost
+  type TerminalHost,
+  cloudSyncFolder,
+  cloudSyncWarning
 } from '@shared/ipc'
 import { defaultAgentTitle, useWorkspace, type AppNode } from '../store/workspace'
 import { AGENT_STYLE } from '../agents'
@@ -51,6 +53,7 @@ function NewAgentForm(): React.JSX.Element {
   // Distro do WSL, destino do SSH (usuario@servidor) ou nome do container
   const [hostValue, setHostValue] = useState('')
   const remote = hostType !== 'local'
+  const cloud = remote ? null : cloudSyncFolder(cwd)
   const hostMissing = (hostType === 'ssh' || hostType === 'docker') && !hostValue.trim()
 
   const pickFolder = async (): Promise<void> => {
@@ -231,6 +234,7 @@ function NewAgentForm(): React.JSX.Element {
               </button>
             )}
           </div>
+          {cloud && <span className="field__hint field__hint--warn">{cloudSyncWarning(cloud)}</span>}
         </label>
 
         <div className="dialog__actions">

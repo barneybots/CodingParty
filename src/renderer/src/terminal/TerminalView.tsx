@@ -6,7 +6,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import type { AgentKind, ClaudeModel, TerminalHost } from '@shared/ipc'
 import { Icon } from '../components/Icon'
 import { useThemeKey } from '../components/theme'
-import { takeReloading, useWorkspace } from '../store/workspace'
+import { takePendingPrompt, takeReloading, useWorkspace } from '../store/workspace'
 import { terminalTheme } from './xterm-theme'
 
 // Terminais abertos, para depuração e para a verificação automática (tests/e2e) lerem o texto:
@@ -120,6 +120,8 @@ interface Props {
   host?: TerminalHost
   // Continuar a última conversa do agente (ao reabrir o app)
   resume?: boolean
+  // Outro agente do mesmo tipo na mesma pasta (o OpenCode sem conversa anotada não retoma)
+  sharesFolder?: boolean
   model?: ClaudeModel
   fontSize: number
   // Fonte do terminal (nome); sem ela, a fonte mono do tema
@@ -143,6 +145,7 @@ export function TerminalView({
   roleId,
   host,
   resume,
+  sharesFolder,
   model,
   fontSize,
   fontFamily,
@@ -157,8 +160,8 @@ export function TerminalView({
   const fitRef = useRef<FitAddon | null>(null)
   const unloaded = useWorkspace((s) => s.nodes.some((n) => n.id === id && n.type === 'terminal' && n.data.unloaded === true))
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
-  const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, model, fontSize, fontFamily })
-  latest.current = { onExit, onFocus, onCols, roleId, host, resume, model, fontSize, fontFamily }
+  const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, sharesFolder, model, fontSize, fontFamily })
+  latest.current = { onExit, onFocus, onCols, roleId, host, resume, sharesFolder, model, fontSize, fontFamily }
 
   useEffect(() => {
     // Descarregado: sem processo nem tela até a pessoa pedir de volta
@@ -272,6 +275,8 @@ export function TerminalView({
         roleId: latest.current.roleId,
         host: latest.current.host,
         resume: takeReloading(id) || latest.current.resume,
+        sharesFolder: latest.current.sharesFolder,
+        prompt: takePendingPrompt(id),
         model: latest.current.model,
         cols: term.cols,
         rows: term.rows
