@@ -59,6 +59,9 @@ export function Sidebar(): React.JSX.Element | null {
           <Icon name="layers" size={15} />
         </button>
         <span className="node-spacer" />
+        <button className="icon-button" aria-label="Parar tudo e sair" data-tip="Parar tudo e sair" data-tip-pos="top" onClick={() => void window.spacepart.window.control('quit')}>
+          <Icon name="power" size={15} />
+        </button>
         <button className="icon-button" aria-label="Prompts salvos" data-tip="Prompts salvos" data-tip-pos="top" onClick={() => useWorkspace.getState().setPromptsDialogOpen(true)}>
           <Icon name="sparkles" size={15} />
         </button>

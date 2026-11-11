@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import os from 'node:os'
@@ -7,6 +7,7 @@ import { app } from 'electron'
 import type { ComfyStatus } from '@shared/ipc'
 import { baseUrl, comfyStatus } from './comfy'
 import { logDir, writeLog } from './log'
+import { stopChildTree } from './stop-child'
 
 // Liga o ComfyUI sozinho quando um gerador precisa dele, para ninguém ter que abrir nada.
 // Usa a versão portátil para Windows (python_embeded + ComfyUI\main.py): a pasta das
@@ -68,6 +69,7 @@ export interface LauncherPrefs {
 }
 
 export class ComfyLauncher {
+  private stopped = false
   private child?: ChildProcess
   private starting?: Promise<ComfyStatus>
   private tail: string[] = []
@@ -119,16 +121,16 @@ export class ComfyLauncher {
   }
 
   stop(): void {
+    this.stopped = true
     const child = this.child
-    if (!child?.pid) return
     this.child = undefined
     // O main.py abre outros processos: derruba a árvore inteira
-    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+    stopChildTree(child)
   }
 
   private canStart(url: string): boolean {
     const p = this.prefs()
-    return p.comfyAutoStart && localPort(url) !== undefined && findComfyInstall(p.comfyPath) !== undefined
+    return !this.stopped && p.comfyAutoStart && localPort(url) !== undefined && findComfyInstall(p.comfyPath) !== undefined
   }
 
   private async start(url: string): Promise<ComfyStatus> {

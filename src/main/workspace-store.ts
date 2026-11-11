@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
-import type { WorkspaceBackup, WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
+import type { BoardNodeData, BoardUpdate, WorkspaceBackup, WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
 import { getCurrentWorkspaceId, setCurrentWorkspaceId } from './app-settings'
 
 // Um arquivo JSON por workspace em %APPDATA%\CodingParty\workspaces\<id>.json.
@@ -11,6 +11,42 @@ import { getCurrentWorkspaceId, setCurrentWorkspaceId } from './app-settings'
 
 const dir = (): string => join(app.getPath('userData'), 'workspaces')
 const fileFor = (id: string): string => join(dir(), `${id}.json`)
+const progressDir = (): string => join(dir(), 'progresso')
+const progressFile = (id: string): string => join(progressDir(), `${id}.json`)
+
+type BoardProgress = Pick<BoardNodeData, 'tasks' | 'nextId'>
+
+function readProgress(id: string): Record<string, BoardProgress> {
+  const file = progressFile(id)
+  return existsSync(file) ? readJson<Record<string, BoardProgress>>(file) : {}
+}
+
+function writeProgress(id: string, progress: Record<string, BoardProgress>): void {
+  mkdirSync(progressDir(), { recursive: true })
+  const file = progressFile(id)
+  const tmp = `${file}.tmp`
+  writeFileSync(tmp, JSON.stringify(progress), 'utf8')
+  renameSync(tmp, file)
+}
+
+// O despacho depende deste checkpoint, inclusive quando o workspace não está aberto.
+export function saveBoardProgress({ workspaceId, boardId, data }: BoardUpdate): void {
+  assertId(workspaceId)
+  writeProgress(workspaceId, {
+    ...readProgress(workspaceId),
+    [boardId]: { tasks: data.tasks, nextId: data.nextId }
+  })
+}
+
+function withBoardProgress(id: string, ws: WorkspaceFile): WorkspaceFile {
+  const progress = readProgress(id)
+  return {
+    ...ws,
+    nodes: ws.nodes.map((node) => node.type === 'board' && Object.hasOwn(progress, node.id)
+      ? { ...node, data: { ...node.data, ...progress[node.id] } }
+      : node)
+  }
+}
 
 const VALID_ID = /^[\w-]+$/
 
@@ -31,10 +67,10 @@ export function loadWorkspace(id: string): WorkspaceFile | null {
   assertId(id)
   const file = fileFor(id)
   if (!existsSync(file)) return null
+  let data: WorkspaceFile
   try {
-    const data = readJson<WorkspaceFile>(file)
+    data = readJson<WorkspaceFile>(file)
     if (data.version !== 1) throw new Error(`versão desconhecida: ${data.version}`)
-    return data
   } catch (err) {
     // Guarda o arquivo ilegível (com outra extensão, para não aparecer na lista)
     // antes que o salvamento automático grave por cima.
@@ -43,13 +79,14 @@ export function loadWorkspace(id: string): WorkspaceFile | null {
     console.error(`Workspace ilegível, guardado em ${backup}:`, err)
     return null
   }
+  return withBoardProgress(id, data)
 }
 
 // Lê sem efeitos colaterais (não vira backup se estiver ilegível).
 export function peekWorkspace(id: string): WorkspaceFile | null {
   assertId(id)
   try {
-    return readJson<WorkspaceFile>(fileFor(id))
+    return withBoardProgress(id, readJson<WorkspaceFile>(fileFor(id)))
   } catch {
     return null
   }
@@ -66,6 +103,7 @@ const RETRY_DELAYS_MS = [30, 80, 200, 500, 1000]
 let saveSeq = 0
 const written = new Map<string, number>()
 const queued = new Map<string, { ws: WorkspaceFile; seq: number }>()
+const writing = new Map<string, { ws: WorkspaceFile; seq: number }>()
 const chains = new Map<string, Promise<void>>()
 
 const isRetryable = (err: unknown): boolean => RETRY_CODES.has((err as NodeJS.ErrnoException).code ?? '')
@@ -82,7 +120,13 @@ export function saveWorkspace(id: string, ws: WorkspaceFile): Promise<void> {
     .then(async () => {
       const next = queued.get(id)
       queued.delete(id)
-      if (next && !stale(id, next.seq)) await writeAtomic(id, next.ws, next.seq)
+      if (!next || stale(id, next.seq)) return
+      writing.set(id, next)
+      try {
+        await writeAtomic(id, next.ws, next.seq)
+      } finally {
+        writing.delete(id)
+      }
     })
   chains.set(id, run)
   const done = (): void => {
@@ -96,13 +140,13 @@ async function writeAtomic(id: string, ws: WorkspaceFile, seq: number): Promise<
   await mkdir(dir(), { recursive: true })
   backupOncePerDay(id)
   const tmp = `${fileFor(id)}.${seq}.tmp`
-  await writeFile(tmp, JSON.stringify(ws, null, 2), 'utf8')
+  await writeFile(tmp, JSON.stringify(withBoardProgress(id, ws), null, 2), 'utf8')
   try {
     for (let attempt = 0; ; attempt++) {
       // Uma gravação mais nova (a do fechamento do app) já foi para o disco
       if (stale(id, seq)) return
       try {
-        await rename(tmp, fileFor(id))
+        renameSync(tmp, fileFor(id))
         written.set(id, seq)
         return
       } catch (err) {
@@ -124,7 +168,7 @@ export function saveWorkspaceSync(id: string, ws: WorkspaceFile): void {
   queued.delete(id)
   backupOncePerDay(id)
   const tmp = `${fileFor(id)}.${seq}.tmp`
-  writeFileSync(tmp, JSON.stringify(ws, null, 2), 'utf8')
+  writeFileSync(tmp, JSON.stringify(withBoardProgress(id, ws), null, 2), 'utf8')
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -139,6 +183,21 @@ export function saveWorkspaceSync(id: string, ws: WorkspaceFile): void {
   } finally {
     rmSync(tmp, { force: true })
   }
+}
+
+// Usa a versão mais recente disponível, inclusive durante o fechamento de outro workspace.
+export function withUnloadedTerminals(ws: WorkspaceFile, terminals?: ReadonlySet<string>): WorkspaceFile {
+  if (!terminals?.size) return ws
+  const nodes = ws.nodes.map((node) => node.type === 'terminal' && terminals.has(node.id)
+    ? { ...node, data: { ...node.data, unloaded: true } }
+    : node)
+  return { ...ws, nodes }
+}
+
+export function pauseWorkspaceTerminals(id: string, terminals: ReadonlySet<string>): void {
+  const inFlight = writing.get(id)
+  const ws = queued.get(id)?.ws ?? (inFlight && !stale(id, inFlight.seq) ? inFlight.ws : peekWorkspace(id))
+  if (ws) saveWorkspaceSync(id, withUnloadedTerminals(ws, terminals))
 }
 
 // Temporários que sobraram de uma gravação interrompida (o app fechou ou caiu no meio)
@@ -206,8 +265,19 @@ export function restoreBackup(id: string, name: string): WorkspaceFile {
   if (data.version !== 1) throw new Error(`versão desconhecida: ${data.version}`)
   if (existsSync(fileFor(id))) {
     mkdirSync(backupDir(id), { recursive: true })
-    copyFileSync(fileFor(id), join(backupDir(id), `${BEFORE_RESTORE}.json`))
+    const current = withBoardProgress(id, readJson<WorkspaceFile>(fileFor(id)))
+    writeFileSync(join(backupDir(id), `${BEFORE_RESTORE}.json`), JSON.stringify(current, null, 2), 'utf8')
   }
+  const progress: Record<string, BoardProgress> = Object.create(null)
+  for (const node of data.nodes) {
+    if (node.type !== 'board') continue
+    const board = node.data as BoardNodeData
+    for (const task of board.tasks) {
+      if (task.attempt && task.attempt.state !== 'manual') task.attempt.state = 'uncertain'
+    }
+    progress[node.id] = { tasks: board.tasks, nextId: board.nextId }
+  }
+  writeProgress(id, progress)
   return data
 }
 

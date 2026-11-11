@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
-import type { BoardAction, BoardTask, FlowStage } from '@shared/ipc'
+import { EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardTask, type FlowStage } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
@@ -84,7 +84,7 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
               </header>
               <div className="board-col__tasks">
                 {tasks.map((t) => (
-                  <TaskCard key={t.id} task={t} stage={stage} terminals={terminals} act={act} />
+                  <TaskCard key={t.id} boardId={id} task={t} stage={stage} terminals={terminals} act={act} />
                 ))}
                 {i === 0 && <NewTask onCreate={(title) => act({ type: 'create', title, stage: stage.id })} />}
               </div>
@@ -97,21 +97,59 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
 })
 
 function TaskCard({
+  boardId,
   task,
   stage,
   terminals,
   act
 }: {
+  boardId: string
   task: BoardTask
   stage: FlowStage
   terminals: TerminalFlowNode[]
   act(a: BoardAction): void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const cardRef = useRef<HTMLElement>(null)
+  const target = useWorkspace((s) => s.attentionTarget?.workspaceId === s.workspaceId &&
+    s.attentionTarget.nodeId === boardId && s.attentionTarget.taskId === task.id ? s.attentionTarget : null)
   const [menu, setMenu] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState('')
+  const execution = task.execution
+  const draft = Boolean(execution && !execution.startedAt)
+  const start = async (): Promise<void> => {
+    if (!execution || starting) return
+    setStarting(true)
+    setStartError('')
+    try {
+      await window.spacepart.bus.startExecution(useWorkspace.getState().workspaceId, boardId, execution.id)
+    } catch (error) {
+      setStartError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setStarting(false)
+    }
+  }
   const menuRef = useRef<HTMLDivElement>(null)
-  const assignee = terminals.find((t) => t.id === task.assignee)
+  const assignee = terminals.find((t) => t.id === (task.assignee ?? (draft ? stage.owner : undefined)))
+  const holder = task.attempt?.holder
+  const holderStatus = useWorkspace((s) => holder ? s.status[holder] : undefined)
+  const waitingForUser = useWorkspace((s) => holder ? s.stopReason[holder] === 'waiting' : false)
+  let deliveryLabel: string | undefined = draft ? 'Rascunho' : task.attempt && TASK_ATTEMPT_LABELS[task.attempt.state]
+  if (task.attempt?.state === 'pending') {
+    if (terminals.find((t) => t.id === holder)?.data.unloaded) deliveryLabel = 'Agente descarregado'
+    else if (waitingForUser) deliveryLabel = 'Agente aguarda sua resposta'
+    else if (holderStatus === 'working') deliveryLabel = 'Agente ocupado'
+  }
   const last = task.log.at(-1)
+  const returned = Boolean(task.returned && task.attempt?.state !== 'accepted')
+  const uncertain = task.attempt?.state === 'uncertain'
+
+  useEffect(() => {
+    if (!target) return
+    setOpen(true)
+    cardRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [target])
 
   useEffect(() => {
     if (!menu) return
@@ -124,13 +162,22 @@ function TaskCard({
 
   return (
     <article
-      className={`task-card${open ? ' is-open' : ''}`}
+      ref={cardRef}
+      data-task-id={task.id}
+      className={`task-card${open ? ' is-open' : ''}${returned || uncertain ? ' task-card--attention' : ''}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, String(task.id))
         e.dataTransfer.effectAllowed = 'move'
       }}
       onClick={() => setOpen((o) => !o)}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault()
+          setOpen((value) => !value)
+        }
+      }}
       title="Arraste para outra etapa · clique para ver o histórico"
     >
       <div className="task-card__top">
@@ -142,6 +189,14 @@ function TaskCard({
           </button>
           {menu && (
             <div className="menu task-card__list">
+              {(task.attempt?.state === 'sent' || task.attempt?.state === 'uncertain') && (
+                <button className="menu__item" onClick={() => {
+                  act({ type: 'retry', taskId: task.id })
+                  setMenu(false)
+                }}>
+                  Reenviar com nova tentativa
+                </button>
+              )}
               <div className="menu__label">Passar para</div>
               {terminals.map((t) => (
                 <button
@@ -174,12 +229,17 @@ function TaskCard({
           )}
         </div>
       </div>
+      {(deliveryLabel || returned) && (
+        <div className="task-card__last" title={uncertain ? 'Confira o terminal antes de reenviar.' : task.returned?.reason}>
+          {returned && <strong>Devolvida · </strong>}{deliveryLabel ?? stage.name}
+        </div>
+      )}
       {assignee && (
         <span className="task-card__assignee" style={{ '--agent-color': AGENT_STYLE[assignee.data.kind].color } as React.CSSProperties}>
           com {assignee.data.title}
         </span>
       )}
-      {!open && last && (
+      {!open && last && (!execution || execution.report !== 'result') && (
         <div className="task-card__last">
           {last.who}: {last.text}
         </div>
@@ -187,16 +247,40 @@ function TaskCard({
       {open && (
         <div className="task-card__detail">
           {task.detail && <p>{task.detail}</p>}
-          <ol>
-            {task.log.map((l, i) => (
-              <li key={i}>
-                <time>{new Date(l.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time> {l.who}: {l.text}
-              </li>
-            ))}
-          </ol>
+          {execution?.criteria && <p><strong>Critérios de aceite</strong><br />{execution.criteria}</p>}
+          {execution && <p className="task-card__last">{draft ? 'Execução planejada' : 'Execução'} · {EXECUTION_REPORT_LABELS[execution.report]}</p>}
+          {draft && (
+            <div className="execution-card__actions" onClick={(event) => event.stopPropagation()}>
+              <button type="button" className="button button--primary" onClick={() => void start()} disabled={starting}>
+                {starting ? 'Iniciando…' : 'Iniciar execução'}
+              </button>
+              {startError && <p role="alert">{startError}</p>}
+            </div>
+          )}
+          {execution && execution.report !== 'detail' ? (
+            <>
+              {last && <p><strong>{last.who}</strong> · {last.text}</p>}
+              <details onClick={(event) => event.stopPropagation()}>
+                <summary>Ver histórico completo</summary>
+                <TaskHistory task={task} />
+              </details>
+            </>
+          ) : <TaskHistory task={task} />}
         </div>
       )}
     </article>
+  )
+}
+
+function TaskHistory({ task }: { task: BoardTask }): React.JSX.Element {
+  return (
+    <ol>
+      {task.log.map((entry, index) => (
+        <li key={index}>
+          <time>{new Date(entry.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time> {entry.who}: {entry.text}
+        </li>
+      ))}
+    </ol>
   )
 }
 

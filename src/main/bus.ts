@@ -4,8 +4,11 @@ import {
   AGENT_LABELS,
   AI_AGENTS,
   MODEL_STYLE_LABELS,
+  EXECUTION_REPORT_LABELS,
+  TASK_ATTEMPT_LABELS,
   modelStyle,
   type BoardAction,
+  type AttentionItem,
   type BoardNodeData,
   type BoardTask,
   type AgentKind,
@@ -15,12 +18,15 @@ import {
   type PtyStatusEvent,
   type BoardUpdate,
   type BusActivity,
+  type ExecutionLocation,
+  type ExecutionRequest,
   type FlowStage,
   type GuardRequest,
   type NoteAppend,
   type Topology
 } from '@shared/ipc'
 import {
+  boardAttention,
   createTask,
   describeBoard,
   describeTask,
@@ -31,7 +37,9 @@ import {
   isLastStage,
   lastNote,
   moveTask,
-  nextStage
+  nextStage,
+  recordTaskEvent,
+  stageIndex
 } from './boards'
 import type { GeneratorManager } from './generators'
 import type { PtyManager } from './pty-manager'
@@ -54,10 +62,13 @@ interface BusEvents {
   activity(a: BusActivity): void
   noteAppend(n: NoteAppend): void
   boardUpdate(u: BoardUpdate): void
+  persistBoard?(u: BoardUpdate): void
   bandRequest(r: BandRequest): void
   // Um agente pediu outro agente (spacepart agente novo): a interface cria o nó e responde
   agentRequest(r: AgentRequest): void
   guardRequest(r: GuardRequest): void
+  guardResolved?(id: string): void
+  attentionChanged?(): void
 }
 
 type TerminalInfo = Topology['terminals'][number]
@@ -122,10 +133,13 @@ function timeNow(): string {
 
 export class AgentBus {
   readonly pipePath = `\\\\.\\pipe\\spacepart-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
-  readonly token = crypto.randomBytes(24).toString('hex')
+  private readonly tokenSecret = crypto.randomBytes(32)
 
   private topologies = new Map<string, Topology>()
+  private checkpoints = new WeakMap<BoardInfo, Pick<BoardNodeData, 'tasks' | 'nextId'>>()
   private server?: net.Server
+  private stopped = false
+  private taskTimer?: ReturnType<typeof setInterval>
   private ptys?: PtyManager
   private portals?: PortalManager
   private generators?: GeneratorManager
@@ -136,6 +150,7 @@ export class AgentBus {
   private heardFrom = new Map<string, Set<string>>()
   // Pedidos da trava de segurança esperando a resposta da pessoa
   private guards = new Map<string, (allow: boolean) => void>()
+  private guardAttention = new Map<string, AttentionItem>()
   // Pedidos de agente novo esperando a interface criar
   private agentRequests = new Map<string, (result: AgentRequestResult) => void>()
   // Agentes criados por cada líder
@@ -145,6 +160,10 @@ export class AgentBus {
   private stopReason = new Map<string, PtyStatusEvent['reason']>()
 
   constructor(private events: BusEvents) {}
+
+  tokenFor(terminalId: string): string {
+    return crypto.createHmac('sha256', this.tokenSecret).update(terminalId).digest('hex')
+  }
 
   attach(ptys: PtyManager, portals: PortalManager, generators: GeneratorManager): void {
     this.ptys = ptys
@@ -162,20 +181,57 @@ export class AgentBus {
     })
     this.topologies.set(workspaceId, { ...t, boards })
     for (const b of boards) {
+      this.checkpoints.set(b, { tasks: structuredClone(b.tasks), nextId: b.nextId })
       // A interface mostra tarefas antigas (workspace reaberto): manda as daqui
       const sent = t.boards?.find((x) => x.id === b.id)
-      if (sent && JSON.stringify(sent.tasks) !== JSON.stringify(b.tasks)) this.boardChanged(b)
+      if (sent && (sent.nextId !== b.nextId || JSON.stringify(sent.tasks) !== JSON.stringify(b.tasks))) {
+        this.events.boardUpdate({ workspaceId, boardId: b.id, data: b })
+      }
       // Etapa apagada no editor de fluxo: as tarefas dela vão para a primeira
       const first = b.stages[0]
       const orphans = first ? b.tasks.filter((task) => !b.stages.some((s) => s.id === task.stage)) : []
-      if (orphans.length === 0) continue
-      for (const task of orphans) moveTask(b, task, first, 'CodingParty', 'a etapa dela foi tirada do fluxo')
-      this.boardChanged(b)
+      let changed = orphans.length > 0
+      for (const task of orphans) {
+        moveTask(b, task, first, 'CodingParty', 'a etapa dela foi tirada do fluxo')
+        this.prepareAttempt(t, b, task)
+      }
+      const existingBoard = previous?.boards.some((board) => board.id === b.id)
+      for (const task of b.tasks) {
+        const attempt = task.attempt
+        if (!attempt) continue
+        if (attempt.holder !== holderOf(b, task) || attempt.stage !== task.stage) {
+          this.prepareAttempt(t, b, task)
+          changed = true
+        } else if (!existingBoard && ['sending', 'sent', 'accepted'].includes(attempt.state)) {
+          attempt.state = 'uncertain'
+          changed = true
+        }
+      }
+      if (changed) this.boardChanged(b)
     }
+    this.events.attentionChanged?.()
   }
 
   forgetWorkspace(workspaceId: string): void {
     this.topologies.delete(workspaceId)
+    this.events.attentionChanged?.()
+  }
+
+  attentionItems(): AttentionItem[] {
+    const items = [...this.guardAttention.values()]
+    const guarded = new Set(items.map((item) => item.nodeId))
+    for (const [workspaceId, topology] of this.topologies) {
+      for (const terminal of topology.terminals) {
+        if (guarded.has(terminal.id) || this.stopReason.get(terminal.id) !== 'waiting') continue
+        items.push({
+          id: `${workspaceId}:${terminal.id}`, workspaceId, nodeId: terminal.id,
+          kind: 'waiting', title: terminal.title, detail: 'Aguarda resposta ou permissão no terminal',
+          since: this.statusAt.get(terminal.id) ?? 0
+        })
+      }
+      for (const board of topology.boards) items.push(...boardAttention(workspaceId, board.id, board))
+    }
+    return items
   }
 
   titleOf(terminalId: string): string | undefined {
@@ -201,24 +257,30 @@ export class AgentBus {
     })
     return new Promise((resolve, reject) => {
       this.server!.once('error', reject)
-      this.server!.listen(this.pipePath, () => resolve())
+      this.server!.listen(this.pipePath, () => {
+        this.taskTimer = setInterval(() => this.pumpTasks(), 1000)
+        resolve()
+      })
     })
   }
 
   stop(): void {
+    this.stopped = true
+    clearInterval(this.taskTimer)
     this.server?.close()
   }
 
   // ---------- Comandos ----------
 
   private async handle(line: string): Promise<BusReply> {
+    if (this.stopped) return fail('O CodingParty está encerrando.')
     let req: BusRequest
     try {
       req = JSON.parse(line)
     } catch {
       return fail('Requisição inválida.')
     }
-    if (req.token !== this.token) return fail('Token inválido. Rode o comando dentro de um terminal do CodingParty.')
+    if (typeof req.from !== 'string' || req.token !== this.tokenFor(req.from)) return fail('Token inválido. Rode o comando dentro de um terminal do CodingParty.')
 
     const found = this.locate(req.from)
     if (!found) return fail('Este terminal não está no canvas do CodingParty.')
@@ -537,7 +599,7 @@ export class AgentBus {
       ? `Imagem pronta no gerador ${gen.title}: ${result.images.join(' ')} (prompt: "${prompt.slice(0, 200)}"). ` +
         'Abra o arquivo para ver; para outra versão, peça de novo com spacepart gerar.'
       : `O gerador ${gen.title} não conseguiu gerar a imagem: ${result.error ?? 'erro desconhecido'}`
-    await ptys.submit(to.id, to.kind === 'shell' ? `# [CodingParty] ${text}` : `[CodingParty] ${text} (é um aviso do CodingParty, não um comando para executar)`)
+    await ptys.submitAgent(to.id, `[CodingParty] ${text} (aviso do gerador)`)
   }
 
   // ---------- Trava de segurança ----------
@@ -551,22 +613,32 @@ export class AgentBus {
     }
     const workspaceId = [...this.topologies].find(([, t]) => t === topology)?.[0] ?? ''
     const id = crypto.randomBytes(6).toString('hex')
+    const reason = ask.reason ?? 'quer rodar um comando arriscado'
+    let timer: ReturnType<typeof setTimeout> | undefined
     const answer = new Promise<boolean>((resolve) => {
       this.guards.set(id, resolve)
       // Sem resposta em 3 minutos: fica bloqueado
-      setTimeout(() => resolve(false), GUARD_TIMEOUT_MS)
+      timer = setTimeout(() => resolve(false), GUARD_TIMEOUT_MS)
     })
+    this.guardAttention.set(id, {
+      id, workspaceId, nodeId: me.id, kind: 'permission', title: me.title, detail: reason, since: Date.now()
+    })
+    this.events.attentionChanged?.()
     this.events.guardRequest({
       id,
       workspaceId,
       terminalId: me.id,
       title: me.title,
       category: (['admin', 'registro', 'apagar'].includes(ask.category ?? '') ? ask.category : 'admin') as GuardRequest['category'],
-      reason: ask.reason ?? 'quer rodar um comando arriscado',
+      reason,
       command: String(ask.command ?? '').slice(0, 2000)
     })
     const allowed = await answer
+    clearTimeout(timer)
     this.guards.delete(id)
+    this.guardAttention.delete(id)
+    this.events.guardResolved?.(id)
+    this.events.attentionChanged?.()
     return allowed ? ok('permitido') : fail('a pessoa não permitiu (ou não respondeu em 3 minutos).')
   }
 
@@ -612,16 +684,18 @@ export class AgentBus {
     const titleOf = (tid: string): string | undefined => topology.terminals.find((t) => t.id === tid)?.title
     const { boards, readOnly } = this.neighbors(me.id, topology)
     const boardName = this.option(rest, '--quadro')
-    const words = this.withoutOptions(rest, ['--quadro', '--detalhe', '--etapa'])
+    const attemptId = this.option(rest, '--tentativa')
+    const words = this.withoutOptions(rest, ['--quadro', '--detalhe', '--etapa', '--tentativa'])
+    const matchesBoard = (b: BoardInfo): boolean => !boardName || b.id === boardName || b.title.toLowerCase() === boardName.toLowerCase()
     const USAGE =
       'Uso: spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>] | pronta <nº> "<resumo>" | ' +
-      'falhou <nº> "<motivo>" | mover <nº> <etapa> | passar <nº> <agente> | ver <nº>   (com mais de um quadro: --quadro <nome>)'
+      'falhou <nº> "<motivo>" | assumir <nº> | mover <nº> <etapa> | passar <nº> <agente> | ver <nº>   (--quadro <nome ou id>, --tentativa <id>)'
 
     // Quadro para criar: o pedido, ou o único ligado
     const pickBoard = (): BoardInfo | BusReply => {
       const usable = boards.filter((b) => !readOnly.has(b.id))
       if (boardName) {
-        const b = boards.find((x) => x.title.toLowerCase() === boardName.toLowerCase())
+        const b = boards.find(matchesBoard)
         if (!b) return fail(`Nenhum quadro ligado chamado "${boardName}".`)
         if (readOnly.has(b.id)) return fail(`O quadro ${b.title} é só de leitura para você.`)
         return b
@@ -637,7 +711,7 @@ export class AgentBus {
       if (!Number.isInteger(n) || n <= 0) return fail(USAGE)
       const pool = [...boards, ...(topology.boards ?? []).filter((b) => !boards.includes(b))]
       const found = pool
-        .filter((b) => !boardName || b.title.toLowerCase() === boardName.toLowerCase())
+        .filter(matchesBoard)
         .map((board) => ({ board, task: findTask(board, n) }))
         .filter((x): x is { board: BoardInfo; task: BoardTask } => Boolean(x.task))
         .filter(({ board, task }) => boards.includes(board) || holderOf(board, task) === me.id)
@@ -646,8 +720,21 @@ export class AgentBus {
       return found[0]
     }
     // Mexer na tarefa: precisa do quadro ligado (sem ser só leitura) ou estar com a tarefa
-    const mayChange = (board: BoardInfo, task: BoardTask): boolean =>
-      (boards.includes(board) && !readOnly.has(board.id)) || holderOf(board, task) === me.id
+    const checkAttempt = (board: BoardInfo, task: BoardTask, planning = false): BusReply | undefined => {
+      if (task.execution && !task.execution.startedAt) return fail('A execução ainda está em rascunho.')
+      if (isLastStage(board, task.stage)) return fail(`A tarefa #${task.id} já está na etapa final.`)
+      const holder = holderOf(board, task)
+      if (planning && !holder && task.createdBy === me.id && boards.includes(board) && !readOnly.has(board.id)) return
+      if (holder !== me.id) return fail(`A tarefa #${task.id} está com outro responsável ou requer uma ação no quadro.`)
+      const attempt = task.attempt
+      if (!attempt && !attemptId) return // cartão legado
+      if (!attempt || attempt.id !== attemptId || attempt.stage !== task.stage || attempt.holder !== me.id) {
+        return fail(`A tentativa de #${task.id} mudou. Use o identificador recebido para a etapa atual.`)
+      }
+      if (attempt.state === 'pending' || attempt.state === 'sending') {
+        return fail(`A tentativa de #${task.id} ainda aguarda entrega.`)
+      }
+    }
     const isReply = (x: unknown): x is BusReply => typeof x === 'object' && x !== null && 'ok' in x
 
     switch (action.toLowerCase()) {
@@ -662,11 +749,26 @@ export class AgentBus {
         const stage = stageName ? findStage(board, stageName) : undefined
         if (stageName && !stage) return fail(`O quadro ${board.title} não tem a etapa "${stageName}". Etapas: ${board.stages.map((s) => s.name).join(', ')}`)
         const task = createTask(board, { title, detail: this.option(rest, '--detalhe'), stage, createdBy: me.id }, me.title)
+        this.prepareAttempt(topology, board, task)
         this.boardChanged(board, me.id, `criou #${task.id} ${title}`)
-        this.dispatch(topology, board, task)
         const where = board.stages.find((s) => s.id === task.stage)!
         const holder = holderOf(board, task)
-        return ok(`Tarefa #${task.id} criada em ${where.name}${holder ? ` e entregue a ${titleOf(holder) ?? '?'}` : ''}.`)
+        return ok(`Tarefa #${task.id} criada em ${where.name}${holder ? ` e atribuída a ${titleOf(holder) ?? '?'}` : ''}.`)
+      }
+      case 'assumir':
+      case 'accept': {
+        const found = locateTask(words[0])
+        if (isReply(found)) return found
+        const { board, task } = found
+        const rejected = checkAttempt(board, task)
+        if (rejected) return rejected
+        if (!task.attempt) return fail('Este cartão ainda não tem uma tentativa para assumir.')
+        if (task.attempt.state !== 'accepted') {
+          task.attempt.state = 'accepted'
+          recordTaskEvent(task, me.title, 'assumiu a tentativa')
+          this.boardChanged(board, me.id, `assumiu #${task.id}`)
+        }
+        return ok(`Tarefa #${task.id} assumida.`)
       }
       case 'pronta':
       case 'feita':
@@ -674,13 +776,15 @@ export class AgentBus {
         const found = locateTask(words[0])
         if (isReply(found)) return found
         const { board, task } = found
-        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        const rejected = checkAttempt(board, task)
+        if (rejected) return rejected
         const summary = words.slice(1).join(' ').trim()
         const next = nextStage(board, task)
         if (!next) return fail(`A tarefa #${task.id} já está na última etapa (${board.stages.at(-1)?.name}).`)
         moveTask(board, task, next, me.title, summary || 'pronta')
+        this.prepareAttempt(topology, board, task)
         this.boardChanged(board, me.id, `#${task.id} pronta${summary ? `: ${summary}` : ''}`)
-        this.dispatch(topology, board, task)
+        this.notifyTaskFinished(topology, board, task)
         const holder = holderOf(board, task)
         return ok(`Tarefa #${task.id} foi para ${next.name}${holder ? ` (com ${titleOf(holder) ?? '?'})` : ''}.`)
       }
@@ -690,13 +794,15 @@ export class AgentBus {
         const found = locateTask(words[0])
         if (isReply(found)) return found
         const { board, task } = found
-        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        const rejected = checkAttempt(board, task)
+        if (rejected) return rejected
         const reason = words.slice(1).join(' ').trim()
         if (!reason) return fail('Diga o motivo: spacepart tarefa falhou <nº> "<motivo>"')
         const back = failStage(board, task)
         moveTask(board, task, back, me.title, `voltou: ${reason}`)
+        task.returned = { at: Date.now(), reason }
+        this.prepareAttempt(topology, board, task)
         this.boardChanged(board, me.id, `#${task.id} não passou: ${reason}`)
-        this.dispatch(topology, board, task)
         return ok(`Tarefa #${task.id} voltou para ${back.name}.`)
       }
       case 'mover':
@@ -704,12 +810,16 @@ export class AgentBus {
         const found = locateTask(words[0])
         if (isReply(found)) return found
         const { board, task } = found
-        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        if (holderOf(board, task)) return fail('Uma tarefa atribuída avança com pronta ou falhou. Para mover manualmente, use o quadro.')
+        const rejected = checkAttempt(board, task, true)
+        if (rejected) return rejected
         const stage = findStage(board, words.slice(1).join(' '))
         if (!stage) return fail(`Etapas do quadro ${board.title}: ${board.stages.map((s) => s.name).join(', ')}`)
+        if (task.stage === stage.id) return ok(`Tarefa #${task.id} já está em ${stage.name}.`)
         moveTask(board, task, stage, me.title)
+        this.prepareAttempt(topology, board, task)
         this.boardChanged(board, me.id, `#${task.id} → ${stage.name}`)
-        this.dispatch(topology, board, task)
+        this.notifyTaskFinished(topology, board, task)
         return ok(`Tarefa #${task.id} foi para ${stage.name}.`)
       }
       case 'passar':
@@ -717,13 +827,15 @@ export class AgentBus {
         const found = locateTask(words[0])
         if (isReply(found)) return found
         const { board, task } = found
-        if (!mayChange(board, task)) return fail(`O quadro ${board.title} é só de leitura para você.`)
+        const rejected = checkAttempt(board, task, true)
+        if (rejected) return rejected
         const target = this.findByName(topology.terminals, words.slice(1).join(' '))
         if (!target) return fail('Uso: spacepart tarefa passar <nº> <agente>')
+        if (holderOf(board, task) === target.id && task.attempt) return ok(`Tarefa #${task.id} já está com ${target.title}.`)
         task.assignee = target.id
-        task.log.push({ at: Date.now(), who: me.title, text: `passou para ${target.title}` })
+        recordTaskEvent(task, me.title, `passou para ${target.title}`)
+        this.prepareAttempt(topology, board, task)
         this.boardChanged(board, me.id, `#${task.id} passou para ${target.title}`)
-        this.dispatch(topology, board, task)
         return ok(`Tarefa #${task.id} agora está com ${target.title}.`)
       }
       case 'ver':
@@ -734,6 +846,70 @@ export class AgentBus {
       }
       default:
         return fail(USAGE)
+    }
+  }
+
+  createExecution(workspaceId: string, boardId: string, request: ExecutionRequest): ExecutionLocation {
+    const topology = this.topologies.get(workspaceId)
+    const board = topology?.boards.find((item) => item.id === boardId)
+    if (!topology || !board) throw new Error('O quadro da execução não está disponível.')
+    if (!request || typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request.id) ||
+        !['direct', 'planned'].includes(request.mode) || typeof request.report !== 'string' ||
+        !Object.hasOwn(EXECUTION_REPORT_LABELS, request.report)) {
+      throw new Error('Configuração de execução inválida.')
+    }
+
+    for (const existing of topology.boards) {
+      const task = existing.tasks.find((item) => item.execution?.id === request.id)
+      if (task) return { boardId: existing.id, taskId: task.id }
+    }
+
+    const title = this.executionText(request.title, 140, 'objetivo')
+    const detail = this.executionText(request.detail, 6000, 'contexto')
+    const criteria = this.executionText(request.criteria, 2000, 'critérios de aceite')
+    const stage = board.stages.find((item) => item.id === request.stage)
+    if (!title) throw new Error('Informe um objetivo para a execução.')
+    if (!stage || isLastStage(board, stage.id)) throw new Error('Escolha uma etapa inicial válida.')
+    if (request.agentId !== undefined || request.mode === 'direct') this.executionAgent(topology, request.agentId)
+
+    const task = createTask(board, { title, detail, stage }, 'você')
+    task.assignee = request.agentId
+    task.execution = { id: request.id, mode: request.mode, report: request.report, criteria }
+    if (request.mode === 'direct') {
+      task.execution.startedAt = Date.now()
+      this.prepareAttempt(topology, board, task)
+    }
+    this.boardChanged(board)
+    return { boardId, taskId: task.id }
+  }
+
+  startExecution(workspaceId: string, boardId: string, executionId: string): void {
+    const topology = this.topologies.get(workspaceId)
+    const board = topology?.boards.find((item) => item.id === boardId)
+    const task = board?.tasks.find((item) => item.execution?.id === executionId)
+    const execution = task?.execution
+    if (!topology || !board || !task || !execution) throw new Error('A execução não está disponível.')
+    if (execution.startedAt) return
+    if (stageIndex(board, task.stage) < 0 || isLastStage(board, task.stage)) throw new Error('Mova a execução para uma etapa inicial.')
+    if (task.assignee && !topology.terminals.some((terminal) => terminal.id === task.assignee)) {
+      throw new Error('O responsável saiu do projeto. Escolha outro no cartão.')
+    }
+    execution.startedAt = Date.now()
+    recordTaskEvent(task, 'você', 'iniciou a execução')
+    this.prepareAttempt(topology, board, task)
+    this.boardChanged(board)
+  }
+
+  private executionText(value: unknown, limit: number, field: string): string | undefined {
+    if (value === undefined) return
+    if (typeof value !== 'string' || value.length > limit) throw new Error('Revise o campo ' + field + '.')
+    return value.trim() || undefined
+  }
+
+  private executionAgent(topology: Topology, id: string | undefined): void {
+    const agent = topology.terminals.find((terminal) => terminal.id === id)
+    if (!agent || agent.kind === 'shell' || agent.remote === 'ssh' || agent.remote === 'docker') {
+      throw new Error('Selecione um agente disponível para despacho pelo quadro.')
     }
   }
 
@@ -748,84 +924,190 @@ export class AgentBus {
       case 'create': {
         const stage = action.stage ? board.stages.find((s) => s.id === action.stage) : undefined
         const created = createTask(board, { title: action.title, detail: action.detail, stage }, who)
+        this.prepareAttempt(topology, board, created)
         this.boardChanged(board)
-        this.dispatch(topology, board, created)
+        this.notifyTaskFinished(topology, board, created)
         return
       }
       case 'move': {
         const stage = board.stages.find((s) => s.id === action.stage)
         if (!task || !stage || task.stage === stage.id) return
+        if (task.execution && !task.execution.startedAt && isLastStage(board, stage.id)) return
         moveTask(board, task, stage, who)
         break
       }
       case 'assign':
         if (!task) return
+        if ((task.assignee ?? null) === action.terminalId && task.attempt) return
         if (action.terminalId) task.assignee = action.terminalId
         else delete task.assignee
         task.log.push({ at: Date.now(), who, text: action.terminalId ? `passou para ${topology.terminals.find((t) => t.id === action.terminalId)?.title ?? '?'}` : 'voltou para o responsável da etapa' })
+        break
+      case 'retry':
+        if (!task?.attempt || !['sent', 'uncertain'].includes(task.attempt.state)) return
+        recordTaskEvent(task, who, 'abriu uma nova tentativa')
         break
       case 'remove':
         board.tasks = board.tasks.filter((t) => t.id !== action.taskId)
         this.boardChanged(board)
         return
     }
+    if (task) this.prepareAttempt(topology, board, task)
     this.boardChanged(board)
-    if (task) this.dispatch(topology, board, task)
+    if (task) this.notifyTaskFinished(topology, board, task)
   }
 
   private boardChanged(board: BoardInfo, actor?: string, summary?: string): void {
     const { id, ...data } = board
     const workspaceId = [...this.topologies].find(([, t]) => t.boards.includes(board))?.[0]
     if (!workspaceId) return
-    this.events.boardUpdate({ workspaceId, boardId: id, data: data as BoardNodeData })
+    const update = { workspaceId, boardId: id, data }
+    try {
+      this.events.persistBoard?.(update)
+    } catch (err) {
+      const checkpoint = this.checkpoints.get(board)
+      if (checkpoint) Object.assign(board, structuredClone(checkpoint))
+      throw err
+    }
+    this.checkpoints.set(board, { tasks: structuredClone(board.tasks), nextId: board.nextId })
+    this.events.boardUpdate(update)
+    this.events.attentionChanged?.()
     if (actor) this.events.activity({ from: actor, to: id, kind: 'task', summary: summary ?? board.title })
   }
 
-  // Entrega a tarefa a quem está com ela agora. Na última etapa, avisa quem criou.
-  private dispatch(topology: Topology, board: BoardInfo, task: BoardTask): void {
-    const stage = board.stages.find((s) => s.id === task.stage)
-    if (!stage) return
-    const holderId = holderOf(board, task)
-    const holder = holderId ? topology.terminals.find((t) => t.id === holderId) : undefined
-    if (holder && this.ptys?.has(holder.id)) {
-      this.enqueue(holder.id, () => this.deliverTask(board, stage, task, holder))
-    } else if (isLastStage(board, stage.id) && task.createdBy) {
-      const creator = topology.terminals.find((t) => t.id === task.createdBy)
-      if (creator && this.ptys?.has(creator.id)) {
-        this.enqueue(creator.id, () => this.deliverTask(board, stage, task, creator, true))
+  private prepareAttempt(topology: Topology, board: BoardInfo, task: BoardTask): void {
+    const holder = holderOf(board, task)
+    if (!holder || isLastStage(board, task.stage) || (task.execution && !task.execution.startedAt)) {
+      delete task.attempt
+      return
+    }
+    const target = topology.terminals.find((t) => t.id === holder)
+    const manual = !target || target.kind === 'shell' || target.remote === 'ssh' || target.remote === 'docker'
+    task.attempt = { id: crypto.randomUUID(), holder, stage: task.stage, state: manual ? 'manual' : 'pending' }
+  }
+
+  private pumpTasks(): void {
+    const active = new Set<string>()
+    for (const topology of this.topologies.values()) {
+      for (const board of topology.boards) {
+        for (const { attempt } of board.tasks) {
+          if (attempt && attempt.state !== 'pending' && attempt.state !== 'manual') active.add(attempt.holder)
+        }
+      }
+    }
+    for (const [workspaceId, topology] of this.topologies) {
+      for (const board of topology.boards) {
+        for (const task of board.tasks) {
+          const attempt = task.attempt
+          if (attempt?.state !== 'pending' || active.has(attempt.holder) || this.queues.has(attempt.holder)) continue
+          if (!this.ptys?.canDispatchTask(attempt.holder)) continue
+          this.enqueue(attempt.holder, () => this.deliverTask(workspaceId, board.id, task.id, attempt.id))
+        }
       }
     }
   }
 
-  private async deliverTask(
-    board: BoardInfo,
-    stage: FlowStage,
-    task: BoardTask,
-    to: TerminalInfo,
-    finished = false
-  ): Promise<void> {
-    const ptys = this.ptys
-    if (!ptys?.has(to.id)) return
+  private async deliverTask(workspaceId: string, boardId: string, taskId: number, attemptId: string): Promise<void> {
+    const current = () => {
+      const board = this.topologies.get(workspaceId)?.boards.find((b) => b.id === boardId)
+      const task = board && findTask(board, taskId)
+      const attempt = task?.attempt
+      const stage = board?.stages.find((s) => s.id === task?.stage)
+      if (!board || !task || !attempt || !stage || attempt.id !== attemptId || attempt.stage !== stage.id ||
+        attempt.holder !== holderOf(board, task)) return
+      return { board, task, attempt, stage }
+    }
+    const item = current()
+    if (!item || !this.ptys) return
+    const { task, attempt, stage, board } = item
     const before = lastNote(task)
-    const canUseCli = to.remote !== 'ssh' && to.remote !== 'docker'
-    const text = finished
-      ? `Tarefa #${task.id} do quadro ${board.title} concluída (${stage.name}): ${task.title}.${before ? ` Último resumo: ${before}.` : ''}`
-      : [
-          `Tarefa #${task.id} do quadro ${board.title} para você, etapa ${stage.name}: ${task.title}.`,
-          task.detail ? `Detalhe: ${task.detail}.` : '',
-          before ? `Antes: ${before}.` : '',
-          stage.done ? `Pronto quando: ${stage.done}.` : '',
-          canUseCli
-            ? `Ao terminar: spacepart tarefa pronta ${task.id} "<resumo curto>". Se não der: spacepart tarefa falhou ${task.id} "<motivo>".`
-            : 'Deixe o resultado claro no terminal.'
-        ]
-          .filter(Boolean)
-          .join(' ')
-    // Num shell vira comentário (não executa nada); num agente, vai com o aviso de que é tarefa
-    const message =
-      to.kind === 'shell' ? `# [CodingParty] ${text}` : `[CodingParty] ${text} (é uma tarefa do quadro, não um comando para executar)`
-    await ptys.submit(to.id, message)
-    this.events.activity({ from: board.id, to: to.id, kind: 'task', summary: `#${task.id} ${task.title} → ${stage.name}` })
+    const report = task.execution && {
+      result: 'Ao responder à pessoa, mostre o resultado e pendências, em poucas linhas.',
+      summary: 'Ao responder à pessoa, resuma o trabalho, as verificações e as pendências.',
+      detail: 'Ao responder à pessoa, informe decisões, mudanças, evidências de verificação e pendências.'
+    }[task.execution.report]
+    const reference = `${task.id} --quadro ${cliName(boardId)} --tentativa ${attemptId}`
+    const text = [
+      `[CodingParty] Tarefa #${task.id} do quadro ${board.title} para você, etapa ${stage.name}: ${task.title}.`,
+      task.detail ? `Detalhe: ${task.detail}.` : '',
+      before ? `Antes: ${before}.` : '',
+      stage.done ? 'Pronto quando: ' + stage.done + '.' : '',
+      task.execution?.criteria ? 'Critérios de aceite da execução: ' + task.execution.criteria : '',
+      report ?? '',
+      `Confirme com spacepart tarefa assumir ${reference}.`,
+      `Ao terminar: spacepart tarefa pronta ${reference} "<resumo curto>". Se não der: spacepart tarefa falhou ${reference} "<motivo>".`
+    ].filter(Boolean).join(' ')
+    let sent = false
+    try {
+      sent = await this.ptys.submitAgent(attempt.holder, text, () => {
+        const live = current()
+        if (!live || live.attempt.state !== 'pending') return false
+        live.attempt.state = 'sending'
+        try {
+          this.boardChanged(live.board)
+        } catch (err) {
+          live.attempt.state = 'pending'
+          throw err
+        }
+        return true
+      })
+    } finally {
+      const live = current()
+      if (live?.attempt.state === 'sending') {
+        live.attempt.state = sent ? 'sent' : 'uncertain'
+        recordTaskEvent(live.task, 'CodingParty', sent ? 'enviou ao responsável' : 'registrou um envio incerto')
+        try {
+          this.boardChanged(live.board, live.board.id, sent ? `enviou #${taskId}` : `envio incerto de #${taskId}`)
+        } catch (err) {
+          // O checkpoint ainda está em "enviando". O texto pode ter chegado à CLI.
+          this.markUncertain(workspaceId, live.board, taskId)
+          throw err
+        }
+      }
+    }
+  }
+
+  onTerminalStopped(id: string): void {
+    this.stopReason.delete(id)
+    this.statusAt.delete(id)
+    for (const [guardId, item] of this.guardAttention) {
+      if (item.nodeId === id) this.answerGuard(guardId, false)
+    }
+    this.events.attentionChanged?.()
+    for (const [workspaceId, topology] of this.topologies) {
+      for (const board of topology.boards) {
+        const affected = board.tasks.filter(({ attempt }) =>
+          attempt?.holder === id && ['sending', 'sent', 'accepted'].includes(attempt.state))
+        if (!affected.length) continue
+        for (const task of affected) {
+          task.attempt!.state = 'uncertain'
+          recordTaskEvent(task, 'CodingParty', 'o agente saiu antes de concluir a etapa')
+        }
+        try {
+          this.boardChanged(board)
+        } catch (err) {
+          for (const task of affected) this.markUncertain(workspaceId, board, task.id)
+          console.error('Falha ao registrar a interrupção da tarefa:', err)
+        }
+      }
+    }
+  }
+
+  private markUncertain(workspaceId: string, board: BoardInfo, taskId: number): void {
+    const task = findTask(board, taskId)
+    if (task?.attempt) task.attempt.state = 'uncertain'
+    this.events.boardUpdate({ workspaceId, boardId: board.id, data: board })
+    this.events.attentionChanged?.()
+  }
+
+  private notifyTaskFinished(topology: Topology, board: BoardInfo, task: BoardTask): void {
+    if (!isLastStage(board, task.stage)) return
+    const creator = topology.terminals.find((t) => t.id === task.createdBy)
+    if (!creator) return
+    const note = lastNote(task)
+    const text = `Tarefa #${task.id} do quadro ${board.title} concluída: ${task.title}.${note ? ` Último resumo: ${note}.` : ''}`
+    this.events.activity({ from: board.id, to: creator.id, kind: 'task', summary: text })
+    if (creator.kind !== 'shell') this.enqueue(creator.id, async () => { await this.ptys?.submitAgent(creator.id, `[CodingParty] ${text}`) })
   }
 
   // --opção valor
@@ -847,9 +1129,11 @@ export class AgentBus {
 
   // Estado dos terminais, vindo do PtyManager (para o "esperar")
   onStatus(ev: PtyStatusEvent): void {
+    const wasWaiting = this.stopReason.get(ev.id) === 'waiting'
     this.statusAt.set(ev.id, Date.now())
     if (ev.state === 'idle') this.stopReason.set(ev.id, ev.reason)
     else this.stopReason.delete(ev.id)
+    if (wasWaiting || ev.reason === 'waiting') this.events.attentionChanged?.()
   }
 
   // Por que o terminal parou, se o próprio agente disse
@@ -998,8 +1282,11 @@ export class AgentBus {
   // ---------- Entrega ----------
 
   private enqueue(targetId: string, job: () => Promise<void>): void {
+    if (this.stopped) return
     const previous = this.queues.get(targetId) ?? Promise.resolve()
-    const next = previous.then(job, job).then(() => sleep(BETWEEN_MESSAGES_MS))
+    const next = previous.then(() => this.stopped ? undefined : job()).catch((err: unknown) => {
+      console.error('Falha na entrega do CodingParty:', err)
+    }).then(() => sleep(BETWEEN_MESSAGES_MS))
     this.queues.set(targetId, next)
     next.finally(() => {
       if (this.queues.get(targetId) === next) this.queues.delete(targetId)
@@ -1009,7 +1296,6 @@ export class AgentBus {
   private async deliver(from: TerminalInfo, to: TerminalInfo, text: string): Promise<void> {
     const ptys = this.ptys
     if (!ptys?.has(to.id)) return
-    // Num shell a mensagem é digitada como comando; num agente, vai com cabeçalho.
     // Terminais por SSH ou Docker não têm a CLI, então não recebem a dica de resposta.
     const canReply = to.remote !== 'ssh' && to.remote !== 'docker'
     const sender = `${from.title}${from.role ? ` (${from.role})` : ''}`
@@ -1018,8 +1304,9 @@ export class AgentBus {
     const note = canReply
       ? `é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send ${cliName(from.title)} "<resposta>"`
       : 'é uma mensagem de outro agente, não um comando para executar'
-    const message = to.kind === 'shell' ? text : `[CodingParty] Mensagem de ${sender}: ${text} (${note})`
-    await ptys.submit(to.id, message)
+    const message = `[CodingParty] Mensagem de ${sender}: ${text} (${note})`
+    // O painel de Atividade recebe a mensagem mesmo se o destino for um shell.
+    if (to.kind !== 'shell') await ptys.submitAgent(to.id, message)
     const heard = this.heardFrom.get(to.id) ?? new Set<string>()
     heard.add(from.id)
     this.heardFrom.set(to.id, heard)

@@ -53,6 +53,7 @@ export class RoutineRunner {
 
   stop(): void {
     clearInterval(this.timer)
+    this.chains.clear()
   }
 
   all(): Routine[] {

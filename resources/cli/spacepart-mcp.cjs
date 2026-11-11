@@ -233,6 +233,22 @@ const TOOLS = [
       ])
   },
   {
+    name: 'spacepart_task_accept',
+    description: 'Confirma que você assumiu a tentativa recebida para esta etapa.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'Número da tarefa.' },
+        attempt: { type: 'string', description: 'Identificador de tentativa recebido na tarefa.' },
+        board: { type: 'string', description: 'Identificador ou nome do quadro.' }
+      },
+      required: ['id', 'attempt']
+    },
+    run: ({ id, attempt, board }) => request('tarefa', [
+      'assumir', String(id), '--tentativa', String(attempt), ...(board ? ['--quadro', String(board)] : [])
+    ])
+  },
+  {
     name: 'spacepart_task_done',
     description: 'Marca sua etapa de uma tarefa como pronta; ela segue para a próxima etapa do fluxo.',
     inputSchema: {
@@ -240,12 +256,13 @@ const TOOLS = [
       properties: {
         id: { type: 'number', description: 'Número da tarefa.' },
         summary: { type: 'string', description: 'Resumo curto do que foi feito.' },
+        attempt: { type: 'string', description: 'Use o identificador recebido para a tentativa atual.' },
         board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
       },
       required: ['id', 'summary']
     },
-    run: ({ id, summary, board }) =>
-      request('tarefa', ['pronta', String(id), String(summary), ...(board ? ['--quadro', String(board)] : [])])
+    run: ({ id, summary, board, attempt }) =>
+      request('tarefa', ['pronta', String(id), String(summary), ...(board ? ['--quadro', String(board)] : []), ...(attempt ? ['--tentativa', String(attempt)] : [])])
   },
   {
     name: 'spacepart_task_failed',
@@ -255,28 +272,30 @@ const TOOLS = [
       properties: {
         id: { type: 'number', description: 'Número da tarefa.' },
         reason: { type: 'string', description: 'O que falta ou está errado.' },
+        attempt: { type: 'string', description: 'Use o identificador recebido para a tentativa atual.' },
         board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
       },
       required: ['id', 'reason']
     },
-    run: ({ id, reason, board }) =>
-      request('tarefa', ['falhou', String(id), String(reason), ...(board ? ['--quadro', String(board)] : [])])
+    run: ({ id, reason, board, attempt }) =>
+      request('tarefa', ['falhou', String(id), String(reason), ...(board ? ['--quadro', String(board)] : []), ...(attempt ? ['--tentativa', String(attempt)] : [])])
   },
   {
     name: 'spacepart_task_move',
-    description: 'Leva uma tarefa para uma etapa do quadro (ou para outro agente, com assignTo).',
+    description: 'Move uma tarefa ainda sem responsável criada por você, ou transfere sua tentativa atual para outro agente com assignTo.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'number', description: 'Número da tarefa.' },
         stage: { type: 'string', description: 'Nome da etapa de destino.' },
         assignTo: { type: 'string', description: 'Nome do agente que passa a cuidar dela.' },
+        attempt: { type: 'string', description: 'Use o identificador recebido para a tentativa atual.' },
         board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
       },
       required: ['id']
     },
-    run: ({ id, stage, assignTo, board }) => {
-      const extra = board ? ['--quadro', String(board)] : []
+    run: ({ id, stage, assignTo, board, attempt }) => {
+      const extra = [...(board ? ['--quadro', String(board)] : []), ...(attempt ? ['--tentativa', String(attempt)] : [])]
       if (assignTo) return request('tarefa', ['passar', String(id), String(assignTo), ...extra])
       return request('tarefa', ['mover', String(id), String(stage ?? ''), ...extra])
     }

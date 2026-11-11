@@ -15,6 +15,7 @@ export interface WindowState {
 }
 
 interface AppSettings {
+  closeChoiceSeen?: boolean
   currentWorkspace?: string
   window?: WindowState
   prefs?: Partial<Prefs>
@@ -42,6 +43,8 @@ function update(patch: Partial<AppSettings>): void {
 }
 
 export const getCurrentWorkspaceId = (): string | undefined => read().currentWorkspace
+export const getCloseChoiceSeen = (): boolean => read().closeChoiceSeen === true
+export const setCloseChoiceSeen = (): void => update({ closeChoiceSeen: true })
 export const setCurrentWorkspaceId = (id: string): void => update({ currentWorkspace: id })
 
 export const getWindowState = (): WindowState | undefined => read().window

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { SETUP_AGENTS, SETUP_TOOLS, type SetupItemId, type SetupRunEvent } from '@shared/ipc'
+import { stopChildTree } from './stop-child'
 
 // Instala ou atualiza um agente (ou o Node.js e o Git) fora do canvas: o comando roda aqui, sem
 // terminal e sem workspace, e a saída vai para a janela de instalação da interface. A interface só
@@ -49,5 +50,7 @@ export function runSetup(
 }
 
 export function cancelSetup(): void {
-  current?.child.kill()
+  stopChildTree(current?.child)
 }
+
+export const isSetupRunning = (): boolean => Boolean(current)

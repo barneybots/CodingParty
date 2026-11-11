@@ -24,12 +24,14 @@ Uso:
   spacepart tarefas                     Quadro de tarefas ligado a você: etapas e tarefas
   spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>]
                                         Cria uma tarefa; ela vai sozinha para o responsável
+  spacepart tarefa assumir <nº> --tentativa <id>  Confirma a etapa recebida
   spacepart tarefa pronta <nº> "<resumo>"
                                         Terminou sua etapa: a tarefa segue para a próxima
   spacepart tarefa falhou <nº> "<motivo>"
                                         Não passou: a tarefa volta, com o motivo
   spacepart tarefa mover <nº> <etapa>   Leva a tarefa para uma etapa
   spacepart tarefa passar <nº> <agente> Entrega a tarefa a outro agente
+  Use --tentativa <id> nos retornos e --quadro <nome ou id> quando indicado.
   spacepart tarefa ver <nº>             Detalhes e histórico da tarefa
                                         (com mais de um quadro: --quadro <nome>)
   spacepart gerar <gerador> "<prompt>" [--modelo anime|realista|<arquivo>] [--negativo "<texto>"]

@@ -5,6 +5,7 @@ import { release } from 'node:os'
 import { join } from 'node:path'
 import {
   app,
+  autoUpdater as electronAutoUpdater,
   BrowserWindow,
   clipboard,
   crashReporter,
@@ -24,10 +25,13 @@ import {
   IPC,
   type AgentRequestResult,
   type AgentKind,
+  type AttentionItem,
+  type BoardNodeData,
   type WorkspaceMeta,
   type RaceRequest,
   type SetupItemId,
   type BoardAction,
+  type ExecutionRequest,
   type GeneratorRun,
   type ImageSetupChoice,
   type Prefs,
@@ -40,6 +44,8 @@ import {
   type WorkspaceFile
 } from '@shared/ipc'
 import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
+import { BackgroundWindow } from './background-window'
+import { boardAttention } from './boards'
 import { AgentBus } from './bus'
 import { cliScript, setupCli } from './cli-setup'
 import { ComfyLauncher } from './comfy-launcher'
@@ -54,7 +60,7 @@ import { PortalManager } from './portals'
 import { PtyManager, type SpawnContext } from './pty-manager'
 import { openLicenses, reportProblem, setupCheck } from './support'
 import { agentUpdates } from './agent-updates'
-import { cancelSetup, runSetup } from './setup-runner'
+import { cancelSetup, isSetupRunning, runSetup } from './setup-runner'
 import { listSkills } from './skills'
 import { PhoneBridge } from './phone'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
@@ -73,12 +79,15 @@ import {
   listBackups,
   listWorkspaces,
   loadWorkspace,
+  pauseWorkspaceTerminals,
   peekWorkspace,
   renameWorkspace,
   restoreBackup,
+  saveBoardProgress,
   saveWorkspace,
   saveWorkspaceSync,
-  setCurrentWorkspace
+  setCurrentWorkspace,
+  withUnloadedTerminals
 } from './workspace-store'
 import { readLimits, scanTokens } from './usage-report'
 import { handleZoomKeys } from './zoom'
@@ -93,12 +102,21 @@ else {
   if (existsSync(legacy) && !existsSync(join(app.getPath('appData'), app.getName()))) app.setPath('userData', legacy)
 }
 
+// Abrir pelo atalho novamente mostra a janela que já está rodando na bandeja.
+if (!app.requestSingleInstanceLock()) app.exit(0)
+
 installLogging()
 // Quedas nativas não passam pelo log: guarda um relatório só neste computador, em Crashpad, sem enviar
 crashReporter.start({ uploadToServer: false })
 
 let mainWindow: BrowserWindow | null = null
 let splash: Splash | null = null
+let shuttingDown = false
+const stoppedTerminals = new Map<string, Set<string>>()
+const savedAttention = new Map<string, AttentionItem[]>()
+let attention: AttentionItem[] = []
+let attentionKey = ''
+let attentionScheduled = false
 // Mostra a janela principal (definida em createWindow)
 let revealMain: (() => void) | null = null
 
@@ -107,9 +125,19 @@ const send = (channel: string, ...args: unknown[]): void => {
 }
 
 const bus = new AgentBus({
+  attentionChanged: scheduleAttention,
+  guardResolved: (id) => send(IPC.guardResolved, id),
   activity: (a) => send(IPC.busActivity, a),
   noteAppend: (n) => send(IPC.noteAppend, n),
   boardUpdate: (u) => send(IPC.boardUpdate, u),
+  persistBoard: (u) => {
+    try {
+      saveBoardProgress(u)
+    } catch (err) {
+      send(IPC.workspaceSaveFailed, { id: u.workspaceId, error: (err as Error).message })
+      throw err
+    }
+  },
   bandRequest: (r) => send(IPC.bandRequest, r),
   agentRequest: (r) => {
     if (mainWindow && !mainWindow.isDestroyed()) send(IPC.agentRequest, r)
@@ -122,10 +150,7 @@ const bus = new AgentBus({
     mainWindow.flashFrame(true)
     if (!Notification.isSupported()) return
     const n = new Notification({ title: `${r.title} pede permissão`, body: `${r.reason}. Clique para responder.`, silent: false })
-    n.on('click', () => {
-      mainWindow?.show()
-      mainWindow?.focus()
-    })
+    n.on('click', openAttention)
     n.show()
   }
 })
@@ -158,6 +183,76 @@ const routines = new RoutineRunner({
   fired: (event) => send(IPC.routineFired, event)
 })
 
+function showMainWindow(): void {
+  if (shuttingDown) return
+  if (!mainWindow) {
+    if (ptys) createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+const background = new BackgroundWindow(() => mainWindow, showMainWindow, () => {
+  const sessions = ptys?.list() ?? []
+  const shells = sessions.filter((s) => s.kind === 'shell').length
+  const otherWork = isSetupRunning() || comfySetup.running || generators.isBusy() || Boolean(floorTools?.hasRunningTests())
+  return { agents: sessions.length - shells, shells, otherWork }
+}, () => app.quit(), openAttention)
+
+function openAttention(): void {
+  showMainWindow()
+  send(IPC.attentionOpen)
+}
+
+function scheduleAttention(): void {
+  if (shuttingDown || attentionScheduled) return
+  attentionScheduled = true
+  queueMicrotask(() => {
+    attentionScheduled = false
+    if (shuttingDown) return
+    const items = [...bus.attentionItems(), ...Array.from(savedAttention.values()).flat()]
+      .sort((a, b) => b.since - a.since)
+    const key = JSON.stringify(items)
+    if (key === attentionKey) return
+    attentionKey = key
+    attention = items
+    background.setAttentionCount(items.length)
+    send(IPC.attentionChanged, attention)
+  })
+}
+
+function beginShutdown(): void {
+  if (shuttingDown) return
+  shuttingDown = true
+  routines.stop()
+  bus.stop()
+  phone?.stop()
+  for (const { id, workspaceId } of ptys?.list() ?? []) {
+    const group = stoppedTerminals.get(workspaceId) ?? new Set<string>()
+    group.add(id)
+    stoppedTerminals.set(workspaceId, group)
+  }
+  ptys?.shutdown()
+  floorTools?.stopAllTests()
+  generators.stop()
+  cancelSetup()
+  comfySetup.cancel()
+  comfy.stop()
+  background.stop()
+}
+
+function saveStoppedTerminals(): void {
+  for (const [id, terminals] of stoppedTerminals) {
+    try {
+      pauseWorkspaceTerminals(id, terminals)
+    } catch (err) {
+      console.error('Falha ao guardar os terminais encerrados de', id, err)
+    }
+  }
+}
+
 // O andar de um workspace, lido do arquivo salvo (a interface só diz qual workspace é)
 function floorOf(id: string): NonNullable<WorkspaceFile['floor']> {
   const floor = peekWorkspace(id)?.floor
@@ -179,6 +274,10 @@ function notifyIdle(ev: PtyStatusEvent): void {
         : { title: `${title} parou`, body: 'Terminou ou está esperando você. Clique para ver.' }
   const n = new Notification({ ...text, silent: false })
   n.on('click', () => {
+    if (ev.reason === 'waiting') {
+      openAttention()
+      return
+    }
     mainWindow?.show()
     mainWindow?.focus()
     send(IPC.focusNode, ev.id)
@@ -267,7 +366,7 @@ function createWindow(): void {
   // trocando de lugar com a tela de carregamento. Se o aviso não vier, aparece mesmo assim.
   let shown = false
   revealMain = (): void => {
-    if (shown || !mainWindow || mainWindow.isDestroyed()) return
+    if (shown || shuttingDown || !mainWindow || mainWindow.isDestroyed()) return
     shown = true
     const reveal = (): void => {
       if (bounds.maximized) mainWindow?.maximize()
@@ -298,9 +397,20 @@ function createWindow(): void {
   }
   for (const event of ['resize', 'move', 'maximize', 'unmaximize'] as const) mainWindow.on(event as 'resize', saveBoundsSoon)
   mainWindow.once('show', saveBoundsSoon)
-  mainWindow.on('close', () => {
+  mainWindow.on('close', (event) => {
+    if (!shuttingDown) event.preventDefault()
     clearTimeout(saveBoundsTimer)
-    saveBounds()
+    try {
+      saveBounds()
+    } catch (err) {
+      console.error('Falha ao salvar a posição da janela:', err)
+    }
+    if (!shuttingDown) void background.closeWindow()
+  })
+  // O Windows pode encerrar a sessão sem emitir before-quit e will-quit.
+  mainWindow.on('session-end', () => {
+    beginShutdown()
+    saveStoppedTerminals()
   })
 
   // Links abrem no navegador do sistema, nunca dentro do app.
@@ -316,7 +426,6 @@ function createWindow(): void {
   }
 
   mainWindow.on('closed', () => {
-    ptys.killAll()
     mainWindow = null
   })
 }
@@ -372,9 +481,13 @@ function registerIpc(): void {
   })
   onIpc(IPC.appReady, () => revealMain?.())
   // Devolve se a janela ficou maximizada (o ícone do botão do meio muda)
-  handleIpc(IPC.windowControl, (e, action: 'minimize' | 'maximize' | 'close' | 'state') => {
+  handleIpc(IPC.windowControl, (e, action: 'minimize' | 'maximize' | 'close' | 'state' | 'quit') => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win) return false
+    if (action === 'quit') {
+      void background.requestQuit()
+      return false
+    }
     if (action === 'minimize') win.minimize()
     else if (action === 'maximize') {
       if (win.isMaximized()) win.unmaximize()
@@ -404,6 +517,7 @@ function registerIpc(): void {
   handleIpc(IPC.workspaceCreate, (_e, name: string) => createWorkspace(name))
   handleIpc(IPC.workspaceRename, (_e, id: string, name: string) => renameWorkspace(id, name))
   handleIpc(IPC.workspaceDelete, async (_e, id: string, removeWorktrees: boolean) => {
+    savedAttention.delete(id)
     ptys.killWorkspace(id)
     bus.forgetWorkspace(id)
     routines.forgetWorkspace(id)
@@ -424,17 +538,21 @@ function registerIpc(): void {
     return loadWorkspace(id)
   })
   onIpc(IPC.workspaceSave, (_e, id: string, ws: WorkspaceFile) => {
-    saveWorkspace(id, ws).catch((err) => {
+    saveWorkspace(id, withUnloadedTerminals(ws, stoppedTerminals.get(id))).catch((err) => {
       console.error('Falha ao salvar o workspace:', err)
       send(IPC.workspaceSaveFailed, { id, error: (err as Error).message })
     })
   })
   handleIpc(IPC.workspaceBackups, (_e, id: string) => listBackups(id))
-  handleIpc(IPC.workspaceRestore, (_e, id: string, name: string) => restoreBackup(id, name))
+  handleIpc(IPC.workspaceRestore, (_e, id: string, name: string) => {
+    const restored = restoreBackup(id, name)
+    bus.forgetWorkspace(id)
+    return restored
+  })
   onIpc(IPC.workspaceBackupsFolder, (_e, id: string) => void shell.openPath(backupsFolder(id)))
   onIpc(IPC.workspaceSaveSync, (e, id: string, ws: WorkspaceFile) => {
     try {
-      saveWorkspaceSync(id, ws)
+      saveWorkspaceSync(id, withUnloadedTerminals(ws, stoppedTerminals.get(id)))
     } catch (err) {
       console.error('Falha ao salvar o workspace ao fechar:', err)
     } finally {
@@ -447,7 +565,11 @@ function registerIpc(): void {
   handleIpc(IPC.rolesSave, (_e, roles: Role[]) => saveRoles(roles))
   handleIpc(IPC.rolesDefaults, () => DEFAULT_ROLES)
 
-  onIpc(IPC.topology, (_e, workspaceId: string, t: Topology) => bus.setTopology(workspaceId, t))
+  onIpc(IPC.topology, (_e, workspaceId: string, t: Topology) => {
+    savedAttention.delete(workspaceId)
+    bus.setTopology(workspaceId, t)
+  })
+  handleIpc(IPC.attentionList, () => attention)
   // Consumo de contexto dos agentes, para o painel de economia
   let lastUsage = ''
   setInterval(() => {
@@ -467,9 +589,27 @@ function registerIpc(): void {
   onIpc(IPC.fileOpen, (_e, path: string) => openFile(path))
   handleIpc(IPC.chatRead, (_e, id: string, cwd: string) => ptys?.chatOf(id, String(cwd ?? '')) ?? [])
   onIpc(IPC.guardAnswer, (_e, id: string, allow: boolean) => bus.answerGuard(id, allow === true))
-  onIpc(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) =>
-    bus.applyBoardAction(workspaceId, boardId, action)
-  )
+  onIpc(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) => {
+    try {
+      bus.applyBoardAction(workspaceId, boardId, action)
+    } catch (err) {
+      console.error('Falha ao salvar a tarefa:', err)
+    }
+  })
+
+  handleIpc(IPC.executionCreate, (_e, workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology) => {
+    if (!peekWorkspace(workspaceId) || !ws.nodes.some((node) => node.id === boardId && node.type === 'board')) {
+      throw new Error('O projeto ou o quadro da execução não está disponível.')
+    }
+    // Um quadro recém-criado precisa existir no disco antes de receber seu primeiro cartão.
+    saveWorkspaceSync(workspaceId, withUnloadedTerminals(ws, stoppedTerminals.get(workspaceId)))
+    savedAttention.delete(workspaceId)
+    bus.setTopology(workspaceId, topology)
+    return bus.createExecution(workspaceId, boardId, request)
+  })
+  handleIpc(IPC.executionStart, (_e, workspaceId: string, boardId: string, executionId: string) => {
+    bus.startExecution(workspaceId, boardId, executionId)
+  })
 
   // Equipes salvas pela pessoa
   handleIpc(IPC.teamsList, () => loadTeams())
@@ -640,6 +780,12 @@ app.whenReady().then(async () => {
   if (await offerUpdate(await checkForUpdate(), splash.window, (text) => splash?.status(text))) return
   await bus.start()
   cleanupTempFiles()
+  for (const { id } of listWorkspaces()) {
+    const ws = peekWorkspace(id)
+    const items = ws?.nodes.flatMap((node) => node.type === 'board' ? boardAttention(id, node.id, node.data as BoardNodeData) : [])
+    if (items?.length) savedAttention.set(id, items)
+  }
+  scheduleAttention()
   splash.status('Preparando os terminais…')
   spawnContext = setupCli(bus, findRole, getPrefs)
   floorTools = new FloorTools(join(app.getPath('userData'), 'testes-aprovados.json'))
@@ -665,7 +811,9 @@ app.whenReady().then(async () => {
   ptys = new PtyManager(spawnContext, {
     data: (id, data, offset) => send(IPC.ptyData, id, data, offset),
     exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
+    stopped: (id) => bus.onTerminalStopped(id),
     status: (ev) => {
+      if (shuttingDown) return
       send(IPC.ptyStatus, ev)
       bus.onStatus(ev)
       // Um agente de um andar terminou o turno: roda o teste do projeto (se aprovado)
@@ -683,19 +831,19 @@ app.whenReady().then(async () => {
   bus.attach(ptys, portals, generators)
   routines.start()
   registerIpc()
+  background.start(app.isPackaged ? join(process.resourcesPath, 'tray.ico') : join(__dirname, '../../build/icon.ico'))
   splash.status('Abrindo a janela…')
   createWindow()
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
+  app.on('activate', showMainWindow)
 })
 
+app.on('second-instance', () => {
+  if (mainWindow) showMainWindow()
+})
+electronAutoUpdater.on('before-quit-for-update', beginShutdown)
+app.on('before-quit', beginShutdown)
+app.on('will-quit', saveStoppedTerminals)
 app.on('window-all-closed', () => {
-  routines.stop()
-  ptys?.killAll()
-  bus.stop()
-  // O ComfyUI que o app ligou sai junto (libera a memória da placa de vídeo)
-  comfy.stop()
-  if (process.platform !== 'darwin') app.quit()
+  if (!shuttingDown && ptys && !background.canHide) app.quit()
 })

@@ -125,6 +125,18 @@ voltar à tela inicial não desliga nada.
   continuar conversas, ferramentas do CodingParty no Claude Code e segundo cérebro. Erros ficam em `%APPDATA%\CodingParty\logs\`.
 - **Zoom 100% no nó:** duplo clique no cabeçalho ou `Ctrl+Shift+1`. O terminal fica nítido e a seleção de texto, precisa.
 
+### Fechar janela ou encerrar o app
+
+- **Fechar janela (X)** mantém agentes e rotinas rodando. Use o ícone do CodingParty perto do relógio do Windows ou abra o atalho do app novamente para voltar à mesma janela.
+- No primeiro fechamento com trabalho em andamento, escolha **Manter em segundo plano**, **Parar tudo e sair** ou **Voltar**.
+- **Parar tudo e sair** fica no menu do ícone da bandeja, na barra lateral e na paleta de comandos. A confirmação mostra quantas sessões serão encerradas. Na próxima abertura, use **Recarregar** nos terminais que quiser retomar.
+
+### Central de atenção
+
+O botão **Atenção** reúne permissões, agentes que aguardam resposta, tarefas devolvidas e envios incertos dos workspaces. O ícone perto do relógio mostra a quantidade de pendências. Em **Ver pendências**, clique num item para abrir o agente ou o cartão no workspace de origem.
+
+No Canvas, a passagem de uma tarefa pulsa em uma ligação existente. O cartão indica quando a etapa foi assumida ou devolvida. O quadro celebra quando a última tarefa aberta chega ao fim. Os estados continuam visíveis com as animações desligadas.
+
 ### Modo foco
 
 Para ler e digitar com conforto, abra o terminal grande, fora do zoom do canvas: botão de tela no cabeçalho,
@@ -181,9 +193,9 @@ Cada papel também tem:
 Ícone de quadro na barra de ferramentas do alto, menu do canvas ou paleta. Cada coluna é uma etapa do fluxo; em *Fluxo* você
 escolhe, para cada etapa, o responsável, o que conta como pronto e para onde a tarefa volta se não passar.
 
-- Quando uma tarefa chega numa etapa com responsável, o CodingParty **entrega a tarefa a ele**, sem ninguém precisar
-  mandar mensagem. Ele avisa `spacepart tarefa pronta N "resumo"` e ela segue para a próxima; com
-  `spacepart tarefa falhou N "motivo"`, ela volta com o motivo.
+- Uma etapa com responsável cria uma tentativa. O CodingParty guarda a tarefa enquanto o agente está desligado, ocupado ou esperando uma resposta. Quando pode receber, o agente confirma com `spacepart tarefa assumir N --tentativa ID` e responde com `pronta` ou `falhou` usando o mesmo ID de tentativa e o quadro indicados na mensagem.
+- Se o agente sair depois do início do envio, o cartão indica **Envio incerto**. Confira a conversa e use **Reenviar com nova tentativa** no menu do cartão se precisar. Respostas antigas não mudam a nova etapa.
+- Mensagens para shells aparecem em **Atividade**. O quadro trata shells e responsáveis por SSH ou Docker como entregas manuais. Use o cartão para acompanhar e avançar a tarefa manualmente.
 - Arrastar um cartão para outra coluna faz o mesmo. O menu do cartão passa a tarefa para outro agente.
 - A primeira coluna sem responsável é a entrada (a tarefa espera ali); quando a tarefa chega na última, quem a criou
   é avisado. Cada tarefa guarda o histórico de quem fez o quê.

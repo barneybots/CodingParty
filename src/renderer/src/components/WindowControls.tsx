@@ -42,8 +42,8 @@ export function WindowControls(): React.JSX.Element {
       </button>
       <button
         className="window-controls__button window-controls__button--close"
-        title="Fechar"
-        aria-label="Fechar"
+        title="Fechar janela"
+        aria-label="Fechar janela"
         onClick={control('close')}
       >
         {glyph(<path d="M0.5 0.5l9 9M9.5 0.5l-9 9" shapeRendering="geometricPrecision" />)}

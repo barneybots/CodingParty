@@ -176,7 +176,17 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
     writeFileSync(file, Buffer.from(shot.result.data, 'base64'))
   }
   const close = async () => {
-    await evaluate('window.close()').catch(() => {})
+    // Descarrega as sessões do perfil de teste para sair sem abrir a confirmação nativa.
+    await Promise.race([
+      evaluate(`(async () => {
+        if (!window.spacepart) return window.close()
+        for (const id of Object.keys(await window.spacepart.workspace.running())) {
+          await window.spacepart.workspace.unload(id)
+        }
+        await window.spacepart.window.control('quit')
+      })()`).catch(() => {}),
+      sleep(2500)
+    ])
     await sleep(1500)
     ws.close()
     child.kill()

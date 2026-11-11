@@ -11,6 +11,8 @@ files:
   - "!node_modules/7zip-bin/{mac,linux}/**"
 # a CLI `spacepart` fica fora do .asar para rodar com ELECTRON_RUN_AS_NODE
 extraResources:
+  - from: build/icon.ico
+    to: tray.ico
   - from: resources/cli
     to: cli
   # licenças das bibliotecas (gerado por scripts/licencas.mjs; Configurações → Sobre abre)

@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import type { FloorInfo, FloorRepoStatus, FloorStatusMap, FloorTest, WorkspaceMeta } from '@shared/ipc'
+import { stopChildTree } from './stop-child'
 
 // Ferramentas dos andares (git worktrees), com ideias do Octo (github.com/lucasmarujo/octo, MIT):
 // - arquivos que o git ignora (como o .env) copiados do projeto para cada andar novo
@@ -161,6 +162,15 @@ export class FloorTools {
       this.running.delete(wt.path)
       this.tests.delete(wt.path)
     }
+  }
+
+  hasRunningTests(): boolean {
+    return this.running.size > 0
+  }
+
+  stopAllTests(): void {
+    for (const child of this.running.values()) stopChildTree(child)
+    this.running.clear()
   }
 
   // O que mudou em cada andar e onde dois andares mexem nos mesmos arquivos

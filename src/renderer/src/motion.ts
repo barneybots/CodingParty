@@ -44,6 +44,16 @@ export function travelDuration(distance: number): number {
 
 const nodeElement = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)
 
+export function flashTaskCard(boardId: string, taskId: number, signal: 'transfer' | 'accepted' | 'attention'): void {
+  if (!motionOn()) return
+  const card = nodeElement(boardId)?.querySelector<HTMLElement>(`[data-task-id="${taskId}"]`)
+  const color = signal === 'attention' ? 'var(--state-attention)' : signal === 'accepted' ? 'var(--state-working)' : 'var(--accent)'
+  card?.animate([
+    { boxShadow: `inset 0 0 0 2px color-mix(in srgb, ${color} 75%, transparent)` },
+    { boxShadow: 'inset 0 0 0 2px transparent' }
+  ], { duration: MOTION.slow + 180, easing: MOTION.out })
+}
+
 // O nó sai aos poucos: uma cópia dele some no lugar, porque o nó de verdade já foi removido.
 // Terminais e portals ficam sem o conteúdo na cópia (um webview copiado carregaria a página de novo).
 export function ghostOut(id: string): void {

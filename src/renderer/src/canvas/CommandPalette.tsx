@@ -42,6 +42,7 @@ function Palette(): React.JSX.Element {
       { id: 'new-group', group: 'Criar', label: 'Novo grupo', run: () => ws.addGroup(viewportCenter(rf)) },
       { id: 'group-sel', group: 'Criar', label: 'Agrupar seleção', hint: 'Ctrl+Shift+G', run: () => ws.groupSelection() },
       { id: 'new-portal', group: 'Criar', label: 'Novo portal (página web)', run: () => ws.addPortal(viewportCenter(rf)) },
+      { id: 'new-execution', group: 'Criar', label: 'Nova execução', run: () => useWorkspace.setState({ executionDialogOpen: true }) },
       { id: 'new-board', group: 'Criar', label: 'Novo quadro de tarefas (fluxo)', run: () => ws.addBoard(viewportCenter(rf)) },
       { id: 'new-generator', group: 'Criar', label: 'Novo gerador de imagens (ComfyUI)', run: () => ws.addGenerator(viewportCenter(rf)) },
       {
@@ -52,6 +53,7 @@ function Palette(): React.JSX.Element {
       },
       { id: 'prompts', group: 'Agentes', label: 'Prompts salvos', run: () => ws.setPromptsDialogOpen(true) },
       { id: 'routines', group: 'Agentes', label: 'Rotinas: prompts de tempos em tempos', run: () => ws.setRoutinesDialogOpen(true) },
+      { id: 'quit-app', group: 'App', label: 'Parar tudo e sair', run: () => void window.spacepart.window.control('quit') },
       ...(useWorkspace.getState().floor
         ? [{ id: 'land', group: 'Workspace', label: 'Aterrissar este andar', run: () => ws.setLandDialogOpen(true) }]
         : []),

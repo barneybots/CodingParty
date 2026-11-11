@@ -120,23 +120,18 @@ try {
   await app.waitText('Lider', 'PS ', 20_000)
   await app.waitText('B', 'PS ', 20_000)
 
-  // ---------- Mensagem espera o rascunho ----------
-  await check('mensagem de outro agente espera você terminar de digitar', async () => {
+  // ---------- Mensagens recebidas por shell ----------
+  await check('mensagem aparece na Atividade e deixa o rascunho do shell intacto', async () => {
     await app.focusTerm('B')
     await app.type('echo rascunho-meu')
-    await sleep(300)
     await app.typeIn('A', 'spacepart send B "echo msg-do-a"')
-    await sleep(4500)
+    const logged = await waitFor(() => store(`s.activity.some(a => a.to === 't-b' && a.summary.includes('msg-do-a'))`))
     const during = (await app.text('B')) ?? ''
-    const early = during.includes('msg-do-a')
     await app.focusTerm('B')
     await app.enter()
-    const arrived = await app.waitText('B', 'msg-do-a', 12_000)
-    const after = (await app.text('B')) ?? ''
-    return { ok: !early && Boolean(arrived) && !after.includes('rascunho-meuecho'), detail: `chegou antes: ${early}; chegou depois: ${Boolean(arrived)}` }
+    return logged && during.includes('rascunho-meu') && !during.includes('msg-do-a')
   })
   await check('etiqueta do mapa afastado guarda a última mensagem do agente', async () => {
-    // A mensagem entra na lista logo depois do Enter (que vai 150 ms depois do texto)
     const tag = await waitFor(() => app.evaluate(`document.querySelector('.react-flow__node[data-id="t-b"] .node-tag__last')?.textContent`), 5000)
     if (!tag) {
       const debug = await app.evaluate(`JSON.stringify({ activity: window.__spacepart.store.getState().activity.slice(0, 3).map(a => [a.from, a.to, a.summary]), tag: document.querySelector('.react-flow__node[data-id="t-b"] .node-tag')?.outerHTML?.slice(0, 300) })`)

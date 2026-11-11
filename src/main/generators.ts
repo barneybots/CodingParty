@@ -78,6 +78,17 @@ export class GeneratorManager {
     q.abort?.abort()
   }
 
+  isBusy(): boolean {
+    return this.queues.size > 0
+  }
+
+  stop(): void {
+    for (const q of this.queues.values()) {
+      q.jobs.length = 0
+      q.abort?.abort()
+    }
+  }
+
   private pending(nodeId: string): number {
     const q = this.queues.get(nodeId)
     return q ? q.jobs.length + (q.running ? 1 : 0) : 0
@@ -124,6 +135,7 @@ export class GeneratorManager {
     if (!s.prompt.trim()) throw new ComfyError('escreva o que a imagem deve mostrar (o prompt está vazio).')
     // Liga o ComfyUI se ele estiver desligado (e der para ligar)
     const status = await this.ensureComfy()
+    if (q.abort?.signal.aborted) throw new ComfyError('cancelado')
     if (!status.ok) throw new ComfyError(status.error ?? 'o ComfyUI não respondeu.')
     let checkpoint = s.checkpoint
     if (!checkpoint) {

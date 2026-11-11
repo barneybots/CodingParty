@@ -25,6 +25,7 @@ import { claudeUsage, openCodeUsage } from './usage'
 import { readChat } from './chat'
 
 interface Listeners {
+  stopped?(id: string): void
   data(id: string, data: string, offset: number): void
   exit(id: string, exitCode: number): void
   status(ev: PtyStatusEvent): void
@@ -48,6 +49,7 @@ export interface SpawnContext {
   remoteInstructions: string
   // Escreve a configuração MCP do terminal e devolve o caminho do arquivo
   mcpConfigFor(terminalId: string): string
+  tokenFor(terminalId: string): string
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
   // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
@@ -67,6 +69,8 @@ export interface SpawnContext {
 }
 
 interface Session {
+  agentRunning: boolean
+  waiting: boolean
   proc: pty.IPty
   kind: AgentKind
   workspaceId: string
@@ -521,7 +525,7 @@ function launchFor(
       return {
         prompted: local.prompted,
         file: resolveShell(),
-        args: ['-NoLogo', '-NoExit', '-Command', local.command ? `${UTF8_INIT}; ${local.command}` : UTF8_INIT],
+        args: ['-NoLogo', ...(local.running ? [] : ['-NoExit']), '-Command', local.command ? `${UTF8_INIT}; ${local.command}` : UTF8_INIT],
         env: local.env,
         agentRunning: local.running,
         resumed: local.resumed,
@@ -531,18 +535,18 @@ function launchFor(
     case 'wsl': {
       // As variáveis do CodingParty atravessam para o Linux pelo WSLENV (/p converte caminhos).
       // A CLI chama o CodingParty.exe do Windows pela interoperabilidade do WSL.
-      const script = `export PATH="$SPACEPART_BIN:$PATH"; ${agent ? `${agent}; ` : ''}exec bash -l`
+      const script = `export PATH="$SPACEPART_BIN:$PATH"; exec ${agent ?? 'bash -l'}`
       const args = [...(host.distro ? ['-d', host.distro] : []), '--cd', cwd || '~', '--', 'bash', '-lc', script]
       const shared = 'SPACEPART_BIN/p:SPACEPART_EXE/p:SPACEPART_CLI:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID:SPACEPART_AGENT_KIND'
       const wslenv = process.env.WSLENV ? `${process.env.WSLENV}:${shared}` : shared
       return { ...resolveExecutable('wsl', args, ctx), env: { WSLENV: wslenv, SPACEPART_BIN: ctx.binDir } }
     }
     case 'ssh': {
-      const remote = `${cwd ? `cd ${shQuote(cwd)} && ` : ''}${agent ? `${agent}; ` : ''}exec $SHELL -l`
+      const remote = `${cwd ? `cd ${shQuote(cwd)} && ` : ''}exec ${agent ?? '$SHELL -l'}`
       return resolveExecutable('ssh', ['-t', host.target, remote], ctx)
     }
     case 'docker': {
-      const script = `${agent ? `${agent}; ` : ''}command -v bash >/dev/null && exec bash -l || exec sh -l`
+      const script = agent ? `exec ${agent}` : 'command -v bash >/dev/null && exec bash -l || exec sh -l'
       return resolveExecutable('docker', ['exec', '-it', ...(cwd ? ['-w', cwd] : []), host.container, 'sh', '-lc', script], ctx)
     }
   }
@@ -550,6 +554,7 @@ function launchFor(
 
 export class PtyManager {
   private sessions = new Map<string, Session>()
+  private stopping = false
 
   constructor(
     private ctx: SpawnContext,
@@ -557,6 +562,7 @@ export class PtyManager {
   ) {}
 
   spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder, bypass }: PtySpawnOptions): PtySpawnResult {
+    if (this.stopping) throw new Error('O CodingParty está encerrando.')
     // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes):
     // devolve o histórico para o terminal ser redesenhado.
     const existing = this.sessions.get(id)
@@ -581,6 +587,7 @@ export class PtyManager {
         ...this.ctx.baseEnv,
         ...this.ctx.env,
         ...launch.env,
+        SPACEPART_TOKEN: this.ctx.tokenFor(id),
         SPACEPART_TERMINAL_ID: id,
         SPACEPART_AGENT_KIND: kind
       }
@@ -588,6 +595,8 @@ export class PtyManager {
 
     const now = Date.now()
     const s: Session = {
+      agentRunning: kind !== 'shell' && launch.agentRunning,
+      waiting: false,
       proc,
       kind,
       workspaceId,
@@ -612,6 +621,7 @@ export class PtyManager {
         clearTimeout(s.idleTimer)
         s.screen.dispose()
         this.sessions.delete(id)
+        this.on.stopped?.(id)
         this.on.exit(id, exitCode)
       })
     )
@@ -678,6 +688,7 @@ export class PtyManager {
   applySignal(id: string, signal: AgentSignal): void {
     const s = this.sessions.get(id)
     if (!s) return
+    s.waiting = signal === 'waiting'
     const now = Date.now()
     // "busy" e "waiting" só vêm de quem avisa tudo (Claude Code, OpenCode); o Codex só avisa o fim
     if (signal !== 'finished') s.hooked = true
@@ -841,6 +852,23 @@ export class PtyManager {
     }
   }
 
+  canDispatchTask(id: string): boolean {
+    const s = this.sessions.get(id)
+    return Boolean(s?.agentRunning && s.offset && !s.waiting && !s.pendingPrompt && s.state === 'idle' &&
+      s.draft === 0 && Date.now() - s.lastKeyAt >= TYPING_PAUSE_MS &&
+      (s.hooked || Date.now() - s.startedAt >= STARTUP_GRACE_MS))
+  }
+
+  // Entrada vinda do bus nunca usa o caminho que executa linhas num shell.
+  async submitAgent(id: string, text: string, beforeWrite?: () => boolean): Promise<boolean> {
+    const s = this.sessions.get(id)
+    if (!s?.agentRunning) return false
+    if (beforeWrite ? !this.canDispatchTask(id) : !(await this.waitForDraft(id))) return false
+    if (this.sessions.get(id) !== s || s.waiting || (beforeWrite && !beforeWrite())) return false
+    const clean = text.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, '')
+    return this.submitPrompt(id, s, clean)
+  }
+
   // Envia um texto como se a pessoa tivesse digitado e apertado Enter.
   async submit(id: string, text: string): Promise<void> {
     if (!(await this.waitForDraft(id))) return
@@ -855,6 +883,10 @@ export class PtyManager {
       }
       return
     }
+    await this.submitPrompt(id, s, text)
+  }
+
+  private async submitPrompt(id: string, s: Session, text: string): Promise<boolean> {
     // Primeira mensagem pelo CodingParty: leva junto as instruções (ver spawn)
     if (s.pendingBriefing) {
       text = `${s.pendingBriefing}\n\n---\n\n${text}`
@@ -864,7 +896,9 @@ export class PtyManager {
     const payload = text.includes('\n') ? `\x1b[200~${text.replace(/\r?\n/g, '\r')}\x1b[201~` : text
     this.write(id, payload)
     await sleep(ENTER_DELAY_MS)
+    if (this.sessions.get(id) !== s) return false
     this.write(id, '\r')
+    return true
   }
 
   resize(id: string, cols: number, rows: number): void {
@@ -895,6 +929,7 @@ export class PtyManager {
     } catch {
       // já tinha saído
     }
+    this.on.stopped?.(id)
   }
 
   // Devolve os terminais encerrados
@@ -904,7 +939,8 @@ export class PtyManager {
     return ids
   }
 
-  killAll(): void {
+  shutdown(): void {
+    this.stopping = true
     for (const id of [...this.sessions.keys()]) this.kill(id)
   }
 }

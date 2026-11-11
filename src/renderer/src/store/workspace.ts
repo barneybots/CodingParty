@@ -50,7 +50,7 @@ import {
 } from '@shared/ipc'
 import { terminalSizeFor } from '../agents'
 import { applyTheme } from '../components/theme'
-import { celebrateBoard, flashNode, ghostOut } from '../motion'
+import { celebrateBoard, flashNode, flashTaskCard, ghostOut, motionOn } from '../motion'
 import type { TeamBlueprint } from '../canvas/teams'
 
 export type TerminalFlowNode = Node<TerminalNodeData, 'terminal'>
@@ -210,6 +210,7 @@ interface WorkspaceState {
   // Desde quando cada agente está no estado atual (para "trabalhando há 3 min")
   statusSince: Record<string, number>
   attention: Record<string, true>
+  attentionTarget: { workspaceId: string; nodeId: string; taskId?: number } | null
   // Por que parou, quando o próprio agente disse (espera você ou terminou)
   stopReason: Record<string, 'waiting' | 'done'>
   // Terminal aberto grande, fora do canvas (modo foco)
@@ -220,6 +221,7 @@ interface WorkspaceState {
   floorsOverviewOpen: boolean
   // Tela inicial por cima do canvas (os terminais continuam rodando embaixo dela)
   dashboardOpen: boolean
+  executionDialogOpen: boolean
   // Workspace que o app abriria ao iniciar, ainda sem carregar: ao abrir na tela inicial, nada
   // liga até a pessoa entrar num workspace (ou fechar a tela inicial)
   pendingWorkspace: WorkspaceMeta | null
@@ -548,12 +550,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   status: {},
   statusSince: {},
   attention: {},
+  attentionTarget: null,
   stopReason: {},
   focused: null,
   focusLayout: 'panel',
   mesa: null,
   floorsOverviewOpen: false,
   dashboardOpen: false,
+  executionDialogOpen: false,
   pendingWorkspace: null,
   flowEditor: null,
   saveTeamFrom: null,
@@ -880,15 +884,43 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   // As tarefas mudam no bus (agentes e ações da interface); aqui só se atualiza o que aparece
-  applyBoardUpdate({ boardId, data }) {
+  applyBoardUpdate({ workspaceId, boardId, data }) {
     const board = get().nodes.find((n): n is BoardFlowNode => n.id === boardId && n.type === 'board')
-    const lastStage = board?.data.stages.at(-1)?.id
-    const finished = data.tasks.some((t) => t.stage === lastStage && board?.data.tasks.some((old) => old.id === t.id && old.stage !== lastStage))
-    if (finished) requestAnimationFrame(() => celebrateBoard(boardId))
+    if (!board) return
+    const previous = new Map(board.data.tasks.map((task) => [task.id, task]))
     set({
       nodes: get().nodes.map((n) =>
         n.id === boardId && n.type === 'board' ? ({ ...n, data: { ...n.data, tasks: data.tasks, nextId: data.nextId } } as AppNode) : n
       )
+    })
+    if (!motionOn() || document.hidden || get().dashboardOpen || get().mesa) return
+    const lastStage = board.data.stages.at(-1)?.id
+    const finished = data.tasks.length > 0 && data.tasks.every((task) => task.stage === lastStage) &&
+      data.tasks.some((task) => previous.has(task.id) && previous.get(task.id)?.stage !== lastStage)
+    const transfers = data.tasks.flatMap((task) => {
+      const old = previous.get(task.id)
+      if (!old) return []
+      const oldHolder = old.attempt?.holder ?? old.assignee ?? board.data.stages.find((stage) => stage.id === old.stage)?.owner
+      const holder = task.attempt?.holder ?? task.assignee ?? board.data.stages.find((stage) => stage.id === task.stage)?.owner
+      const moved = old.stage !== task.stage || oldHolder !== holder
+      const returned = task.returned && task.returned.at !== old.returned?.at
+      const accepted = task.attempt?.state === 'accepted' && old.attempt?.state !== 'accepted'
+      const uncertain = task.attempt?.state === 'uncertain' && old.attempt?.state !== 'uncertain'
+      if (!moved && !returned && !accepted && !uncertain) return []
+      return [{ task, from: oldHolder ?? boardId, to: holder ?? boardId, moved: moved || Boolean(returned),
+        signal: returned || uncertain ? 'attention' as const : accepted ? 'accepted' as const : 'transfer' as const }]
+    })
+    if (finished || transfers.length) requestAnimationFrame(() => {
+      if (get().workspaceId !== workspaceId || !get().nodes.some((node) => node.id === boardId)) return
+      if (finished) celebrateBoard(boardId)
+      for (const { task, from, to, moved, signal } of transfers) {
+        flashTaskCard(boardId, task.id, signal)
+        if (!moved || from === to) continue
+        const label = `#${task.id} ${task.title}`
+        const linked = get().edges.some((edge) => (edge.source === from && edge.target === to) || (edge.source === to && edge.target === from))
+        if (linked) get().pulse(from, to, label)
+        else if (to !== boardId) get().pulse(boardId, to, label)
+      }
     })
   },
 

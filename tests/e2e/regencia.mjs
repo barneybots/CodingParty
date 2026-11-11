@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { launch, sleep, waitFor } from './app.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const root = mkdtempSync(join(tmpdir(), 'codingparty-regencia-'))
+const profile = join(root, 'perfil')
+const project = join(root, 'projeto')
+for (const dir of [join(profile, 'workspaces'), project]) mkdirSync(dir, { recursive: true })
+
+writeFileSync(join(root, 'pi.cmd'), '@node "%~dp0fake-agent.cjs"' + '\r\n')
+writeFileSync(join(root, 'fake-agent.cjs'), [
+  "const fs = require('node:fs'), path = require('node:path')",
+  "const { request } = require(path.join(path.dirname(process.env.SPACEPART_CLI), 'bus-client.cjs'))",
+  'const base = path.join(__dirname, process.env.SPACEPART_TERMINAL_ID)',
+  "process.stdin.on('data', d => fs.appendFileSync(base + '.input', d))",
+  "process.stdout.write('agente de teste pronto\\r\\n> ')",
+  "let seen = fs.existsSync(base + '.request') ? JSON.parse(fs.readFileSync(base + '.request', 'utf8')).seq : 0",
+  'setInterval(async () => {',
+  "  if (!fs.existsSync(base + '.request')) return",
+  "  const job = JSON.parse(fs.readFileSync(base + '.request', 'utf8'))",
+  '  if (job.seq === seen) return',
+  '  seen = job.seq',
+  '  let reply',
+  '  try { reply = { ok: true, text: await request(job.cmd, job.args) } }',
+  '  catch (err) { reply = { ok: false, text: err.message } }',
+  "  fs.writeFileSync(base + '.reply.tmp', JSON.stringify({ seq: job.seq, ...reply }))",
+  "  fs.renameSync(base + '.reply.tmp', base + '.reply')",
+  '}, 100)'
+].join('\n'))
+
+const worker = (id, kind, x, y, unloaded) => ({
+  id, type: 'terminal', position: { x, y }, width: 600, height: 340,
+  data: { title: id, kind, cwd: project, unloaded }
+})
+const board = {
+  id: 'quadro', type: 'board', position: { x: 10, y: 420 }, width: 980, height: 400,
+  data: { title: 'Entregas', nextId: 1, tasks: [], stages: [
+    { id: 'code', name: 'Programar', owner: 'executor' },
+    { id: 'review', name: 'Revisar', owner: 'revisor', onFail: 'code' },
+    { id: 'test', name: 'Testar', owner: 'testador', onFail: 'code' },
+    { id: 'done', name: 'Concluído' }
+  ] }
+}
+const edge = (source, target) => ({ id: source + '-' + target, source, target, sourceHandle: 'b', targetHandle: 't' })
+writeFileSync(join(profile, 'workspaces', 'default.json'), JSON.stringify({
+  version: 1, name: 'Regência', viewport: { x: 20, y: 20, zoom: 0.55 }, settings: {},
+  nodes: [worker('executor', 'pi', 0, 0, true), worker('revisor', 'pi', 640, 0),
+    worker('testador', 'pi', 1280, 0), worker('shell', 'shell', 1280, 420), board],
+  edges: ['executor', 'revisor', 'testador', 'shell'].map(id => edge(id, board.id)).concat(edge('revisor', 'shell'))
+}))
+writeFileSync(join(profile, 'workspaces', 'outro.json'), JSON.stringify({
+  version: 1, name: 'Outro projeto', viewport: { x: 0, y: 0, zoom: 1 }, settings: {}, nodes: [], edges: []
+}))
+writeFileSync(join(profile, 'settings.json'), JSON.stringify({
+  currentWorkspace: 'default',
+  closeChoiceSeen: true,
+  prefs: { dashboardOnStart: false, onboardingDone: true, comfyAutoStart: false }
+}))
+
+const open = () => launch({
+  appDir, profileDir: profile, stderrFile: join(root, 'stderr.txt'),
+  env: { Path: root + ';' + (process.env.Path ?? process.env.PATH), SPACEPART_UPDATE_URL: 'http://127.0.0.1:9/' }
+})
+const read = (name) => existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8') : ''
+let seq = 0
+async function ask(id, cmd, ...args) {
+  const request = ++seq
+  writeFileSync(join(root, id + '.request.tmp'), JSON.stringify({ seq: request, cmd, args }))
+  renameSync(join(root, id + '.request.tmp'), join(root, id + '.request'))
+  const result = await waitFor(() => {
+    try {
+      const response = JSON.parse(read(id + '.reply'))
+      return response.seq === request ? response : null
+    } catch {
+      return null
+    }
+  }, 12000)
+  assert.ok(result, 'Sem resposta de ' + id + ': ' + cmd)
+  return result
+}
+const taskArgs = (task) => ['1', '--quadro', 'quadro', '--tentativa', task.attempt.id]
+let app
+const state = () => app.evaluate("window.__spacepart?.store.getState().nodes.find(n => n.id === 'quadro')?.data.tasks[0]")
+const at = (stage, status) => waitFor(async () => {
+  const task = await state()
+  return task?.stage === stage && task.attempt?.state === status ? task : null
+}, 22000)
+
+try {
+  app = await open()
+  await app.waitText('revisor', 'agente de teste pronto', 15000)
+  const created = await ask('revisor', 'tarefa', 'nova', 'Regencia offline')
+  assert.equal(created.ok, true, created.text)
+  assert.match(created.text, /atribuída/)
+  const pending = await at('code', 'pending')
+  assert.ok(pending)
+  assert.equal(read('executor.input'), '')
+
+  await app.evaluate("window.__spacepart.store.getState().setUnloaded(['executor'], false)")
+  const sent = await at('code', 'sent')
+  assert.ok(sent)
+  assert.equal(sent.attempt.id, pending.attempt.id)
+  assert.match(read('executor.input'), /Regencia offline/)
+  assert.equal((await ask('executor', 'tarefa', 'assumir', ...taskArgs(sent))).ok, true)
+  assert.ok(await at('code', 'accepted'))
+  assert.equal((await ask('executor', 'tarefa', 'pronta', ...taskArgs(sent), 'Código entregue')).ok, true)
+  assert.ok(await waitFor(() => app.evaluate(
+    "Object.values(window.__spacepart.store.getState().pulses).some(pulse => pulse.text === '#1 Regencia offline')"
+  )), 'A passagem deve pulsar na ligação do quadro com o revisor')
+
+  const review = await at('review', 'sent')
+  assert.ok(review)
+  assert.equal((await ask('executor', 'tarefa', 'pronta', ...taskArgs(sent), 'Duplicado')).ok, false)
+  assert.equal((await state()).stage, 'review')
+  assert.equal((await ask('revisor', 'tarefa', 'pronta', ...taskArgs(review), 'Revisado')).ok, true)
+  const test = await at('test', 'sent')
+  assert.ok(test)
+  await app.switchWorkspace('Outro projeto')
+  assert.equal((await ask('testador', 'tarefa', 'falhou', ...taskArgs(test), 'Teste de login falhou')).ok, true)
+  await app.evaluate("document.querySelector('.attention-center__button').click()")
+  assert.ok(await waitFor(() => app.evaluate(
+    "document.querySelector('.attention-center__list')?.textContent.includes('Teste de login falhou')"
+  )), 'A devolução deve aparecer em outro workspace')
+  await app.evaluate("[...document.querySelectorAll('.attention-center__item')].find(item => item.textContent.includes('Teste de login falhou')).click()")
+  assert.ok(await waitFor(() => app.evaluate(
+    "window.__spacepart.store.getState().workspaceId === 'default' && Boolean(document.querySelector('[data-task-id=\"1\"].is-open'))"
+  )), 'A Central deve abrir o cartão no workspace de origem')
+  const returned = await at('code', 'sent')
+  assert.ok(returned)
+  assert.notEqual(returned.attempt.id, sent.attempt.id)
+  assert.match(read('executor.input'), /Teste de login falhou/)
+  assert.equal((await ask('executor', 'tarefa', 'pronta', ...taskArgs(sent), 'Retorno atrasado')).ok, false)
+
+  const multiline = 'Mensagem manual\nWrite-Output marcador-proibido'
+  assert.equal((await ask('revisor', 'send', 'shell', multiline)).ok, true)
+  assert.ok(await waitFor(() => app.evaluate(
+    "window.__spacepart.store.getState().activity.some(a => a.to === 'shell' && a.summary.includes('marcador-proibido'))"
+  )))
+  assert.doesNotMatch((await app.text('shell')) ?? '', /marcador-proibido/)
+
+  const beforeClose = read('executor.input')
+  await app.evaluate("window.spacepart.window.control('close')")
+  assert.ok(await waitFor(() => app.evaluate("document.visibilityState === 'hidden'")), 'O X deve ocultar a janela')
+  await app.close()
+  app = undefined
+  app = await open()
+  const uncertain = await at('code', 'uncertain')
+  assert.ok(uncertain)
+  assert.equal(uncertain.attempt.id, returned.attempt.id)
+  assert.ok(uncertain.log.some(event => event.text.includes('Teste de login falhou')))
+  await sleep(9000)
+  assert.equal(read('executor.input'), beforeClose)
+  await app.evaluate("window.spacepart.bus.boardAction('default', 'quadro', { type: 'retry', taskId: 1 })")
+  const retried = await at('code', 'sent')
+  assert.ok(retried)
+  assert.notEqual(retried.attempt.id, returned.attempt.id)
+  assert.equal((await ask('executor', 'tarefa', 'pronta', ...taskArgs(returned), 'Retorno antigo')).ok, false)
+  console.log('OK: passagem animada, Central entre workspaces, janela oculta, revisão protegida e recuperação.')
+
+  const canvasTask = (id) => app.evaluate(
+    "window.__spacepart.store.getState().nodes.find(n => n.id === 'quadro').data.tasks.find(t => t.id === " + id + ")"
+  )
+  const showExecutionForm = () => app.evaluate(`(() => {
+    window.__spacepart.store.getState().setDashboardOpen(true)
+  })()`)
+  const openForm = async () => {
+    await showExecutionForm()
+    assert.ok(await waitFor(() => app.evaluate("[...document.querySelectorAll('.dashboard button')].some(b => b.textContent.trim() === 'Nova execução')")))
+    await app.evaluate("[...document.querySelectorAll('.dashboard button')].find(b => b.textContent.trim() === 'Nova execução').click()")
+    assert.ok(await waitFor(() => app.evaluate("Boolean(document.querySelector('.execution-dialog[open]'))")))
+  }
+  const fillExecutionField = (label, value) => app.evaluate(`(() => {
+    const field = [...document.querySelectorAll('.execution-dialog .field')].find(label => label.querySelector('.field__label').textContent === ${JSON.stringify(label)})
+    const input = field.querySelector('input, textarea, select')
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, ${JSON.stringify(value)})
+    input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+  })()`)
+
+  await openForm()
+  await fillExecutionField('Objetivo', 'Pedido direto pelo Início')
+  await fillExecutionField('Agente inicial', 'revisor')
+  await app.evaluate("document.querySelector('.execution-dialog button[type=submit]').click()")
+  assert.ok(await waitFor(async () => (await canvasTask(2))?.attempt?.state === 'sent'))
+  assert.match(read('revisor.input'), /Pedido direto pelo Início/)
+
+  await openForm()
+  await app.evaluate("document.querySelectorAll('input[name=execution-mode]')[2].click()")
+  await fillExecutionField('Objetivo', 'Briefing planejado')
+  await fillExecutionField('Agente inicial', 'testador')
+  await fillExecutionField('Critérios de aceite', 'Validar o formulário')
+  await app.evaluate("document.querySelector('.execution-dialog button[type=submit]').click()")
+  assert.ok(await waitFor(async () => (await canvasTask(3))?.execution?.criteria === 'Validar o formulário'))
+  assert.equal((await canvasTask(3)).attempt, undefined)
+  assert.doesNotMatch(read('testador.input'), /Briefing planejado/)
+  assert.ok(await waitFor(() => app.evaluate("Boolean(document.querySelector('[data-task-id=\\\"3\\\"] .execution-card__actions button'))")))
+  await app.evaluate("document.querySelector('[data-task-id=\\\"3\\\"] .execution-card__actions button').click()")
+  assert.ok(await waitFor(async () => (await canvasTask(3))?.attempt?.state === 'sent'))
+  assert.match(read('testador.input'), /Validar o formulário/)
+  console.log('OK: pedido direto, rascunho sem despacho e início explícito com critérios de aceite.')
+} finally {
+  if (app) await app.close()
+  console.log('Perfil isolado do teste: ' + root)
+}

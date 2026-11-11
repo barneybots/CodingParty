@@ -15,9 +15,12 @@ import {
   type SkillInfo,
   type PhoneStatus,
   type AgentKind,
+  type AttentionItem,
   type UpdateCheck,
   type BandRequest,
   type BoardAction,
+  type ExecutionLocation,
+  type ExecutionRequest,
   type BrainNote,
   type ChatEntry,
   type BoardUpdate,
@@ -146,6 +149,7 @@ const api = {
     onBoardUpdate: (cb: (u: BoardUpdate) => void): (() => void) => subscribe(IPC.boardUpdate, cb),
     // Trava de segurança: pedidos de aprovação e a resposta da pessoa
     onGuardRequest: (cb: (r: GuardRequest) => void): (() => void) => subscribe(IPC.guardRequest, cb),
+    onGuardResolved: (cb: (id: string) => void): (() => void) => subscribe(IPC.guardResolved, cb),
     answerGuard: (id: string, allow: boolean): void => ipcRenderer.send(IPC.guardAnswer, id, allow),
     // Um agente pediu uma banda (spacepart banda)
     onBandRequest: (cb: (r: BandRequest) => void): (() => void) => subscribe(IPC.bandRequest, cb),
@@ -154,7 +158,11 @@ const api = {
     agentRequestDone: (requestId: string, result: AgentRequestResult): void =>
       ipcRenderer.send(IPC.agentRequestDone, requestId, result),
     boardAction: (workspaceId: string, boardId: string, action: BoardAction): void =>
-      ipcRenderer.send(IPC.boardAction, workspaceId, boardId, action)
+      ipcRenderer.send(IPC.boardAction, workspaceId, boardId, action),
+    createExecution: (workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology): Promise<ExecutionLocation> =>
+      ipcRenderer.invoke(IPC.executionCreate, workspaceId, boardId, request, ws, topology),
+    startExecution: (workspaceId: string, boardId: string, executionId: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.executionStart, workspaceId, boardId, executionId)
   },
 
   // Equipes salvas pela pessoa (valem para todos os workspaces)
@@ -192,13 +200,16 @@ const api = {
     reportProblem: (): Promise<string> => ipcRenderer.invoke(IPC.reportProblem),
     openLicenses: (): void => ipcRenderer.send(IPC.openLicenses),
     onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
+    attentionList: (): Promise<AttentionItem[]> => ipcRenderer.invoke(IPC.attentionList),
+    onAttentionChanged: (cb: (items: AttentionItem[]) => void): (() => void) => subscribe(IPC.attentionChanged, cb),
+    onAttentionOpen: (cb: () => void): (() => void) => subscribe(IPC.attentionOpen, cb),
     saveAttachment: (bytes: Uint8Array, ext: string): Promise<string> =>
       ipcRenderer.invoke(IPC.saveAttachment, bytes, ext)
   },
 
   // Botões da janela (minimizar, maximizar, fechar), desenhados pela própria barra de título
   window: {
-    control: (action: 'minimize' | 'maximize' | 'close' | 'state'): Promise<boolean> => ipcRenderer.invoke(IPC.windowControl, action),
+    control: (action: 'minimize' | 'maximize' | 'close' | 'state' | 'quit'): Promise<boolean> => ipcRenderer.invoke(IPC.windowControl, action),
     onMaximized: (cb: (maximized: boolean) => void): (() => void) => subscribe(IPC.windowMaximized, cb)
   },
 

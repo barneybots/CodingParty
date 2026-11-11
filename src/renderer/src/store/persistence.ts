@@ -3,6 +3,7 @@ import {
   AI_AGENTS,
   type AgentRequest,
   type AgentRequestResult,
+  type ExecutionLocation,
   type FloorRepoStatus,
   type FloorResult,
   type RaceRequest,
@@ -121,16 +122,14 @@ export async function initWorkspace(): Promise<void> {
 
   api().bus.onActivity((a) => {
     const s = useWorkspace.getState()
-    s.pulse(a.from, a.to, a.kind === 'message' ? a.summary : undefined)
+    if (a.kind !== 'task') s.pulse(a.from, a.to, a.kind === 'message' ? a.summary : undefined)
     s.logActivity(a)
   })
   api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
   // Pedidos da trava de segurança de qualquer workspace aparecem (o agente está esperando);
   // sem resposta em 3 minutos o bus bloqueia e o pedido some da tela
-  api().bus.onGuardRequest((r) => {
-    useWorkspace.getState().addGuard(r)
-    setTimeout(() => useWorkspace.getState().resolveGuard(r.id), 3 * 60 * 1000)
-  })
+  api().bus.onGuardRequest((r) => useWorkspace.getState().addGuard(r))
+  api().bus.onGuardResolved((id) => useWorkspace.getState().resolveGuard(id))
   // Um agente pediu outro (spacepart agente novo): nasce ao lado dele, ligado (ele manda no novo)
   api().bus.onAgentRequest((r) => api().bus.agentRequestDone(r.requestId, createLedAgent(r)))
   api().bus.onBandRequest((r) => {
@@ -138,7 +137,6 @@ export async function initWorkspace(): Promise<void> {
   })
   api().bus.onBoardUpdate((u) => {
     if (u.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyBoardUpdate(u)
-    else patchInBackground(u.workspaceId, u.boardId, 'board', (data) => ({ ...data, tasks: u.data.tasks, nextId: u.data.nextId }))
   })
   // Imagens prontas num workspace que não está aberto também entram na galeria do gerador
   api().generator.onUpdate((e) => {
@@ -264,6 +262,12 @@ export async function switchWorkspace(id: string, arrival?: TravelKind): Promise
   // Entrar num andar sobe; voltar dele desce. A visão em 3D já tem o próprio movimento.
   const direction = s.floorsOverviewOpen ? undefined : meta.floor ? 'up' : s.floor ? 'down' : undefined
   await openWorkspace(meta, arrival ?? direction)
+}
+
+export async function openExecution(workspaceId: string, location: ExecutionLocation): Promise<void> {
+  await switchWorkspace(workspaceId)
+  if (useWorkspace.getState().workspaceId !== workspaceId) throw new Error('O workspace da execução não está disponível.')
+  useWorkspace.setState({ attentionTarget: { workspaceId, nodeId: location.boardId, taskId: location.taskId } })
 }
 
 export async function cycleWorkspace(step: 1 | -1): Promise<void> {

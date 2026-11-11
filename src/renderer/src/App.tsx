@@ -11,6 +11,7 @@ import { WorkspaceSwitcher } from './components/WorkspaceSwitcher'
 import { BackupsDialog } from './dialogs/BackupsDialog'
 import { FloorDialog } from './dialogs/FloorDialog'
 import { ImageSetupDialog } from './dialogs/ImageSetupDialog'
+import { NewExecutionDialog } from './dialogs/NewExecutionDialog'
 import { LandDialog } from './dialogs/LandDialog'
 import { OnboardingDialog } from './dialogs/OnboardingDialog'
 import { SetupRunDialog } from './dialogs/SetupRunDialog'
@@ -107,6 +108,7 @@ export function App(): React.JSX.Element {
         </div>
       </div>
       <TipLayer />
+      <NewExecutionDialog />
       <SaveWarning />
       <RolesDialog />
       <FloorDialog />

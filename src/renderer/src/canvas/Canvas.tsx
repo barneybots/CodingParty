@@ -6,6 +6,7 @@ import {
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useReactFlow,
   type Connection,
   type Edge,
@@ -46,7 +47,7 @@ import { PartituraExportDialog, PartituraImportDialog, startImport } from './Par
 import { PortalNode } from './PortalNode'
 import { ShapeNode } from './ShapeNode'
 import { snapBox, unionBox, type Guide } from './snap'
-import { addTreeFromPicker, confirmRemove, focusTerminal, nodesInsideGroup, registerFlow } from './actions'
+import { addTreeFromPicker, confirmRemove, focusNode, focusTerminal, nodesInsideGroup, registerFlow } from './actions'
 import { GroupNode } from './GroupNode'
 import { NeonEdge, RopeConnectionLine } from './NeonEdge'
 import { NewAgentDialog } from './NewAgentDialog'
@@ -172,6 +173,24 @@ function CanvasInner(): React.JSX.Element {
     registerFlow(rf)
     return () => registerFlow(null)
   }, [rf])
+
+  const attentionTarget = useWorkspace((s) => s.attentionTarget)
+  const lastAttentionTarget = useRef<typeof attentionTarget>(null)
+  const nodesReady = useNodesInitialized()
+  useEffect(() => {
+    if (!attentionTarget || !nodesReady || lastAttentionTarget.current === attentionTarget ||
+      useWorkspace.getState().workspaceId !== attentionTarget.workspaceId) return
+    if (!rf.getNode(attentionTarget.nodeId)) return
+    lastAttentionTarget.current = attentionTarget
+    if (attentionTarget.taskId === undefined) {
+      focusTerminal(rf, attentionTarget.nodeId)
+    } else {
+      const state = useWorkspace.getState()
+      if (state.mesa) state.closeMesa()
+      if (state.focused) state.setFocused(null)
+      focusNode(rf, attentionTarget.nodeId)
+    }
+  }, [attentionTarget, nodesReady, rf])
 
   // Clique na notificação do Windows: vai até o terminal que parou
   useEffect(

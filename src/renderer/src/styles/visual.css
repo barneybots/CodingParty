@@ -475,6 +475,13 @@ body {
   background: color-mix(in srgb, var(--state-attention) 22%, transparent);
 }
 
+.attention-center__button--quiet {
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+  animation: none;
+}
+
 @keyframes attention-pop {
   from {
     opacity: 0;
@@ -487,7 +494,7 @@ body {
   top: calc(100% + 10px);
   left: 0;
   z-index: 30;
-  width: 320px;
+  width: min(390px, 46vw);
   max-height: 60vh;
   overflow-y: auto;
   padding: var(--space-1);
@@ -531,6 +538,28 @@ body {
 
 .attention-center__name {
   font-weight: 650;
+}
+
+.attention-center__heading, .attention-center__empty {
+  margin: 0;
+  padding: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.attention-center__empty, .attention-center__workspace {
+  color: var(--text-muted);
+}
+
+.attention-center__workspace, .attention-center__action {
+  font-size: var(--text-xs);
+}
+
+.attention-center__action {
+  color: var(--accent);
+}
+
+.task-card.task-card--attention {
+  border-color: color-mix(in srgb, var(--state-attention) 55%, transparent);
 }
 
 .attention-center__detail {

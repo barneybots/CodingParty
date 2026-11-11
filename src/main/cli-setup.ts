@@ -199,7 +199,7 @@ export function setupCli(
           env: {
             ELECTRON_RUN_AS_NODE: '1',
             SPACEPART_BUS: bus.pipePath,
-            SPACEPART_TOKEN: bus.token,
+            SPACEPART_TOKEN: bus.tokenFor(terminalId),
             SPACEPART_TERMINAL_ID: terminalId
           }
         }
@@ -227,7 +227,7 @@ export function setupCli(
           environment: {
             ELECTRON_RUN_AS_NODE: '1',
             SPACEPART_BUS: bus.pipePath,
-            SPACEPART_TOKEN: bus.token,
+            SPACEPART_TOKEN: bus.tokenFor(terminalId),
             SPACEPART_TERMINAL_ID: terminalId
           },
           enabled: true
@@ -276,6 +276,7 @@ export function setupCli(
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
     mcpConfigFor,
+    tokenFor: (id) => bus.tokenFor(id),
     openCodeConfigFor,
     briefingFileFor,
     claudeSessions,
@@ -295,7 +296,6 @@ export function setupCli(
       SPACEPART_CLI: cliScript('spacepart.cjs'),
       SPACEPART_LIMITS: limitsFile(),
       SPACEPART_BUS: bus.pipePath,
-      SPACEPART_TOKEN: bus.token,
       SPACEPART_SIGNALS: signalsDir
     }
   }

@@ -637,6 +637,52 @@ export interface TaskLogEntry {
   text: string
 }
 
+export const TASK_ATTEMPT_LABELS = {
+  pending: 'Aguardando agente',
+  manual: 'Entrega manual',
+  sending: 'Enviando',
+  sent: 'Aguardando confirmação',
+  accepted: 'Assumida',
+  uncertain: 'Envio incerto'
+} as const
+
+export interface TaskAttempt {
+  id: string
+  stage: string
+  holder: string
+  state: keyof typeof TASK_ATTEMPT_LABELS
+}
+
+export const EXECUTION_REPORT_LABELS = {
+  result: 'Só resultado',
+  summary: 'Resumo',
+  detail: 'Detalhado'
+} as const
+
+export interface BoardExecution {
+  id: string
+  mode: 'direct' | 'planned'
+  report: keyof typeof EXECUTION_REPORT_LABELS
+  criteria?: string
+  startedAt?: number
+}
+
+export interface ExecutionRequest {
+  id: string
+  mode: BoardExecution['mode']
+  report: BoardExecution['report']
+  title: string
+  detail?: string
+  criteria?: string
+  stage: string
+  agentId?: string
+}
+
+export interface ExecutionLocation {
+  boardId: string
+  taskId: number
+}
+
 export interface BoardTask {
   id: number
   title: string
@@ -647,6 +693,9 @@ export interface BoardTask {
   // Terminal que criou (é avisado quando a tarefa termina)
   createdBy?: string
   log: TaskLogEntry[]
+  attempt?: TaskAttempt
+  returned?: { at: number; reason: string }
+  execution?: BoardExecution
 }
 
 export interface BoardNodeData {
@@ -1104,6 +1153,17 @@ export interface GuardRequest {
   command: string
 }
 
+export interface AttentionItem {
+  id: string
+  workspaceId: string
+  nodeId: string
+  taskId?: number
+  kind: 'waiting' | 'permission' | 'returned' | 'uncertain'
+  title: string
+  detail: string
+  since: number
+}
+
 // Um agente pediu outro agente (spacepart agente novo): a interface cria o nó, ligado a ele
 // (o líder manda no novo), e o terminal abre já com a tarefa
 export interface AgentRequest {
@@ -1139,6 +1199,7 @@ export type BoardAction =
   | { type: 'create'; title: string; detail?: string; stage?: string }
   | { type: 'move'; taskId: number; stage: string }
   | { type: 'assign'; taskId: number; terminalId: string | null }
+  | { type: 'retry'; taskId: number }
   | { type: 'remove'; taskId: number }
 
 // Eventos do bus mostrados no canvas e no painel de atividade
@@ -1217,6 +1278,8 @@ export const IPC = {
   noteAppend: 'bus:note-append',
   boardUpdate: 'bus:board-update',
   boardAction: 'bus:board-action',
+  executionCreate: 'bus:execution-create',
+  executionStart: 'bus:execution-start',
   bandRequest: 'bus:band-request',
   floorStatus: 'floor:status',
   floorTrust: 'floor:trust',
@@ -1225,12 +1288,16 @@ export const IPC = {
   agentRequest: 'bus:agent-request',
   agentRequestDone: 'bus:agent-request-done',
   guardRequest: 'bus:guard-request',
+  guardResolved: 'bus:guard-resolved',
   guardAnswer: 'bus:guard-answer',
   teamsList: 'teams:list',
   teamsSave: 'teams:save',
   teamsRemove: 'teams:remove',
 
   focusNode: 'app:focus-node',
+  attentionList: 'app:attention-list',
+  attentionChanged: 'app:attention-changed',
+  attentionOpen: 'app:attention-open',
   saveAttachment: 'app:save-attachment',
   pickFolder: 'dialog:pick-folder',
 

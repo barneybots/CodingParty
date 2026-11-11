@@ -1,4 +1,4 @@
-import type { BoardNodeData, BoardTask, FlowStage } from '@shared/ipc'
+import { TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 
 // Quadro de tarefas: as colunas são as etapas do fluxo. Funções puras sobre os dados do quadro;
 // quem entrega as tarefas aos responsáveis é o AgentBus.
@@ -23,7 +23,7 @@ export function holderOf(board: BoardNodeData, task: BoardTask): string | undefi
   return task.assignee ?? board.stages.find((s) => s.id === task.stage)?.owner
 }
 
-function log(task: BoardTask, who: string, text: string): void {
+export function recordTaskEvent(task: BoardTask, who: string, text: string): void {
   task.log.push({ at: Date.now(), who, text })
   if (task.log.length > LOG_LIMIT) task.log.splice(0, task.log.length - LOG_LIMIT)
 }
@@ -45,7 +45,7 @@ export function createTask(
     log: []
   }
   board.nextId += 1
-  log(task, who, `criou em ${stage.name}`)
+  recordTaskEvent(task, who, `criou em ${stage.name}`)
   board.tasks.push(task)
   return task
 }
@@ -54,7 +54,8 @@ export function createTask(
 export function moveTask(board: BoardNodeData, task: BoardTask, stage: FlowStage, who: string, note?: string): void {
   task.stage = stage.id
   delete task.assignee
-  log(task, who, note ? `${stage.name}: ${note}` : `moveu para ${stage.name}`)
+  delete task.returned
+  recordTaskEvent(task, who, note ? `${stage.name}: ${note}` : `moveu para ${stage.name}`)
 }
 
 // Próxima etapa (undefined se já está na última)
@@ -79,6 +80,22 @@ export function lastNote(task: BoardTask): string | undefined {
   return undefined
 }
 
+export function boardAttention(workspaceId: string, boardId: string, board: BoardNodeData): AttentionItem[] {
+  return board.tasks.flatMap((task): AttentionItem[] => {
+    const uncertain = task.attempt?.state === 'uncertain'
+    if (!uncertain && (!task.returned || task.attempt?.state === 'accepted')) return []
+    const stage = board.stages.find((step) => step.id === task.stage)?.name ?? 'Etapa atual'
+    return [{
+      id: `${workspaceId}:${boardId}:${task.id}`,
+      workspaceId, nodeId: boardId, taskId: task.id,
+      kind: uncertain ? 'uncertain' : 'returned',
+      title: `#${task.id} ${task.title}`,
+      detail: uncertain ? `${board.title} · ${stage} · confira o envio antes de reenviar` : `${board.title} · ${stage} · ${task.returned!.reason}`,
+      since: uncertain ? (task.log.at(-1)?.at ?? 0) : task.returned!.at
+    }]
+  })
+}
+
 export function describeBoard(board: BoardNodeData, titleOf: (id: string) => string | undefined): string {
   const lines = [`Quadro ${board.title}`]
   for (const stage of board.stages) {
@@ -88,7 +105,8 @@ export function describeBoard(board: BoardNodeData, titleOf: (id: string) => str
     if (tasks.length === 0) lines.push('  (vazia)')
     for (const t of tasks) {
       const assignee = t.assignee ? ` [com ${titleOf(t.assignee) ?? '?'}]` : ''
-      lines.push(`  #${t.id} ${t.title}${assignee}`)
+      const status = t.attempt ? ` · ${TASK_ATTEMPT_LABELS[t.attempt.state]}` : ''
+      lines.push(`  #${t.id} ${t.title}${assignee}${status}`)
     }
   }
   return lines.join('\n')
@@ -101,7 +119,10 @@ export function describeTask(board: BoardNodeData, task: BoardTask, titleOf: (id
     `#${task.id} ${task.title} (quadro ${board.title})`,
     `Etapa: ${stage?.name ?? '?'}${holder ? ` · com ${titleOf(holder) ?? '?'}` : ''}`
   ]
-  if (task.detail) lines.push(`Detalhe: ${task.detail}`)
+  if (task.attempt) lines.push(`Entrega: ${TASK_ATTEMPT_LABELS[task.attempt.state]}`)
+  if (task.execution && !task.execution.startedAt) lines.push('Execução em rascunho, aguarda início pela pessoa.')
+  if (task.detail) lines.push('Detalhe: ' + task.detail)
+  if (task.execution?.criteria) lines.push('Critérios de aceite: ' + task.execution.criteria)
   if (stage?.done) lines.push(`Pronto quando: ${stage.done}`)
   lines.push('Histórico:')
   for (const l of task.log) {

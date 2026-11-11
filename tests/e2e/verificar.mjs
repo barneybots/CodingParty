@@ -405,9 +405,13 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     const t = await app.text('Lead')
     return { ok: ok && t.includes('papel: Revisor'), detail: ok ? '' : t.slice(-200) }
   })
-  await check('spacepart send: mensagem chega e roda no shell', async () => {
+  const activityFor = (id, summary) => waitFor(() => store(
+    `s.activity.some(a => a.to === ${JSON.stringify(id)} && a.summary.includes(${JSON.stringify(summary)}))`
+  ))
+  await check('spacepart send registra texto sem executá-lo no shell', async () => {
     await app.typeIn('Lead', `spacepart send Dev 'echo PONG-dev'`)
-    return app.waitText('Dev', 'PONG-dev')
+    const logged = await activityFor('t-dev', 'PONG-dev')
+    return logged && !((await app.text('Dev')) ?? '').includes('PONG-dev')
   })
   await check('spacepart note escreve na nota', async () => {
     await app.typeIn('Lead', `spacepart note 'nota-ok'`)
@@ -415,7 +419,7 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
   })
   await check('spacepart send todos chega a todos os ligados', async () => {
     await app.typeIn('Ana', `spacepart send todos 'echo TODOS-ok'`)
-    return { ok: (await app.waitText('Bia', 'TODOS-ok')) && (await app.waitText('Lead', 'TODOS-ok')) }
+    return { ok: (await activityFor('t-bia', 'TODOS-ok')) && (await activityFor('t-lead', 'TODOS-ok')) }
   })
 
   // ---------- Portal ----------
@@ -1152,10 +1156,10 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     await app.typeIn('Prog', 'spacepart send Chefe "oi"')
     const blocked = await app.waitText('Prog', 'manda em você', 8000)
     await app.typeIn('Chefe', 'spacepart send Prog "# ordem-do-chefe"')
-    await app.waitText('Prog', 'ordem-do-chefe', 8000)
+    await activityFor('t-prog', 'ordem-do-chefe')
     await settle()
     await app.typeIn('Prog', 'spacepart send Chefe "# resposta-ok"')
-    const replied = await app.waitText('Chefe', 'resposta-ok', 8000)
+    const replied = await activityFor('t-chefe', 'resposta-ok')
     return { ok: Boolean(blocked) && Boolean(replied), detail: `bloqueou ${Boolean(blocked)}, respondeu ${Boolean(replied)}` }
   })
   await check('ligação só leitura: lê a nota, não escreve', async () => {
@@ -1165,35 +1169,43 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     const read = await app.waitText('Rev', 'não mexer', 8000)
     return { ok: Boolean(denied) && Boolean(read), detail: `escrita negada ${Boolean(denied)}, leitura ${Boolean(read)}` }
   })
-  await check('quadro: a tarefa anda pelo fluxo e volta quando não passa', async () => {
-    const stageOf = () => store(`(() => { const b = s.nodes.find(n => n.id === 'q-quadro').data; const t = b.tasks[0]; return t ? b.stages.find(x => x.id === t.stage).name : '' })()`)
-    const count = async (title) => ((await app.text(title)) ?? '').split('Tarefa #1 do quadro').length - 1
-    await settle()
+  const boardTask = () => store(`s.nodes.find(n => n.id === 'q-quadro').data.tasks[0]`)
+  await check('quadro: shell recebe tarefa manual e o fluxo respeita a tentativa', async () => {
     await app.typeIn('Chefe', 'spacepart tarefa nova "Pagina inicial" --detalhe "index simples"')
-    const toProg = await waitFor(async () => (await count('Prog')) === 1, 12_000)
-    await settle()
-    await app.typeIn('Prog', 'spacepart tarefa pronta 1 "index feito"')
-    const toRev = await waitFor(async () => (await count('Rev')) === 1, 12_000)
-    const afterDone = await stageOf()
-    await settle()
-    await app.typeIn('Rev', 'spacepart tarefa falhou 1 "falta o titulo"')
-    const back = await waitFor(async () => (await count('Prog')) === 2, 12_000)
-    const afterFail = await stageOf()
+    const assigned = await waitFor(boardTask)
+    if (!assigned || assigned.attempt.state !== 'manual') return false
+    if (((await app.text('Prog')) ?? '').includes('Pagina inicial')) return false
+    const done = `spacepart tarefa pronta 1 "index feito" --tentativa ${assigned.attempt.id}`
+    await app.typeIn('Prog', done)
+    const review = await waitFor(async () => {
+      const t = await boardTask()
+      return t.stage === 's-rev' && t
+    })
+    if (!review) return false
+    await app.typeIn('Prog', done)
+    const blocked = await app.waitText('Prog', 'outro responsável')
+    await app.typeIn('Rev', `spacepart tarefa falhou 1 "falta o titulo" --tentativa ${review.attempt.id}`)
+    const returned = await waitFor(async () => {
+      const t = await boardTask()
+      return t.stage === assigned.stage && t.attempt.id !== assigned.attempt.id
+    })
     await shot('quadro')
-    return {
-      ok: Boolean(toProg) && Boolean(toRev) && Boolean(back) && afterDone === 'Revisar' && afterFail === 'Programar',
-      detail: `Prog ${Boolean(toProg)} → Rev ${Boolean(toRev)} (${afterDone}) → volta ${Boolean(back)} (${afterFail})`
-    }
+    return Boolean(blocked && returned)
   })
-  await check('arrastar no quadro também entrega a tarefa', async () => {
-    const count = async () => ((await app.text('Rev')) ?? '').split('Tarefa #1 do quadro').length - 1
+  await check('arrastar no quadro abre outra tentativa', async () => {
+    const before = await boardTask()
+    if (!before) return false
     await store(`window.spacepart.bus.boardAction(s.workspaceId, 'q-quadro', { type: 'move', taskId: 1, stage: 's-rev' })`)
-    return waitFor(async () => (await count()) === 2, 12_000)
+    return waitFor(async () => {
+      const t = await boardTask()
+      return t.stage === 's-rev' && t.attempt.id !== before.attempt.id
+    })
   })
-  await check('confete quando a tarefa chega ao fim do quadro', async () => {
+  await check('confete quando todas as tarefas do quadro chegam ao fim', async () => {
     const [wsId, board] = await Promise.all([store(`s.workspaceId`), store(`(() => { const b = s.nodes.find(n => n.type === 'board'); return { id: b.id, first: b.data.stages[0].id, last: b.data.stages.at(-1).id, next: b.data.nextId } })()`)])
     await app.evaluate(`window.spacepart.bus.boardAction('${wsId}', '${board.id}', { type: 'create', title: 'Festa', stage: '${board.first}' })`)
     await waitFor(() => store(`s.nodes.find(n => n.id === '${board.id}').data.tasks.some(t => t.id === ${board.next})`), 3000)
+    await app.evaluate(`window.spacepart.bus.boardAction('${wsId}', '${board.id}', { type: 'move', taskId: 1, stage: '${board.last}' })`)
     await app.evaluate(`window.spacepart.bus.boardAction('${wsId}', '${board.id}', { type: 'move', taskId: ${board.next}, stage: '${board.last}' })`)
     const confetti = await waitFor(() => app.evaluate(`document.querySelectorAll('.confetti-piece').length > 0`), 3000, 30)
     await app.evaluate(`window.spacepart.bus.boardAction('${wsId}', '${board.id}', { type: 'remove', taskId: ${board.next} })`)
@@ -1273,7 +1285,7 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     await app.waitText('Fora', 'Mensagem enviada para B3', 8000)
     await sleep(1500)
     await showInBand('t-b3')
-    return app.waitText('B3', 'chegou-no-b3', 8000)
+    return activityFor('t-b3', 'chegou-no-b3')
   })
   await check('ligação com a banda vale para todos os membros', async () => {
     await showInBand('t-b2')
@@ -1403,7 +1415,7 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
       3000,
       100
     )
-    const done = await app.waitText('Artista', 'Imagem pronta no gerador Capa', 15_000)
+    const done = await waitFor(() => store(`s.activity.some(a => a.kind === 'image' && a.summary === 'imagem pronta' && a.toTitle === 'Artista')`), 15_000)
     const w = comfy.prompts[1]?.workflow ?? {}
     const recipe = w['6']?.inputs.text === 'a red fox in the snow' && w['5']?.inputs.width === 768 && w['3']?.inputs.seed === 42
     const node = await capa(`({ n: d.images.length, prompt: d.prompt, first: d.images[0] })`)
@@ -1413,9 +1425,6 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     }
   })
   await check('spacepart gerar: gerador não ligado é recusado', async () => {
-    // O aviso de imagem pronta é digitado no shell e o Enter vai um instante depois: espera o
-    // prompt voltar, senão o comando novo entra na mesma linha do aviso
-    await waitFor(async () => /\[CodingParty\][^\n]*\n[\s\S]*PS [^\n]*>\s*$/.test((await app.text('Artista')) ?? ''), 8000)
     await app.typeIn('Artista', `spacepart gerar Solto 'nada'`)
     const refused = await app.waitText('Artista', 'não está ligado a você')
     return { ok: refused && comfy.prompts.length === 2, detail: `${comfy.prompts.length} pedidos no ComfyUI` }
@@ -1463,7 +1472,7 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     const docker = args('docker').args
     const wsl = args('wsl')
     const ok =
-      JSON.stringify(ssh) === JSON.stringify(['-t', 'leo@servidor', "cd '/srv/app' && claude; exec $SHELL -l"]) &&
+      JSON.stringify(ssh) === JSON.stringify(['-t', 'leo@servidor', "cd '/srv/app' && exec claude"]) &&
       docker.slice(0, 4).join(' ') === 'exec -it web sh' &&
       wsl.args.slice(0, 7).join(' ') === '-d Ubuntu --cd /home/leo -- bash -lc' &&
       wsl.WSLENV.includes('SPACEPART_BIN/p')
