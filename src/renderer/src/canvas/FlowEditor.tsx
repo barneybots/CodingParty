@@ -10,7 +10,7 @@ const newStageId = (): string => `s-${crypto.randomUUID().slice(0, 8)}`
 export function FlowEditor(): React.JSX.Element | null {
   const boardId = useWorkspace((s) => s.flowEditor)
   const board = useWorkspace((s) => s.nodes.find((n): n is BoardFlowNode => n.id === s.flowEditor && n.type === 'board'))
-  if (!boardId || !board) return null
+  if (!boardId || !board || board.data.executionBoard) return null
   return <FlowForm key={boardId} board={board} />
 }
 

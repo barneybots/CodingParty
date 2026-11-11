@@ -1,3 +1,4 @@
+import { validateExecutionPlan } from '@shared/execution-plan'
 import { AI_AGENTS, DEFAULT_GENERATOR, migrateColor, type AgentKind, type BoardNodeData, type ClaudeModel, type EdgeData, type FlowStage, type GeneratorNodeData, type Partitura, type Role, type RolePermissions, type SavedTeam } from '@shared/ipc'
 
 // Partituras: uma equipe inteira num arquivo (.spacepart). Este módulo valida o que chega de
@@ -120,6 +121,15 @@ export function validatePartitura(raw: unknown): { partitura: Partitura } | { er
     })
 
     const known = new Set([...members.map((m) => m.key), ...extras.map((x) => x.key)])
+    if (known.size !== members.length + extras.length) throw new Invalid('chaves de itens repetidas na partitura')
+    let executionPlan: SavedTeam['executionPlan']
+    if (team.executionPlan !== undefined) {
+      try {
+        executionPlan = validateExecutionPlan(team.executionPlan, new Set(members.filter((m) => m.kind !== 'shell').map((m) => m.key)))
+      } catch (error) {
+        throw new Invalid(error instanceof Error ? error.message : 'plano de execução inválido')
+      }
+    }
     const links: SavedTeam['links'] = (Array.isArray(team.links) ? team.links.slice(0, LIMITS.links) : []).flatMap((l) => {
       if (!isObj(l) || !known.has(String(l.a)) || !known.has(String(l.b))) return []
       const d = isObj(l.data) ? l.data : {}
@@ -139,7 +149,7 @@ export function validatePartitura(raw: unknown): { partitura: Partitura } | { er
         versao: 1,
         nome,
         descricao: str(raw.descricao, 300) ?? '',
-        equipe: { id: `pt-${crypto.randomUUID().slice(0, 8)}`, name: nome, description: str(raw.descricao, 300) ?? '', members, extras, links },
+        equipe: { id: `pt-${crypto.randomUUID().slice(0, 8)}`, name: nome, description: str(raw.descricao, 300) ?? '', members, extras, links, ...(executionPlan ? { executionPlan } : {}) },
         papeis
       }
     }
@@ -217,6 +227,32 @@ const team = (id: string, name: string, description: string, t: Omit<SavedTeam, 
 })
 
 export const GALLERY: Partitura[] = [
+  team(
+    'galeria-implementacao-paralela',
+    'Implementação em paralelo',
+    'Dois agentes trabalham em partes independentes. A integração começa após as duas entregas.',
+    {
+      members: [
+        { key: 'frontend', title: 'Interface', roleId: 'programador', kind: 'opencode', x: 0, y: 0, ...T },
+        { key: 'api', title: 'API', roleId: 'programador', kind: 'opencode', x: 740, y: 0, ...T },
+        { key: 'integracao', title: 'Integração', roleId: 'testador', kind: 'codex', x: 1480, y: 0, ...T }
+      ],
+      extras: [{
+        key: 'entregas', type: 'board', x: 0, y: 480, width: 1480, height: 480,
+        data: board('Entregas', [stage('trabalho', 'Executar'), stage('feito', 'Concluída')])
+      }],
+      links: [
+        { a: 'entregas', b: 'frontend', data: { readOnly: true } },
+        { a: 'entregas', b: 'api', data: { readOnly: true } },
+        { a: 'entregas', b: 'integracao', data: { readOnly: true } }
+      ],
+      executionPlan: [
+        { key: 'interface', title: 'Implementar interface', assignee: 'frontend', dependsOn: [] },
+        { key: 'servico', title: 'Implementar API', assignee: 'api', dependsOn: [] },
+        { key: 'validar', title: 'Integrar e testar as entregas', assignee: 'integracao', dependsOn: ['interface', 'servico'] }
+      ]
+    }
+  ),
   team(
     'galeria-cerebro-economico',
     'Cérebro econômico',

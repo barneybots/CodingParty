@@ -8,6 +8,8 @@ import {
   type TerminalNodeData,
   type WorkspaceFile
 } from '@shared/ipc'
+import { createAutomaticExecution } from '../store/execution-team'
+import { AutomaticPlanFields, initialAutomaticSetup } from './AutomaticPlanFields'
 import { openExecution, switchWorkspace } from '../store/persistence'
 import { useWorkspace } from '../store/workspace'
 
@@ -17,7 +19,8 @@ type Report = BoardExecution['report']
 const MODES: { id: Mode; label: string; description: string }[] = [
   { id: 'free', label: 'Livre', description: 'Abra o Canvas e trabalhe com os agentes.' },
   { id: 'direct', label: 'Pedido direto', description: 'Envie um objetivo e acompanhe pelo quadro.' },
-  { id: 'planned', label: 'Planejado', description: 'Prepare o briefing e inicie quando estiver pronto.' }
+  { id: 'planned', label: 'Planejado', description: 'Prepare o briefing e inicie quando estiver pronto.' },
+  { id: 'automatic', label: 'Automático', description: 'Execute uma partitura com tarefas e dependências.' }
 ]
 
 type ProjectNode = Pick<SavedNode, 'id' | 'type' | 'data'>
@@ -26,7 +29,7 @@ function projectOptions(nodes: ProjectNode[]) {
   const boards = nodes.flatMap((node) => {
     if (node.type !== 'board') return []
     const data = node.data as BoardNodeData
-    return data.stages.length > 1 ? [{ id: node.id, data }] : []
+    return !data.executionBoard && data.stages.length > 1 ? [{ id: node.id, data }] : []
   })
   const agents = nodes.flatMap((node) => {
     if (node.type !== 'terminal') return []
@@ -50,6 +53,7 @@ function ExecutionForm(): React.JSX.Element {
   const [projectId, setProjectId] = useState(workspaceId || pendingId || workspaces[0]?.id || '')
   const [otherProject, setOtherProject] = useState<{ id: string; file: WorkspaceFile | null }>()
   const [mode, setMode] = useState<Mode>('direct')
+  const [automatic, setAutomatic] = useState(initialAutomaticSetup)
   const [report, setReport] = useState<Report>('summary')
   const [boardId, setBoardId] = useState('')
   const [stageId, setStageId] = useState('')
@@ -107,6 +111,13 @@ function ExecutionForm(): React.JSX.Element {
         return
       }
 
+      if (mode === 'automatic') {
+        const location = await createAutomaticExecution(projectId, automatic, { id: requestId, mode, report, title, detail, criteria })
+        await openExecution(projectId, location)
+        close()
+        return
+      }
+
       let target = projectOptions(state.nodes).boards.find((item) => item.id === board?.id)
       if (!target && board) throw new Error('O quadro foi alterado. Escolha um quadro disponível.')
       if (!target) {
@@ -140,8 +151,16 @@ function ExecutionForm(): React.JSX.Element {
   }
 
   const canSubmit = Boolean(projectId && !loading && (mode === 'free' ||
-    ((current || file) && title.trim() && (mode === 'planned' || selectedAgent))))
+    ((current || file) && title.trim() && (mode === 'automatic' ? automatic.cwd.trim() : mode === 'planned' || selectedAgent))))
   const action = mode === 'free' ? 'Abrir Canvas' : mode === 'planned' ? 'Salvar rascunho' : 'Iniciar execução'
+  const reporting = (
+    <label className="field">
+      <span className="field__label">Nível de explicação</span>
+      <select className="input" value={report} onChange={(event) => setReport(event.target.value as Report)}>
+        {Object.entries(EXECUTION_REPORT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>
+  )
   const briefing = (
     <div className="execution-dialog__briefing">
       <label className="field">
@@ -191,7 +210,13 @@ function ExecutionForm(): React.JSX.Element {
               </label>
               {loading && <p role="status" className="field__hint">Carregando projeto…</p>}
               {!current && file === null && <p role="status" className="field__hint">Não foi possível carregar este projeto.</p>}
-              {(current || file) && (
+              {(current || file) && mode === 'automatic' && (
+                <>
+                  {reporting}
+                  <AutomaticPlanFields setup={automatic} onChange={setAutomatic} />
+                </>
+              )}
+              {(current || file) && mode !== 'automatic' && (
                 <>
                   {board ? (
                     <div className="execution-dialog__columns">
@@ -225,12 +250,7 @@ function ExecutionForm(): React.JSX.Element {
                       </select>
                       {mode === 'direct' && agents.length === 0 && <small className="field__hint">Abra o Canvas no modo Livre para adicionar um agente.</small>}
                     </label>
-                    <label className="field">
-                      <span className="field__label">Nível de explicação</span>
-                      <select className="input" value={report} onChange={(event) => setReport(event.target.value as Report)}>
-                        {Object.entries(EXECUTION_REPORT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                      </select>
-                    </label>
+                    {reporting}
                   </div>
                 </>
               )}

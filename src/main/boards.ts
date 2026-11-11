@@ -1,3 +1,4 @@
+import { pendingDependencies, planTasks } from '@shared/execution-plan'
 import { TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 
 // Quadro de tarefas: as colunas são as etapas do fluxo. Funções puras sobre os dados do quadro;
@@ -50,10 +51,10 @@ export function createTask(
   return task
 }
 
-// Muda de etapa. Quem estava designado deixa de estar: na etapa nova vale o responsável dela.
+// Em quadros de fluxo, a etapa nova assume a responsabilidade. Cada tarefa de plano mantém seu agente.
 export function moveTask(board: BoardNodeData, task: BoardTask, stage: FlowStage, who: string, note?: string): void {
   task.stage = stage.id
-  delete task.assignee
+  if (!task.planStep) delete task.assignee
   delete task.returned
   recordTaskEvent(task, who, note ? `${stage.name}: ${note}` : `moveu para ${stage.name}`)
 }
@@ -123,6 +124,12 @@ export function describeTask(board: BoardNodeData, task: BoardTask, titleOf: (id
   if (task.execution && !task.execution.startedAt) lines.push('Execução em rascunho, aguarda início pela pessoa.')
   if (task.detail) lines.push('Detalhe: ' + task.detail)
   if (task.execution?.criteria) lines.push('Critérios de aceite: ' + task.execution.criteria)
+  if (task.execution?.mode === 'automatic') {
+    const steps = planTasks(board, task.execution.id)
+    lines.push('Tarefas: ' + steps.map((step) => '#' + step.id + ' ' + step.title).join(', '))
+  }
+  const pending = pendingDependencies(board, task)
+  if (pending.length) lines.push('Aguarda as tarefas ' + pending.map((id) => '#' + id).join(', '))
   if (stage?.done) lines.push(`Pronto quando: ${stage.done}`)
   lines.push('Histórico:')
   for (const l of task.log) {

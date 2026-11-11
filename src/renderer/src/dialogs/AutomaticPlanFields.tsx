@@ -1,0 +1,185 @@
+import { useEffect, useState } from 'react'
+import { MAX_EXECUTION_STEPS } from '@shared/execution-plan'
+import { AGENT_LABELS, AI_AGENTS, type AgentKind, type ExecutionPlanStep, type Partitura, type SavedTeam } from '@shared/ipc'
+import { GALLERY, parsePartitura } from '../canvas/partituras'
+
+export interface AutomaticSetup {
+  team: SavedTeam
+  roles: Partitura['papeis']
+  steps: ExecutionPlanStep[]
+  cwd: string
+}
+
+function defaultSteps(team: SavedTeam): ExecutionPlanStep[] {
+  return team.executionPlan ?? [{
+    key: crypto.randomUUID(), title: 'Executar o objetivo',
+    assignee: team.members.find((member) => member.kind !== 'shell')?.key ?? '', dependsOn: []
+  }]
+}
+
+export function initialAutomaticSetup(): AutomaticSetup {
+  const partitura = GALLERY[0]
+  return { team: partitura.equipe, roles: partitura.papeis, steps: defaultSteps(partitura.equipe), cwd: '' }
+}
+
+export function AutomaticPlanFields({ setup, onChange }: {
+  setup: AutomaticSetup
+  onChange(next: AutomaticSetup): void
+}): React.JSX.Element {
+  const [saved, setSaved] = useState<SavedTeam[]>([])
+  const [imported, setImported] = useState<Partitura>()
+  const [fileError, setFileError] = useState('')
+  useEffect(() => {
+    let active = true
+    void window.spacepart.teams.list().then(
+      (teams) => { if (active) setSaved(teams) },
+      () => { if (active) setFileError('Não foi possível carregar as equipes salvas.') }
+    )
+    return () => { active = false }
+  }, [])
+
+  const selectTeam = (team: SavedTeam, roles: Partitura['papeis'] = []): void => {
+    setFileError('')
+    onChange({ ...setup, team, roles, steps: defaultSteps(team) })
+  }
+
+  const openFile = async (): Promise<void> => {
+    setFileError('')
+    try {
+      const file = await window.spacepart.partituras.open()
+      if (!file) return
+      const result = parsePartitura(file.content)
+      if ('error' in result) throw new Error(result.error)
+      setImported(result.partitura)
+      selectTeam(result.partitura.equipe, result.partitura.papeis)
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const pickFolder = async (): Promise<void> => {
+    try {
+      const cwd = await window.spacepart.dialog.pickFolder(setup.cwd || undefined)
+      if (cwd) onChange({ ...setup, cwd })
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const agents = setup.team.members.filter((member) => member.kind !== 'shell')
+  const updateStep = (key: string, patch: Partial<ExecutionPlanStep>): void =>
+    onChange({ ...setup, steps: setup.steps.map((step) => step.key === key ? { ...step, ...patch } : step) })
+  const removeStep = (key: string): void => onChange({
+    ...setup,
+    steps: setup.steps.filter((step) => step.key !== key)
+      .map((step) => ({ ...step, dependsOn: step.dependsOn.filter((dependency) => dependency !== key) }))
+  })
+  const templates = [...GALLERY, ...(imported ? [imported] : [])]
+  const showSelection = !templates.some((item) => item.equipe.id === setup.team.id) && !saved.some((team) => team.id === setup.team.id)
+
+  return (
+    <div className="automatic-plan">
+      <label className="field">
+        <span className="field__label">Partitura</span>
+        <select className="input" value={setup.team.id} onChange={(event) => {
+          const partitura = templates.find((item) => item.equipe.id === event.target.value)
+          const team = saved.find((item) => item.id === event.target.value)
+          if (partitura) selectTeam(partitura.equipe, partitura.papeis)
+          else if (team) selectTeam(team)
+        }}>
+          <optgroup label="Galeria">
+            {GALLERY.map((partitura) => <option key={partitura.equipe.id} value={partitura.equipe.id}>{partitura.nome}</option>)}
+          </optgroup>
+          {saved.length > 0 && <optgroup label="Equipes salvas">
+            {saved.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+          </optgroup>}
+          {showSelection && <option value={setup.team.id}>{setup.team.name}</option>}
+          {imported && <optgroup label="Arquivo aberto"><option value={imported.equipe.id}>{imported.nome}</option></optgroup>}
+        </select>
+        {setup.team.description && <small className="field__hint">{setup.team.description}</small>}
+      </label>
+      <button type="button" className="button" onClick={() => void openFile()}>Abrir arquivo de partitura…</button>
+
+      <label className="field">
+        <span className="field__label">Pasta de trabalho dos agentes</span>
+        <div className="automatic-plan__folder">
+          <input className="input" required value={setup.cwd} onChange={(event) => onChange({ ...setup, cwd: event.target.value })} />
+          <button type="button" className="button" onClick={() => void pickFolder()}>Escolher…</button>
+        </div>
+      </label>
+      {fileError && <p role="alert" className="execution-dialog__error">{fileError}</p>}
+
+      <details>
+        <summary>Agentes e papéis</summary>
+        {agents.map((member) => (
+          <label className="field" key={member.key}>
+            <span className="field__label">{member.title}</span>
+            <select className="input" value={member.kind} onChange={(event) => {
+              const kind = event.target.value as AgentKind
+              const members = setup.team.members.map((item) => item.key === member.key
+                ? { ...item, kind, model: kind === 'claude' ? item.model : undefined }
+                : item)
+              onChange({ ...setup, team: { ...setup.team, members } })
+            }}>
+              {AI_AGENTS.map((kind) => <option key={kind} value={kind}>{AGENT_LABELS[kind]}</option>)}
+            </select>
+          </label>
+        ))}
+        {setup.roles.map((role) => (
+          <details key={role.id}>
+            <summary>Instruções do papel {role.name}</summary>
+            <p className="automatic-plan__role">{role.instructions}</p>
+          </details>
+        ))}
+      </details>
+
+      <fieldset className="execution-dialog__modes">
+        <legend className="field__label">Tarefas do plano</legend>
+        {setup.steps.map((step, index) => (
+          <div className="automatic-plan__step" key={step.key}>
+            <div className="execution-dialog__columns">
+              <label className="field">
+                <span className="field__label">Tarefa {index + 1}</span>
+                <input className="input" value={step.title} required maxLength={140}
+                  onChange={(event) => updateStep(step.key, { title: event.target.value })} />
+              </label>
+              <label className="field">
+                <span className="field__label">Responsável</span>
+                <select className="input" value={step.assignee} required onChange={(event) => updateStep(step.key, { assignee: event.target.value })}>
+                  <option value="" disabled>Escolha um agente</option>
+                  {agents.map((agent) => <option key={agent.key} value={agent.key}>{agent.title}</option>)}
+                </select>
+              </label>
+            </div>
+            <details open={step.dependsOn.length > 0 ? true : undefined}>
+              <summary>{step.dependsOn.length ? 'Dependências · ' + step.dependsOn.length : 'Dependências e instruções'}</summary>
+              <label className="field">
+                <span className="field__label">Instruções da tarefa</span>
+                <textarea className="input" rows={2} maxLength={2000} value={step.detail ?? ''}
+                  onChange={(event) => updateStep(step.key, { detail: event.target.value })} />
+              </label>
+              {setup.steps.length > 1 && (
+                <fieldset className="execution-dialog__modes automatic-plan__dependencies">
+                  <legend className="field__label">Aguardar a conclusão de</legend>
+                  {setup.steps.map((candidate, candidateIndex) => candidate.key !== step.key && (
+                    <label key={candidate.key}>
+                      <input type="checkbox" checked={step.dependsOn.includes(candidate.key)} onChange={(event) => {
+                        updateStep(step.key, { dependsOn: event.target.checked
+                          ? [...step.dependsOn, candidate.key] : step.dependsOn.filter((key) => key !== candidate.key) })
+                      }} />
+                      <span>{candidateIndex + 1}. {candidate.title || 'Tarefa sem nome'}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+            </details>
+            {setup.steps.length > 1 && <button className="button" type="button" onClick={() => removeStep(step.key)}>Remover tarefa</button>}
+          </div>
+        ))}
+      </fieldset>
+      <button className="button" type="button" disabled={setup.steps.length >= MAX_EXECUTION_STEPS || agents.length === 0} onClick={() => {
+        onChange({ ...setup, steps: [...setup.steps, { key: crypto.randomUUID(), title: '', assignee: agents[0].key, dependsOn: [] }] })
+      }}>Adicionar tarefa</button>
+    </div>
+  )
+}

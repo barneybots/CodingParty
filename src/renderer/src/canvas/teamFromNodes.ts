@@ -1,3 +1,4 @@
+import { planTasks } from '@shared/execution-plan'
 import type { BoardNodeData, EdgeData, GeneratorNodeData, NoteNodeData, PortalNodeData, SavedTeam } from '@shared/ipc'
 import { nodeSize, type AppNode } from '../store/workspace'
 
@@ -70,5 +71,20 @@ export function teamFromNodes(
       return { a: keys.get(e.source)!, b: keys.get(e.target)!, ...(Object.keys(data).length ? { data } : {}) }
     })
 
-  return { id: `eq-${crypto.randomUUID().slice(0, 8)}`, name, description, members, extras, links }
+  const plans = nodes.flatMap((node) => {
+    if (node.type !== 'board') return []
+    const root = node.data.tasks.find((task) => task.execution?.mode === 'automatic')
+    return root?.execution ? [planTasks(node.data, root.execution.id)] : []
+  })
+  const agentKeys = new Map(nodes.filter((node) => node.type === 'terminal' && node.data.kind !== 'shell')
+    .map((node) => [node.id, keys.get(node.id)!]))
+  const steps = plans.length === 1 ? plans[0] : []
+  const executionPlan = steps.length && steps.every((task) => task.assignee && agentKeys.has(task.assignee))
+    ? steps.map((task) => ({
+        key: 'step-' + task.id, title: task.title, detail: task.detail, assignee: agentKeys.get(task.assignee!)!,
+        dependsOn: task.planStep!.dependsOn.map((dependency) => 'step-' + dependency)
+      }))
+    : undefined
+  return { id: 'eq-' + crypto.randomUUID().slice(0, 8), name, description, members, extras, links,
+    ...(executionPlan ? { executionPlan } : {}) }
 }

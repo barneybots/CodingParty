@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
-import { EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardTask, type FlowStage } from '@shared/ipc'
+import { pendingDependencies, planTasks } from '@shared/execution-plan'
+import { EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
@@ -38,13 +39,14 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
           {open} {open === 1 ? 'tarefa aberta' : 'tarefas abertas'}
         </span>
         <span className="node-spacer" />
-        <button className="board-node__flow nodrag" title="Etapas, responsáveis e regras do fluxo" onClick={() => setFlowEditor(id)}>
-          <Icon name="flow" size={14} /> Fluxo
-        </button>
+        {!data.executionBoard && (
+          <button className="board-node__flow nodrag" title="Etapas, responsáveis e regras do fluxo" onClick={() => setFlowEditor(id)}>
+            <Icon name="flow" size={14} /> Fluxo
+          </button>
+        )}
         <NodeMenu
           items={[
-            { label: 'Editar o fluxo', icon: 'flow', onClick: () => setFlowEditor(id) },
-            null,
+            ...(!data.executionBoard ? [{ label: 'Editar o fluxo', icon: 'flow' as const, onClick: () => setFlowEditor(id) }, null] : []),
             { label: 'Apagar o quadro', icon: 'close', danger: true, onClick: () => window.confirm(`Apagar o quadro "${data.title}" e as tarefas dele?`) && removeNodes([id]) }
           ]}
         />
@@ -84,9 +86,9 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
               </header>
               <div className="board-col__tasks">
                 {tasks.map((t) => (
-                  <TaskCard key={t.id} boardId={id} task={t} stage={stage} terminals={terminals} act={act} />
+                  <TaskCard key={t.id} boardId={id} board={data} task={t} stage={stage} terminals={terminals} act={act} />
                 ))}
-                {i === 0 && <NewTask onCreate={(title) => act({ type: 'create', title, stage: stage.id })} />}
+                {i === 0 && !data.executionBoard && <NewTask onCreate={(title) => act({ type: 'create', title, stage: stage.id })} />}
               </div>
             </section>
           )
@@ -98,12 +100,14 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
 
 function TaskCard({
   boardId,
+  board,
   task,
   stage,
   terminals,
   act
 }: {
   boardId: string
+  board: BoardNodeData
   task: BoardTask
   stage: FlowStage
   terminals: TerminalFlowNode[]
@@ -118,6 +122,12 @@ function TaskCard({
   const [startError, setStartError] = useState('')
   const execution = task.execution
   const draft = Boolean(execution && !execution.startedAt)
+  const automatic = execution?.mode === 'automatic'
+  const done = board.stages.at(-1)?.id
+  const steps = automatic ? planTasks(board, execution.id) : []
+  const dependencies = pendingDependencies(board, task)
+  const editable = !automatic && (!task.planStep || task.stage !== done)
+  const canMove = editable && !dependencies.length
   const start = async (): Promise<void> => {
     if (!execution || starting) return
     setStarting(true)
@@ -140,6 +150,12 @@ function TaskCard({
     if (terminals.find((t) => t.id === holder)?.data.unloaded) deliveryLabel = 'Agente descarregado'
     else if (waitingForUser) deliveryLabel = 'Agente aguarda sua resposta'
     else if (holderStatus === 'working') deliveryLabel = 'Agente ocupado'
+  }
+  if (automatic) deliveryLabel = steps.filter((step) => step.stage === done).length + '/' + steps.length + ' tarefas concluídas'
+  else if (dependencies.length) deliveryLabel = 'Aguardando ' + dependencies.map((id) => '#' + id).join(', ')
+  else if (task.planStep && task.stage !== done && !task.returned) {
+    if (task.assignee && !assignee) deliveryLabel = 'Agente saiu do projeto'
+    else if (!task.assignee) deliveryLabel = 'Entrega manual'
   }
   const last = task.log.at(-1)
   const returned = Boolean(task.returned && task.attempt?.state !== 'accepted')
@@ -165,7 +181,7 @@ function TaskCard({
       ref={cardRef}
       data-task-id={task.id}
       className={`task-card${open ? ' is-open' : ''}${returned || uncertain ? ' task-card--attention' : ''}`}
-      draggable
+      draggable={canMove}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, String(task.id))
         e.dataTransfer.effectAllowed = 'move'
@@ -178,56 +194,69 @@ function TaskCard({
           setOpen((value) => !value)
         }
       }}
-      title="Arraste para outra etapa · clique para ver o histórico"
+      title={canMove ? 'Arraste para outra etapa · clique para ver o histórico' : 'Abra para ver os detalhes'}
     >
       <div className="task-card__top">
         <span className="task-card__id">#{task.id}</span>
         <span className="task-card__title">{task.title}</span>
-        <div className="task-card__menu" ref={menuRef} onClick={(e) => e.stopPropagation()}>
-          <button className="icon-button" title="Mais ações" onClick={() => setMenu((m) => !m)}>
-            <Icon name="more" size={14} />
-          </button>
-          {menu && (
-            <div className="menu task-card__list">
-              {(task.attempt?.state === 'sent' || task.attempt?.state === 'uncertain') && (
-                <button className="menu__item" onClick={() => {
-                  act({ type: 'retry', taskId: task.id })
-                  setMenu(false)
-                }}>
-                  Reenviar com nova tentativa
-                </button>
-              )}
-              <div className="menu__label">Passar para</div>
-              {terminals.map((t) => (
-                <button
-                  key={t.id}
-                  className={`menu__item${task.assignee === t.id ? ' is-active' : ''}`}
-                  onClick={() => {
-                    act({ type: 'assign', taskId: task.id, terminalId: t.id })
+        {editable && (
+          <div className="task-card__menu" ref={menuRef} onClick={(e) => e.stopPropagation()}>
+            <button className="icon-button" title="Mais ações" onClick={() => setMenu((m) => !m)}>
+              <Icon name="more" size={14} />
+            </button>
+            {menu && (
+              <div className="menu task-card__list">
+                {(task.attempt?.state === 'sent' || task.attempt?.state === 'uncertain' || (task.planStep && task.returned)) && (
+                  <button className="menu__item" onClick={() => {
+                    act({ type: 'retry', taskId: task.id })
                     setMenu(false)
-                  }}
-                >
-                  <AgentGlyph kind={t.data.kind} size={12} /> {t.data.title}
-                </button>
-              ))}
-              {task.assignee && (
-                <button
-                  className="menu__item"
-                  onClick={() => {
-                    act({ type: 'assign', taskId: task.id, terminalId: null })
+                  }}>
+                    Reenviar com nova tentativa
+                  </button>
+                )}
+                <div className="menu__label">Passar para</div>
+                {terminals.map((t) => (
+                  <button
+                    key={t.id}
+                    className={`menu__item${task.assignee === t.id ? ' is-active' : ''}`}
+                    onClick={() => {
+                      act({ type: 'assign', taskId: task.id, terminalId: t.id })
+                      setMenu(false)
+                    }}
+                  >
+                    <AgentGlyph kind={t.data.kind} size={12} /> {t.data.title}
+                  </button>
+                ))}
+                {task.assignee && (
+                  <button
+                    className="menu__item"
+                    onClick={() => {
+                      act({ type: 'assign', taskId: task.id, terminalId: null })
+                      setMenu(false)
+                    }}
+                  >
+                    {task.planStep ? 'Assumir manualmente' : 'Devolver ao responsável de ' + stage.name}
+                  </button>
+                )}
+                {task.planStep ? (
+                  <button className="menu__item" disabled={dependencies.length > 0} onClick={() => {
+                    if (done) act({ type: 'move', taskId: task.id, stage: done })
                     setMenu(false)
-                  }}
-                >
-                  Devolver ao responsável de {stage.name}
-                </button>
-              )}
-              <div className="menu__divider" />
-              <button className="menu__item menu__item--danger" onClick={() => act({ type: 'remove', taskId: task.id })}>
-                Apagar a tarefa
-              </button>
-            </div>
-          )}
-        </div>
+                  }}>
+                    Marcar como concluída
+                  </button>
+                ) : (
+                  <>
+                    <div className="menu__divider" />
+                    <button className="menu__item menu__item--danger" onClick={() => act({ type: 'remove', taskId: task.id })}>
+                      Apagar a tarefa
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {(deliveryLabel || returned) && (
         <div className="task-card__last" title={uncertain ? 'Confira o terminal antes de reenviar.' : task.returned?.reason}>
@@ -247,6 +276,22 @@ function TaskCard({
       {open && (
         <div className="task-card__detail">
           {task.detail && <p>{task.detail}</p>}
+          {automatic && (
+            <div className="execution-card__plan" onClick={(event) => event.stopPropagation()}>
+              <strong>{execution.partitura}</strong>
+              {steps.map((step) => (
+                <button key={step.id} type="button" className="execution-card__step" onClick={() => {
+                  const workspaceId = useWorkspace.getState().workspaceId
+                  useWorkspace.setState({ attentionTarget: { workspaceId, nodeId: boardId, taskId: step.id } })
+                }}>
+                  <span>#{step.id} {step.title}</span>
+                  <small>{step.stage === done ? 'Concluída' : step.returned ? 'Devolvida' :
+                    pendingDependencies(board, step).length ? 'Aguarda dependências' : 'Aberta'}</small>
+                </button>
+              ))}
+            </div>
+          )}
+          {dependencies.length > 0 && <p>Aguarda: {dependencies.map((id) => board.tasks.find((item) => item.id === id)?.title ?? '#' + id).join(', ')}</p>}
           {execution?.criteria && <p><strong>Critérios de aceite</strong><br />{execution.criteria}</p>}
           {execution && <p className="task-card__last">{draft ? 'Execução planejada' : 'Execução'} · {EXECUTION_REPORT_LABELS[execution.report]}</p>}
           {draft && (

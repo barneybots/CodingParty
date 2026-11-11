@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import net from 'node:net'
+import { pendingDependencies, planTasks, validateExecutionPlan } from '@shared/execution-plan'
 import {
   AGENT_LABELS,
   AI_AGENTS,
@@ -177,7 +178,9 @@ export class AgentBus {
     const previous = this.topologies.get(workspaceId)
     const boards = (t.boards ?? []).map((b) => {
       const known = previous?.boards.find((p) => p.id === b.id)
-      return known ? { ...b, tasks: known.tasks, nextId: Math.max(known.nextId, b.nextId) } : b
+      if (!known) return b
+      return { ...b, tasks: known.tasks, nextId: Math.max(known.nextId, b.nextId),
+        ...(known.executionBoard ? { executionBoard: true, stages: known.stages } : {}) }
     })
     this.topologies.set(workspaceId, { ...t, boards })
     for (const b of boards) {
@@ -721,6 +724,9 @@ export class AgentBus {
     }
     // Mexer na tarefa: precisa do quadro ligado (sem ser só leitura) ou estar com a tarefa
     const checkAttempt = (board: BoardInfo, task: BoardTask, planning = false): BusReply | undefined => {
+      if (task.execution?.mode === 'automatic') return fail('O progresso desta execução acompanha as tarefas do plano.')
+      if (pendingDependencies(board, task).length) return fail('A tarefa ainda aguarda suas dependências.')
+      if (task.planStep && task.returned) return fail('A tarefa devolvida aguarda uma nova tentativa pelo quadro.')
       if (task.execution && !task.execution.startedAt) return fail('A execução ainda está em rascunho.')
       if (isLastStage(board, task.stage)) return fail(`A tarefa #${task.id} já está na etapa final.`)
       const holder = holderOf(board, task)
@@ -745,6 +751,7 @@ export class AgentBus {
         if (!title) return fail(USAGE)
         const board = pickBoard()
         if (isReply(board)) return board
+        if (board.executionBoard) return fail('Este quadro mostra as tarefas definidas no plano da execução.')
         const stageName = this.option(rest, '--etapa')
         const stage = stageName ? findStage(board, stageName) : undefined
         if (stageName && !stage) return fail(`O quadro ${board.title} não tem a etapa "${stageName}". Etapas: ${board.stages.map((s) => s.name).join(', ')}`)
@@ -798,6 +805,13 @@ export class AgentBus {
         if (rejected) return rejected
         const reason = words.slice(1).join(' ').trim()
         if (!reason) return fail('Diga o motivo: spacepart tarefa falhou <nº> "<motivo>"')
+        if (task.planStep) {
+          delete task.attempt
+          task.returned = { at: Date.now(), reason }
+          recordTaskEvent(task, me.title, 'voltou: ' + reason)
+          this.boardChanged(board, me.id, 'Tarefa #' + task.id + ' devolvida: ' + reason)
+          return ok('A tarefa #' + task.id + ' foi devolvida. Inicie uma nova tentativa pelo quadro.')
+        }
         const back = failStage(board, task)
         moveTask(board, task, back, me.title, `voltou: ${reason}`)
         task.returned = { at: Date.now(), reason }
@@ -854,7 +868,7 @@ export class AgentBus {
     const board = topology?.boards.find((item) => item.id === boardId)
     if (!topology || !board) throw new Error('O quadro da execução não está disponível.')
     if (!request || typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request.id) ||
-        !['direct', 'planned'].includes(request.mode) || typeof request.report !== 'string' ||
+        !['direct', 'planned', 'automatic'].includes(request.mode) || typeof request.report !== 'string' ||
         !Object.hasOwn(EXECUTION_REPORT_LABELS, request.report)) {
       throw new Error('Configuração de execução inválida.')
     }
@@ -870,6 +884,26 @@ export class AgentBus {
     const stage = board.stages.find((item) => item.id === request.stage)
     if (!title) throw new Error('Informe um objetivo para a execução.')
     if (!stage || isLastStage(board, stage.id)) throw new Error('Escolha uma etapa inicial válida.')
+    if (request.mode === 'automatic') {
+      if (!board.executionBoard || board.stages.length !== 2 || board.tasks.length) {
+        throw new Error('O plano precisa de um quadro próprio com duas etapas.')
+      }
+      const name = this.executionText(request.plan?.name, 80, 'nome da partitura')
+      if (!name) throw new Error('Escolha uma partitura para a execução.')
+      const assignees = new Set(topology.terminals.filter((agent) => this.canReceiveTask(agent)).map((agent) => agent.id))
+      const steps = validateExecutionPlan(request.plan?.steps, assignees)
+      const root = createTask(board, { title, detail, stage }, 'você')
+      root.execution = { id: request.id, mode: request.mode, report: request.report, criteria, partitura: name, startedAt: Date.now() }
+      const ids = new Map(steps.map((step, index) => [step.key, board.nextId + index]))
+      for (const step of steps) {
+        const task = createTask(board, { title: step.title, detail: step.detail, stage }, 'você')
+        task.assignee = step.assignee
+        task.planStep = { executionId: request.id, dependsOn: step.dependsOn.map((dependency) => ids.get(dependency)!) }
+      }
+      this.boardChanged(board)
+      return { boardId, taskId: root.id }
+    }
+    if (board.executionBoard) throw new Error('Escolha um quadro de fluxo para este modo.')
     if (request.agentId !== undefined || request.mode === 'direct') this.executionAgent(topology, request.agentId)
 
     const task = createTask(board, { title, detail, stage }, 'você')
@@ -908,9 +942,13 @@ export class AgentBus {
 
   private executionAgent(topology: Topology, id: string | undefined): void {
     const agent = topology.terminals.find((terminal) => terminal.id === id)
-    if (!agent || agent.kind === 'shell' || agent.remote === 'ssh' || agent.remote === 'docker') {
+    if (!agent || !this.canReceiveTask(agent)) {
       throw new Error('Selecione um agente disponível para despacho pelo quadro.')
     }
+  }
+
+  private canReceiveTask(agent: TerminalInfo): boolean {
+    return agent.kind !== 'shell' && agent.remote !== 'ssh' && agent.remote !== 'docker'
   }
 
   // Ação feita na interface (arrastar, criar, passar, apagar): mesmas regras e mesma entrega
@@ -920,8 +958,11 @@ export class AgentBus {
     if (!topology || !board) return
     const who = 'você'
     const task = 'taskId' in action ? findTask(board, action.taskId) : undefined
+    if (task?.execution?.mode === 'automatic') return
+    if (task?.planStep && (isLastStage(board, task.stage) || action.type === 'remove')) return
     switch (action.type) {
       case 'create': {
+        if (board.executionBoard) return
         const stage = action.stage ? board.stages.find((s) => s.id === action.stage) : undefined
         const created = createTask(board, { title: action.title, detail: action.detail, stage }, who)
         this.prepareAttempt(topology, board, created)
@@ -932,7 +973,8 @@ export class AgentBus {
       case 'move': {
         const stage = board.stages.find((s) => s.id === action.stage)
         if (!task || !stage || task.stage === stage.id) return
-        if (task.execution && !task.execution.startedAt && isLastStage(board, stage.id)) return
+        if (pendingDependencies(board, task).length ||
+            (task.execution && !task.execution.startedAt && isLastStage(board, stage.id))) return
         moveTask(board, task, stage, who)
         break
       }
@@ -944,7 +986,8 @@ export class AgentBus {
         task.log.push({ at: Date.now(), who, text: action.terminalId ? `passou para ${topology.terminals.find((t) => t.id === action.terminalId)?.title ?? '?'}` : 'voltou para o responsável da etapa' })
         break
       case 'retry':
-        if (!task?.attempt || !['sent', 'uncertain'].includes(task.attempt.state)) return
+        if (!task || (!(task.planStep && task.returned) && (!task.attempt || !['sent', 'uncertain'].includes(task.attempt.state)))) return
+        if (task.planStep) delete task.returned
         recordTaskEvent(task, who, 'abriu uma nova tentativa')
         break
       case 'remove':
@@ -959,8 +1002,10 @@ export class AgentBus {
 
   private boardChanged(board: BoardInfo, actor?: string, summary?: string): void {
     const { id, ...data } = board
-    const workspaceId = [...this.topologies].find(([, t]) => t.boards.includes(board))?.[0]
-    if (!workspaceId) return
+    const entry = [...this.topologies].find(([, topology]) => topology.boards.includes(board))
+    if (!entry) return
+    const [workspaceId, topology] = entry
+    if (board.executionBoard) this.reconcilePlan(topology, board)
     const update = { workspaceId, boardId: id, data }
     try {
       this.events.persistBoard?.(update)
@@ -975,14 +1020,32 @@ export class AgentBus {
     if (actor) this.events.activity({ from: actor, to: id, kind: 'task', summary: summary ?? board.title })
   }
 
+  private reconcilePlan(topology: Topology, board: BoardInfo): void {
+    const root = board.tasks.find((task) => task.execution?.mode === 'automatic')
+    const last = board.stages.at(-1)
+    if (!root?.execution || !last) return
+    const steps = planTasks(board, root.execution.id)
+    if (steps.length && steps.every((task) => task.stage === last.id)) {
+      if (root.stage !== last.id) moveTask(board, root, last, 'CodingParty', 'todas as tarefas do plano concluídas')
+      return
+    }
+    for (const task of steps) {
+      if (!task.attempt && !task.returned && !isLastStage(board, task.stage) && !pendingDependencies(board, task).length) {
+        this.prepareAttempt(topology, board, task)
+      }
+    }
+  }
+
   private prepareAttempt(topology: Topology, board: BoardInfo, task: BoardTask): void {
     const holder = holderOf(board, task)
-    if (!holder || isLastStage(board, task.stage) || (task.execution && !task.execution.startedAt)) {
+    if (!holder || isLastStage(board, task.stage) || task.execution?.mode === 'automatic' ||
+        (task.execution && !task.execution.startedAt) ||
+        (task.planStep && (task.returned || pendingDependencies(board, task).length))) {
       delete task.attempt
       return
     }
     const target = topology.terminals.find((t) => t.id === holder)
-    const manual = !target || target.kind === 'shell' || target.remote === 'ssh' || target.remote === 'docker'
+    const manual = !target || !this.canReceiveTask(target)
     task.attempt = { id: crypto.randomUUID(), holder, stage: task.stage, state: manual ? 'manual' : 'pending' }
   }
 
@@ -1014,25 +1077,35 @@ export class AgentBus {
       const attempt = task?.attempt
       const stage = board?.stages.find((s) => s.id === task?.stage)
       if (!board || !task || !attempt || !stage || attempt.id !== attemptId || attempt.stage !== stage.id ||
-        attempt.holder !== holderOf(board, task)) return
+        attempt.holder !== holderOf(board, task) || pendingDependencies(board, task).length) return
       return { board, task, attempt, stage }
     }
     const item = current()
     if (!item || !this.ptys) return
     const { task, attempt, stage, board } = item
     const before = lastNote(task)
-    const report = task.execution && {
+    const root = task.planStep && board.tasks.find((item) => item.execution?.id === task.planStep?.executionId)
+    const execution = root?.execution ?? task.execution
+    const prerequisites = (task.planStep?.dependsOn ?? []).map((id) => {
+      const dependency = findTask(board, id)
+      if (!dependency) return ''
+      return '#' + id + ' ' + dependency.title + ' — ' + (lastNote(dependency)?.slice(0, 360) ?? 'concluída')
+    }).filter(Boolean)
+    const report = execution && {
       result: 'Ao responder à pessoa, mostre o resultado e pendências, em poucas linhas.',
       summary: 'Ao responder à pessoa, resuma o trabalho, as verificações e as pendências.',
       detail: 'Ao responder à pessoa, informe decisões, mudanças, evidências de verificação e pendências.'
-    }[task.execution.report]
+    }[execution.report]
     const reference = `${task.id} --quadro ${cliName(boardId)} --tentativa ${attemptId}`
     const text = [
       `[CodingParty] Tarefa #${task.id} do quadro ${board.title} para você, etapa ${stage.name}: ${task.title}.`,
       task.detail ? `Detalhe: ${task.detail}.` : '',
       before ? `Antes: ${before}.` : '',
       stage.done ? 'Pronto quando: ' + stage.done + '.' : '',
-      task.execution?.criteria ? 'Critérios de aceite da execução: ' + task.execution.criteria : '',
+      root ? 'Objetivo da execução: ' + root.title + '.' : '',
+      root?.detail ? 'Contexto da execução: ' + root.detail : '',
+      prerequisites.length ? 'Resultados das dependências: ' + prerequisites.join(' | ') : '',
+      execution?.criteria ? 'Critérios de aceite da execução: ' + execution.criteria : '',
       report ?? '',
       `Confirme com spacepart tarefa assumir ${reference}.`,
       `Ao terminar: spacepart tarefa pronta ${reference} "<resumo curto>". Se não der: spacepart tarefa falhou ${reference} "<motivo>".`

@@ -319,7 +319,7 @@ interface WorkspaceState {
   addGroup(center: XYPosition): string
   groupSelection(): string | null
   addConductor(groupId: string): string | null
-  addTeam(team: TeamBlueprint, center: XYPosition): string
+  addTeam(team: TeamBlueprint, center: XYPosition): { groupId: string; ids: Map<string, string> }
   addPortal(center: XYPosition, url?: string): string
   setPortalUrl(id: string, url: string): void
   addShape(shape: ShapeKind, rect: { x: number; y: number; width: number; height: number }, points?: [number, number][]): string
@@ -1131,7 +1131,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
     nodes = [group, ...nodes.map((n) => ({ ...n, selected: false })), ...created]
     set({ nodes, edges: [...get().edges, ...edges] })
-    return groupId
+    return { groupId, ids }
   },
 
   addPortal(center, url = '') {

@@ -201,6 +201,66 @@ try {
   assert.ok(await waitFor(async () => (await canvasTask(3))?.attempt?.state === 'sent'))
   assert.match(read('testador.input'), /Validar o formulário/)
   console.log('OK: pedido direto, rascunho sem despacho e início explícito com critérios de aceite.')
+
+  const team = {
+    id: 'equipe-teste-paralela', name: 'Equipe teste paralelo', description: '',
+    members: ['interface', 'api', 'integracao'].map((key, i) => ({
+      key, title: key, kind: 'pi', x: i * 640, y: 0, width: 580, height: 300
+    })),
+    extras: [], links: [],
+    executionPlan: [
+      { key: 'front', title: 'Preparar interface', assignee: 'interface', dependsOn: [] },
+      { key: 'api', title: 'Preparar API', assignee: 'api', dependsOn: [] },
+      { key: 'merge', title: 'Integrar resultados', assignee: 'integracao', dependsOn: ['front', 'api'] }
+    ]
+  }
+  await app.evaluate('window.spacepart.teams.save(' + JSON.stringify(team) + ')')
+  await openForm()
+  await app.evaluate("document.querySelectorAll('input[name=execution-mode]')[3].click()")
+  assert.ok(await waitFor(() => app.evaluate("Boolean(document.querySelector('option[value=equipe-teste-paralela]'))")))
+  await fillExecutionField('Objetivo', 'Projeto paralelo')
+  await fillExecutionField('Partitura', team.id)
+  await fillExecutionField('Pasta de trabalho dos agentes', project)
+  await app.evaluate("document.querySelector('.execution-dialog button[type=submit]').click()")
+
+  const planBoard = () => app.evaluate("window.__spacepart.store.getState().nodes.find(n => n.type === 'board' && n.data.executionBoard)")
+  const firstDispatch = await waitFor(async () => {
+    const board = await planBoard()
+    return board?.data.tasks.length === 4 && board.data.tasks.slice(1, 3).every(task => task.attempt?.state === 'sent') && board
+  }, 25000)
+  assert.ok(firstDispatch, 'As duas tarefas independentes devem ser enviadas')
+  const [execution, front, api, integration] = firstDispatch.data.tasks
+  assert.equal(execution.execution.partitura, team.name)
+  assert.equal(integration.attempt, undefined)
+  assert.deepEqual(integration.planStep.dependsOn, [front.id, api.id])
+  assert.match(read(front.assignee + '.input'), /Preparar interface/)
+  assert.match(read(api.assignee + '.input'), /Preparar API/)
+
+  const planArgs = (task) => [String(task.id), '--quadro', firstDispatch.id, '--tentativa', task.attempt.id]
+  assert.equal((await ask(front.assignee, 'tarefa', 'pronta', ...planArgs(front), 'Interface pronta')).ok, true)
+  assert.equal((await ask(api.assignee, 'tarefa', 'falhou', ...planArgs(api), 'API retornou erro')).ok, true)
+  assert.ok(await waitFor(async () => (await planBoard())?.data.tasks[2].returned?.reason === 'API retornou erro'))
+  assert.equal((await planBoard()).data.tasks[3].attempt, undefined)
+  assert.equal(read(integration.assignee + '.input').includes('Integrar resultados'), false)
+
+  await app.evaluate(`window.spacepart.bus.boardAction('default', ${JSON.stringify(firstDispatch.id)}, { type: 'retry', taskId: ${api.id} })`)
+  const retry = await waitFor(async () => {
+    const task = (await planBoard())?.data.tasks[2]
+    return task?.attempt?.state === 'sent' && task.attempt.id !== api.attempt.id && task
+  }, 15000)
+  assert.ok(retry)
+  assert.equal((await ask(api.assignee, 'tarefa', 'pronta', ...planArgs(api), 'Retorno atrasado')).ok, false)
+  assert.equal((await ask(api.assignee, 'tarefa', 'pronta', ...planArgs(retry), 'API verificada')).ok, true)
+  const integrationSent = await waitFor(async () => {
+    const task = (await planBoard())?.data.tasks[3]
+    return task?.attempt?.state === 'sent' && task
+  }, 15000)
+  assert.ok(integrationSent)
+  assert.match(read(integration.assignee + '.input'), /Interface pronta/)
+  assert.match(read(integration.assignee + '.input'), /API verificada/)
+  assert.equal((await ask(integration.assignee, 'tarefa', 'pronta', ...planArgs(integrationSent), 'Integração validada')).ok, true)
+  assert.ok(await waitFor(async () => (await planBoard())?.data.tasks.every(task => task.stage === 'done')))
+  console.log('OK: Partitura, duas tarefas paralelas, falha, nova tentativa e integração após as dependências.')
 } finally {
   if (app) await app.close()
   console.log('Perfil isolado do teste: ' + root)

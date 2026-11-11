@@ -661,10 +661,19 @@ export const EXECUTION_REPORT_LABELS = {
 
 export interface BoardExecution {
   id: string
-  mode: 'direct' | 'planned'
+  mode: 'direct' | 'planned' | 'automatic'
+  partitura?: string
   report: keyof typeof EXECUTION_REPORT_LABELS
   criteria?: string
   startedAt?: number
+}
+
+export interface ExecutionPlanStep {
+  key: string
+  title: string
+  detail?: string
+  assignee: string
+  dependsOn: string[]
 }
 
 export interface ExecutionRequest {
@@ -676,6 +685,7 @@ export interface ExecutionRequest {
   criteria?: string
   stage: string
   agentId?: string
+  plan?: { name: string; steps: ExecutionPlanStep[] }
 }
 
 export interface ExecutionLocation {
@@ -696,6 +706,7 @@ export interface BoardTask {
   attempt?: TaskAttempt
   returned?: { at: number; reason: string }
   execution?: BoardExecution
+  planStep?: { executionId: string; dependsOn: number[] }
 }
 
 export interface BoardNodeData {
@@ -703,6 +714,7 @@ export interface BoardNodeData {
   stages: FlowStage[]
   tasks: BoardTask[]
   nextId: number
+  executionBoard?: boolean
   [key: string]: unknown
 }
 
@@ -1103,6 +1115,7 @@ export interface SavedTeam {
     data: NoteNodeData | BoardNodeData | PortalNodeData | GeneratorNodeData
   }[]
   links: { a: string; b: string; data?: EdgeData }[]
+  executionPlan?: ExecutionPlanStep[]
 }
 
 // Partitura: uma equipe inteira num arquivo (.spacepart) para guardar ou mandar para alguém:

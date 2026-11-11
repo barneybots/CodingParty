@@ -100,6 +100,21 @@ carregamento, no instalador e em *Configurações → Sobre*.
 
 ## Usando
 
+No **Início → Nova execução**, o modo **Automático** usa uma Partitura da galeria, uma equipe salva
+ou um arquivo .spacepart. Escolha a pasta dos agentes e ajuste tarefas, responsáveis e dependências.
+As tarefas independentes são enviadas em paralelo, com uma tentativa ativa por agente. A tarefa
+dependente recebe o resumo das entregas anteriores após a conclusão de todas as suas dependências.
+Se uma tarefa voltar com erro, o quadro mantém o motivo e permite reenviar em uma nova tentativa.
+O cartão principal mostra o progresso e conclui junto com a última tarefa.
+
+Para conferir a Regência, o pedido direto, os rascunhos e o plano paralelo com agentes simulados,
+execute o build e depois rode o teste no Windows:
+
+```bash
+npm run build
+node tests/e2e/regencia.mjs
+```
+
 Ao abrir, uma tela de carregamento aparece na hora e dá lugar à janela principal quando o workspace termina
 de carregar.
 

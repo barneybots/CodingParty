@@ -49,7 +49,7 @@ function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
         <h2 className="dialog__title">Exportar partitura</h2>
         <p className="dialog__subtitle">
           {group ? `O grupo ${group.data.title}` : 'O workspace inteiro'} vira um arquivo .spacepart: agentes (tipo, modelo e papel),
-          notas, quadros (o fluxo, sem as tarefas), portals, geradores de imagem (a receita, sem as imagens), ligações e as instruções dos papéis. As pastas dos projetos não vão
+          notas, quadros (o fluxo e, se houver, o plano reutilizável), portals, geradores de imagem (a receita, sem as imagens), ligações e as instruções dos papéis. As pastas dos projetos não vão
           junto: quem abrir escolhe a dela.
         </p>
         {agents.length === 0 ? (
