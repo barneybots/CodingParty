@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { planTasks } from '@shared/execution-plan'
 import { AGENT_LABELS, SETUP_AGENTS, SETUP_TOOLS, type AgentKind, type AgentUpdate, type BoardNodeData, type BoardTask, type SetupCheck, type WorkspaceFile, type WorkspaceMeta } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
@@ -33,6 +34,7 @@ interface ExecutionRow {
   task: BoardTask
   stage: string
   finished: boolean
+  needsIntegration: boolean
 }
 
 const summarize = (meta: WorkspaceMeta, nodes: Pick<WorkspaceFile['nodes'][number], 'id' | 'type' | 'data'>[]): WorkspaceRow => ({
@@ -46,7 +48,9 @@ const summarize = (meta: WorkspaceMeta, nodes: Pick<WorkspaceFile['nodes'][numbe
       boardId: node.id,
       task,
       stage: board.stages.find((step) => step.id === task.stage)?.name ?? 'Etapa atual',
-      finished: task.stage === board.stages.at(-1)?.id
+      finished: task.stage === board.stages.at(-1)?.id,
+      needsIntegration: !task.execution?.integration?.landedAt && task.stage === board.stages.at(-1)?.id &&
+        planTasks(board, task.execution!.id).some((item) => item.checkout?.workspaceId === meta.id && item.delivery?.review?.decision === 'approved')
     }))
   })
 })
@@ -204,14 +208,14 @@ function Home(): React.JSX.Element {
 function ExecutionsCard({ rows }: { rows: WorkspaceRow[] }): React.JSX.Element | null {
   const [error, setError] = useState('')
   const active = rows.flatMap(({ meta, executions }) => executions.map((execution) => ({ ...execution, meta })))
-    .sort((a, b) => Number(a.finished || a.task.execution?.control?.state === 'cancelled') - Number(b.finished || b.task.execution?.control?.state === 'cancelled') || (b.task.log.at(-1)?.at ?? 0) - (a.task.log.at(-1)?.at ?? 0))
+    .sort((a, b) => Number((a.finished && !a.needsIntegration) || a.task.execution?.control?.state === 'cancelled') - Number((b.finished && !b.needsIntegration) || b.task.execution?.control?.state === 'cancelled') || (b.task.log.at(-1)?.at ?? 0) - (a.task.log.at(-1)?.at ?? 0))
     .slice(0, 6)
   if (!active.length) return null
 
   return (
     <Card title="Execuções recentes">
       <div className="dashboard__list">
-        {active.map(({ boardId, task, stage, finished, meta }) => (
+        {active.map(({ boardId, task, stage, finished, needsIntegration, meta }) => (
           <button className="dashboard__row dashboard__ws" key={meta.id + ":" + boardId + ":" + task.id}
             onClick={() => void openExecution(meta.id, { boardId, taskId: task.id }).catch((failure) => {
               setError(failure instanceof Error ? failure.message : String(failure))
@@ -222,7 +226,7 @@ function ExecutionsCard({ rows }: { rows: WorkspaceRow[] }): React.JSX.Element |
               <span className="dashboard__row-meta">{meta.name} · {stage}</span>
             </span>
             <span className="dashboard__when">{task.execution?.control?.state === 'cancelled' ? 'Cancelada' : task.execution?.control?.state === 'paused' ? 'Pausada' :
-              !task.execution?.startedAt ? 'Rascunho' : finished ? 'Concluída' : 'Abrir execução'}</span>
+              !task.execution?.startedAt ? 'Rascunho' : needsIntegration ? 'Integração pendente' : task.execution.integration?.landedAt ? 'Integrada' : finished ? 'Concluída' : 'Abrir execução'}</span>
           </button>
         ))}
         {error && <p role="alert" className="execution-dialog__error">{error}</p>}

@@ -33,6 +33,8 @@ import {
   type BoardAction,
   type DeliveryAction,
   type TerminalNodeData,
+  type TaskCheckout,
+  type ExecutionIntegrationAction,
   type ExecutionRequest,
   type ExecutionControlAction,
   type ExecutionPlanningRequest,
@@ -47,6 +49,7 @@ import {
   type Topology,
   type WorkspaceFile
 } from '@shared/ipc'
+import { discardTaskCheckout, prepareTaskCheckouts } from './delivery-git'
 import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
 import { BackgroundWindow } from './background-window'
 import { boardAttention } from './boards'
@@ -116,6 +119,7 @@ crashReporter.start({ uploadToServer: false })
 let mainWindow: BrowserWindow | null = null
 let splash: Splash | null = null
 let shuttingDown = false
+const creatingExecutions = new Set<string>()
 const stoppedTerminals = new Map<string, Set<string>>()
 const savedAttention = new Map<string, AttentionItem[]>()
 let attention: AttentionItem[] = []
@@ -206,7 +210,7 @@ function showMainWindow(): void {
 const background = new BackgroundWindow(() => mainWindow, showMainWindow, () => {
   const sessions = ptys?.list() ?? []
   const shells = sessions.filter((s) => s.kind === 'shell').length
-  const otherWork = isSetupRunning() || comfySetup.running || generators.isBusy() || Boolean(floorTools?.hasRunningTests()) || bus.hasDeliveryTests()
+  const otherWork = isSetupRunning() || comfySetup.running || generators.isBusy() || Boolean(floorTools?.hasRunningTests()) || bus.hasDeliveryTests() || creatingExecutions.size > 0
   return { agents: sessions.length - shells, shells, otherWork }
 }, () => app.quit(), openAttention)
 
@@ -606,15 +610,39 @@ function registerIpc(): void {
     }
   })
 
-  handleIpc(IPC.executionCreate, (_e, workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology) => {
+  handleIpc(IPC.executionCreate, async (_e, workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology) => {
     if (!peekWorkspace(workspaceId) || !ws.nodes.some((node) => node.id === boardId && node.type === 'board')) {
       throw new Error('O projeto ou o quadro da execução não está disponível.')
     }
-    // Um quadro recém-criado precisa existir no disco antes de receber seu primeiro cartão.
-    saveWorkspaceSync(workspaceId, withUnloadedTerminals(ws, stoppedTerminals.get(workspaceId)))
-    savedAttention.delete(workspaceId)
-    bus.setTopology(workspaceId, topology)
-    return bus.createExecution(workspaceId, boardId, request)
+    const existing = bus.findExecution(workspaceId, request.id)
+    if (existing) return existing
+    if (creatingExecutions.has(workspaceId)) throw new Error('Esta execução já está sendo preparada.')
+    creatingExecutions.add(workspaceId)
+    let checkouts = new Map<string, TaskCheckout>()
+    let rollback: WorkspaceFile | undefined
+    try {
+      checkouts = await prepareTaskCheckouts(workspaceId, ws.nodes, request, (id) => ptys.has(id))
+      const previous = peekWorkspace(workspaceId)
+      if (!previous) throw new Error('O projeto da execução foi fechado.')
+      const nodes = ws.nodes.map((node) => {
+        const checkout = checkouts.get(node.id)
+        return checkout ? { ...node, data: { ...node.data, cwd: checkout.cwd, unloaded: true } } : node
+      })
+      // Um quadro recém-criado precisa existir no disco antes de receber seu primeiro cartão.
+      saveWorkspaceSync(workspaceId, withUnloadedTerminals({ ...ws, nodes }, stoppedTerminals.get(workspaceId)))
+      if (checkouts.size) rollback = previous
+      savedAttention.delete(workspaceId)
+      bus.setTopology(workspaceId, topology)
+      return bus.createExecution(workspaceId, boardId, request, checkouts)
+    } catch (error) {
+      if (rollback) {
+        try { saveWorkspaceSync(workspaceId, rollback) } catch (failure) { console.error(failure) }
+      }
+      for (const checkout of checkouts.values()) await discardTaskCheckout(checkout).catch(console.error)
+      throw error
+    } finally {
+      creatingExecutions.delete(workspaceId)
+    }
   })
   handleIpc(IPC.executionPlanRequest, (_e, workspaceId: string, request: ExecutionPlanningRequest, topology: Topology) => {
     if (!peekWorkspace(workspaceId)) throw new Error('O projeto do plano não está disponível.')
@@ -624,6 +652,9 @@ function registerIpc(): void {
   handleIpc(IPC.executionPlanCancel, (_e, workspaceId: string, id: string) => bus.cancelExecutionPlan(workspaceId, id))
   handleIpc(IPC.executionControl, (_e, workspaceId: string, boardId: string, taskId: number, action: ExecutionControlAction) =>
     bus.executionControl(workspaceId, boardId, taskId, action)
+  )
+  handleIpc(IPC.executionIntegration, (_e, workspaceId: string, boardId: string, taskId: number, action: ExecutionIntegrationAction) =>
+    bus.executionIntegration(workspaceId, boardId, taskId, action)
   )
   handleIpc(IPC.executionStart, (_e, workspaceId: string, boardId: string, executionId: string) => {
     bus.startExecution(workspaceId, boardId, executionId)

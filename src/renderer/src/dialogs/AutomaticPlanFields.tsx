@@ -155,7 +155,7 @@ export function AutomaticPlanFields({ setup, onChange, planning }: {
             </div>
             <label className="delivery-card__require">
               <input type="checkbox" checked={step.requireGit === true} onChange={(event) => updateStep(step.key, { requireGit: event.target.checked })} />
-              Exigir commit e revisão
+              Trabalhar em um Andar próprio e exigir revisão Git
             </label>
             <label className="field">
               <span className="field__label">Critério de aceite da tarefa</span>

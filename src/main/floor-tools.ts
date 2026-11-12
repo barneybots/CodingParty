@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import type { FloorInfo, FloorRepoStatus, FloorStatusMap, FloorTest, WorkspaceMeta } from '@shared/ipc'
 import { stopChildTree } from './stop-child'
@@ -13,6 +13,8 @@ import { stopChildTree } from './stop-child'
 //   aprovar aquele comando exato
 // A configuração fica num .codingparty.json na raiz do repositório:
 //   { "copiar": [".env", "config/local.toml"], "teste": "npm test" }
+
+export const worktreePath = (root: string, slug: string): string => join(dirname(root), `${basename(root)}.andares`, slug)
 
 const run = promisify(execFile)
 

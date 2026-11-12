@@ -331,6 +331,7 @@ interface WorkspaceState {
   // Descarrega (encerra o processo e guarda o nó) ou traz de volta, continuando a conversa
   setUnloaded(ids: string[], unloaded: boolean): void
   reopenTerminals(ids: string[]): void
+  setTerminalFolders(folders: Record<string, string>): void
   // Processos encerrados fora daqui: tira o estado deles e a próxima abertura continua a conversa
   forgetProcesses(ids: string[]): void
   setGroupColor(id: string, color: string): void
@@ -1228,6 +1229,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         n.id === id && n.type === 'terminal' ? { ...n, data: { ...n.data, roleId } } : n
       )
     })
+  },
+
+  setTerminalFolders(folders) {
+    set({ nodes: get().nodes.map((node) => node.type === 'terminal' && Object.hasOwn(folders, node.id)
+      ? { ...node, data: { ...node.data, cwd: folders[node.id] } } : node) })
   },
 
   reopenTerminals(ids) {

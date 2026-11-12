@@ -1,10 +1,10 @@
 import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { basename, dirname, join, normalize, relative } from 'node:path'
+import { basename, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
 import type { FloorInfo, FloorResult, LandPreview, LandRepoPreview, LandResult, SavedNode, TerminalNodeData, WorkspaceFile } from '@shared/ipc'
-import { copyIgnoredFiles } from './floor-tools'
+import { copyIgnoredFiles, worktreePath } from './floor-tools'
 import { saveWorkspaceSync } from './workspace-store'
 
 // Andares: cópias isoladas de um workspace. Cada repositório git usado pelos terminais ganha uma
@@ -42,9 +42,6 @@ const slugify = (s: string): string =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'andar'
-
-// Pasta das worktrees: ao lado do repositório, em "<repo>.andares\<nome>"
-const worktreePath = (root: string, slug: string): string => join(dirname(root), `${basename(root)}.andares`, slug)
 
 // Só terminais locais têm pasta no Windows para virar worktree
 function isLocalTerminal(n: SavedNode): n is SavedNode & { data: TerminalNodeData } {

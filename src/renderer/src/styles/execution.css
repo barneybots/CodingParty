@@ -207,6 +207,10 @@
   gap: var(--space-2);
 }
 
+.delivery-card__path {
+  overflow-wrap: anywhere;
+}
+
 .delivery-card__command {
   display: block;
   overflow-wrap: anywhere;

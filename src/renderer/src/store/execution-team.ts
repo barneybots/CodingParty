@@ -1,4 +1,4 @@
-import { validateExecutionPlan } from '@shared/execution-plan'
+import { isolatedPlanKeys, validateExecutionPlan } from '@shared/execution-plan'
 import type { ExecutionLocation, ExecutionRequest, TerminalNodeData } from '@shared/ipc'
 import { applyRolePlan, planRoles } from '../canvas/partituras'
 import { buildTeam, savedTemplate, type TeamItem } from '../canvas/teams'
@@ -52,7 +52,31 @@ export async function createAutomaticExecution(
   blueprint.items = [...blueprint.items.filter((item) => item !== originalBoard), board].map((item) =>
     item.type === 'terminal' ? { ...item, data: { ...(item.data as TerminalNodeData), unloaded: true } } : item
   )
-  const assignees = [...new Set(steps.map((step) => step.assignee))]
+
+  const templateLinks = [...blueprint.links]
+  const isolated = isolatedPlanKeys(steps)
+  const assigned = new Map<string, string>()
+  const occupied = new Set(steps.filter((step) => !isolated.has(step.key)).map((step) => step.assignee))
+  const bottom = Math.max(...blueprint.items.map((item) => item.y + item.height))
+  for (const [index, step] of steps.entries()) {
+    assigned.set(step.key, step.assignee)
+    if (!isolated.has(step.key)) continue
+    const template = blueprint.items.find((item) => item.key === step.assignee && item.type === 'terminal')!
+    const data = { ...(template.data as TerminalNodeData), title: template.data.title + ' · Tarefa ' + (index + 1) }
+    if (!occupied.has(step.assignee)) {
+      occupied.add(step.assignee)
+      blueprint.items = blueprint.items.map((item) => item === template ? { ...item, data } : item)
+      continue
+    }
+    const original = team.members.find((member) => member.key === step.assignee)!
+    const key = crypto.randomUUID()
+    blueprint.items.push({ ...template, key, x: (index % 3) * (template.width + 60),
+      y: bottom + 60 + Math.floor(index / 3) * (template.height + 60), data: { ...data, title: original.title + ' · Tarefa ' + (index + 1) } })
+    const links = templateLinks.filter(([a, b]) => a === template.key || b === template.key)
+    for (const [a, b, edge] of links) blueprint.links.push([a === template.key ? key : a, b === template.key ? key : b, edge])
+    assigned.set(step.key, key)
+  }
+  const assignees = [...new Set(assigned.values())]
   for (const member of assignees) {
     const linked = blueprint.links.some(([a, b]) => (a === board.key && b === member) || (b === board.key && a === member))
     if (!linked) blueprint.links.push([board.key, member, { readOnly: true }])
@@ -65,7 +89,7 @@ export async function createAutomaticExecution(
   try {
     location = await window.spacepart.bus.createExecution(workspaceId, ids.get(board.key)!, {
       ...request, stage: 'work',
-      plan: { name: team.name, steps: steps.map((step) => ({ ...step, assignee: ids.get(step.assignee)! })) }
+      plan: { name: team.name, steps: steps.map((step) => ({ ...step, assignee: ids.get(assigned.get(step.key)!)! })) }
     }, updated.toFile(), updated.topology())
   } catch (error) {
     if (useWorkspace.getState().workspaceId === workspaceId) {
@@ -75,8 +99,10 @@ export async function createAutomaticExecution(
     throw error
   }
   if (useWorkspace.getState().workspaceId === workspaceId) {
-    if (location.boardId === ids.get(board.key)) updated.setUnloaded(assignees.map((id) => ids.get(id)!), false)
-    else updated.removeNodes([groupId, ...ids.values()])
+    if (location.boardId === ids.get(board.key)) {
+      if (location.terminalFolders) updated.setTerminalFolders(location.terminalFolders)
+      updated.setUnloaded(assignees.map((id) => ids.get(id)!), false)
+    } else updated.removeNodes([groupId, ...ids.values()])
     saveNow()
   }
   return location

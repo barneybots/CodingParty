@@ -31,7 +31,7 @@ export function TaskDeliveryPanel({ boardId, task, terminals, available, readOnl
   const [diffId, setDiffId] = useState<string>()
   const receipt = task.delivery
   const pending = readOnly ? undefined : pendingGitDelivery(task)
-  const local = terminals.filter((terminal) => terminal.data.cwd && (!terminal.data.host || terminal.data.host.type === 'local'))
+  const local = terminals.filter((terminal) => terminal.data.cwd && (!task.checkout || terminal.data.cwd === task.checkout.cwd) && (!terminal.data.host || terminal.data.host.type === 'local'))
   const selected = local.find((terminal) => terminal.id === terminalId) ??
     local.find((terminal) => terminal.id === holder) ?? local[0]
   const running = receipt?.test?.state === 'running'
@@ -59,6 +59,7 @@ export function TaskDeliveryPanel({ boardId, task, terminals, available, readOnl
           <p className="delivery-card__revision">
             <span>{receipt.review?.decision === 'approved' ? 'Aprovada' : receipt.review?.decision === 'rejected' ? 'Devolvida' : 'Aguarda revisão'}</span>
             <code title={receipt.commit}>{receipt.commit.slice(0, 12)}</code>
+            {receipt.branch && <code>{receipt.branch}</code>}
             <span>por {receipt.author}</span>
           </p>
           {receipt.summary && <p>{receipt.summary}</p>}
@@ -102,7 +103,7 @@ export function TaskDeliveryPanel({ boardId, task, terminals, available, readOnl
       {available && (
         <>
           <label className="delivery-card__require">
-            <input type="checkbox" checked={task.requiredDeliveryStage === task.stage}
+            <input type="checkbox" disabled={Boolean(task.checkout)} checked={task.requiredDeliveryStage === task.stage}
               onChange={(event) => act({ type: 'require-git', taskId: task.id, required: event.target.checked })} />
             Exigir commit e revisão nesta etapa
           </label>
@@ -123,10 +124,10 @@ export function TaskDeliveryPanel({ boardId, task, terminals, available, readOnl
                   <span className="field__label">Commit entregue</span>
                   <input className="input nodrag" placeholder="HEAD, se vazio" maxLength={64} value={commit} onChange={(event) => setCommit(event.target.value)} />
                 </label>
-                <label className="field">
+                {!task.checkout && (<label className="field">
                   <span className="field__label">Commit base</span>
                   <input className="input nodrag" placeholder="Primeiro pai, se vazio" maxLength={64} value={base} onChange={(event) => setBase(event.target.value)} />
-                </label>
+                </label>)}
                 <label className="field">
                   <span className="field__label">Resumo</span>
                   <textarea className="input nodrag nowheel" rows={2} maxLength={2000} value={summary} onChange={(event) => setSummary(event.target.value)} />

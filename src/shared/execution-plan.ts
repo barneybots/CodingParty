@@ -44,6 +44,19 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
   return steps
 }
 
+export function isolatedPlanKeys(steps: ExecutionPlanStep[]): Set<string> {
+  const byKey = new Map(steps.map((step) => [step.key, step]))
+  const isolated = new Map<string, boolean>()
+  const needsCheckout = (key: string): boolean => {
+    if (!isolated.has(key)) {
+      const step = byKey.get(key)!
+      isolated.set(key, Boolean(step.requireGit || step.dependsOn.some(needsCheckout)))
+    }
+    return isolated.get(key)!
+  }
+  return new Set(steps.filter((step) => needsCheckout(step.key)).map((step) => step.key))
+}
+
 export function taskExecution(board: BoardNodeData, task: BoardTask): BoardExecution | undefined {
   if (task.execution) return task.execution
   const id = task.planStep?.executionId

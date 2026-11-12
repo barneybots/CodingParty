@@ -7,6 +7,7 @@ import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { useWorkspace, type BoardFlowNode, type TerminalFlowNode } from '../store/workspace'
+import { ExecutionIntegrationPanel } from './ExecutionIntegrationPanel'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
@@ -121,6 +122,7 @@ function TaskCard({
   const cardRef = useRef<HTMLElement>(null)
   const target = useWorkspace((s) => s.attentionTarget?.workspaceId === s.workspaceId &&
     s.attentionTarget.nodeId === boardId && s.attentionTarget.taskId === task.id ? s.attentionTarget : null)
+  const workspaceId = useWorkspace((state) => state.workspaceId)
   const [menu, setMenu] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
@@ -134,6 +136,8 @@ function TaskCard({
   const cancelled = managed?.control?.state === 'cancelled'
   const done = board.stages.at(-1)?.id
   const steps = automatic ? planTasks(board, execution.id) : []
+  const canIntegrate = automatic && task.stage === done && steps.some((item) =>
+    item.checkout?.workspaceId === workspaceId && item.delivery?.review?.decision === 'approved')
   const dependencies = pendingDependencies(board, task)
   const review = pendingGitDelivery(task)
   const rejectedDelivery = task.delivery?.review?.decision === 'rejected' && task.returned
@@ -178,7 +182,8 @@ function TaskCard({
   const responsible = task.assignee ?? stage.owner
   const previousAgent = terminals.find((item) => item.id === task.handoff?.previousHolder)
   const assignable = managed ? terminals.filter((item) =>
-    item.data.kind !== 'shell' && item.data.host?.type !== 'ssh' && item.data.host?.type !== 'docker') : terminals
+    item.data.kind !== 'shell' && item.data.host?.type !== 'ssh' && item.data.host?.type !== 'docker' &&
+    (!task.checkout || item.data.cwd === task.checkout.cwd)) : terminals
   const holderStatus = useWorkspace((s) => holder ? s.status[holder] : undefined)
   const waitingForUser = useWorkspace((s) => holder ? s.stopReason[holder] === 'waiting' : false)
   let deliveryLabel: string | undefined = draft ? 'Rascunho' : task.attempt && TASK_ATTEMPT_LABELS[task.attempt.state]
@@ -195,6 +200,7 @@ function TaskCard({
     if (task.assignee && !assignee) deliveryLabel = 'Agente saiu do projeto'
     else if (!task.assignee) deliveryLabel = 'Entrega manual'
   }
+  if (canIntegrate) deliveryLabel = execution.integration?.landedAt ? 'Integrada' : 'Integração pendente'
   if (task.handoff && task.stage !== done) deliveryLabel = 'Aguarda o agente anterior'
   if (paused && execution) deliveryLabel = automatic ? 'Pausada · ' + deliveryLabel : 'Execução pausada'
   if (cancelled && task.stage !== done) deliveryLabel = execution ? 'Execução cancelada' : 'Cancelada'
@@ -321,6 +327,18 @@ function TaskCard({
       {open && (
         <div className="task-card__detail">
           {task.detail && <p>{task.detail}</p>}
+          {task.checkout && (
+            <div className="delivery-card">
+              <strong>Andar da tarefa</strong>
+              <p><code>{task.checkout.branch}</code></p>
+              <small className="field__hint delivery-card__path">{task.checkout.cwd}</small>
+              {task.checkout.seed && <p>Commit base <code title={task.checkout.seed}>{task.checkout.seed.slice(0, 12)}</code></p>}
+              {task.checkout.error && <p role="alert">{task.checkout.error}</p>}
+            </div>
+          )}
+          {canIntegrate && (
+            <ExecutionIntegrationPanel key={execution.integration?.commit} boardId={boardId} taskId={task.id} integration={execution.integration} />
+          )}
           {(task.delivery || canRegister) && (
             <TaskDeliveryPanel key={task.delivery?.id ?? task.stage} boardId={boardId} task={task} terminals={terminals}
               available={canRegister} readOnly={cancelled} holder={responsible} act={act} />

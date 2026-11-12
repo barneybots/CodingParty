@@ -667,6 +667,7 @@ export interface BoardExecution {
   criteria?: string
   startedAt?: number
   control?: { state: 'paused' | 'cancelled'; at: number }
+  integration?: ExecutionIntegration
 }
 
 export type ExecutionControlAction =
@@ -709,7 +710,36 @@ export interface ExecutionRequest {
 export interface ExecutionLocation {
   boardId: string
   taskId: number
+  terminalFolders?: Record<string, string>
 }
+
+export interface TaskCheckout {
+  workspaceId: string
+  repo: string
+  path: string
+  cwd: string
+  branch: string
+  base: string
+  seed?: string
+  error?: string
+}
+
+export interface ExecutionIntegration {
+  repo: string
+  branch: string
+  base: string
+  commit: string
+  deliveries: string[]
+  configuredTestCommand?: string
+  testCommand?: string
+  test?: GitDelivery['test']
+  landedAt?: number
+}
+
+export type ExecutionIntegrationAction =
+  | { type: 'prepare' }
+  | { type: 'test'; commit: string; command: string }
+  | { type: 'land'; commit: string }
 
 export interface GitDelivery {
   id: string
@@ -719,6 +749,7 @@ export interface GitDelivery {
   repo: string
   base: string
   commit: string
+  branch?: string
   summary: string
   testCommand?: string
   test?: {
@@ -764,6 +795,7 @@ export interface BoardTask {
   returned?: { at: number; reason: string }
   execution?: BoardExecution
   delivery?: GitDelivery
+  checkout?: TaskCheckout
   requiredDeliveryStage?: string
   planStep?: { executionId: string; dependsOn: number[]; criteria?: string }
 }
@@ -1360,6 +1392,7 @@ export const IPC = {
   executionCreate: 'bus:execution-create',
   executionStart: 'bus:execution-start',
   executionControl: 'bus:execution-control',
+  executionIntegration: 'bus:execution-integration',
   executionPlanRequest: 'bus:execution-plan-request',
   executionPlanCancel: 'bus:execution-plan-cancel',
   taskDelivery: 'bus:task-delivery',

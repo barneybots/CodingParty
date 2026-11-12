@@ -126,6 +126,20 @@ configura `teste` no `.codingparty.json`, confirme o comando mostrado no cartão
 aprovar. O teste roda numa worktree temporária do commit entregue. As dependências só são liberadas
 quando a etapa termina. A Central mostra entregas que aguardam sua revisão.
 
+Nas execuções automáticas, marque **Trabalhar em um Andar próprio e exigir revisão Git** nas
+tarefas que alteram o código. Cada uma recebe uma branch e uma worktree em `<repo>.andares`
+a partir do commit atual. Se a partitura atribuir várias tarefas isoladas ao mesmo agente, o
+CodingParty reaproveita a configuração dele em terminais separados. As tarefas dependentes recebem
+uma worktree com os commits aprovados de suas dependências. O cartão mostra a pasta, a branch e a base.
+
+Quando todas as tarefas terminarem, abra o cartão da execução e use **Preparar combinação**.
+O CodingParty combina os hashes aprovados numa worktree temporária. Use **Testar combinação** com o
+comando de `.codingparty.json` ou informe um comando quando o projeto não tiver um. O resultado
+fica vinculado ao commit da combinação. **Integrar na branch** só avança a branch exibida se o teste
+passou e ela continua na base preparada, com a pasta limpa. Se o destino avançou, prepare e teste
+novamente. Em caso de conflito, confira os arquivos indicados e use as branches das tarefas para
+resolver no Git. Os Andares permanecem disponíveis após a integração.
+
 Para conferir a Regência, o pedido direto, os rascunhos e o plano paralelo com agentes simulados,
 execute o build e depois rode o teste no Windows:
 
@@ -133,6 +147,9 @@ execute o build e depois rode o teste no Windows:
 npm run build
 node tests/e2e/regencia.mjs
 ```
+
+O teste de isolamento e integração usa um repositório temporário real. Rode
+`node --test tests/execution-git.test.mjs`.
 
 Ao abrir, uma tela de carregamento aparece na hora e dá lugar à janela principal quando o workspace termina
 de carregar.

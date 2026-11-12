@@ -24,6 +24,7 @@ import {
   type ExecutionLocation,
   type ExecutionRequest,
   type ExecutionControlAction,
+  type ExecutionIntegrationAction,
   type ExecutionPlanningRequest,
   type ExecutionPlanStep,
   type BrainNote,
@@ -164,6 +165,8 @@ const api = {
       ipcRenderer.send(IPC.agentRequestDone, requestId, result),
     boardAction: (workspaceId: string, boardId: string, action: BoardAction): void =>
       ipcRenderer.send(IPC.boardAction, workspaceId, boardId, action),
+    executionIntegration: (workspaceId: string, boardId: string, taskId: number, action: ExecutionIntegrationAction): Promise<void> =>
+      ipcRenderer.invoke(IPC.executionIntegration, workspaceId, boardId, taskId, action),
     createExecution: (workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology): Promise<ExecutionLocation> =>
       ipcRenderer.invoke(IPC.executionCreate, workspaceId, boardId, request, ws, topology),
     requestExecutionPlan: (workspaceId: string, request: ExecutionPlanningRequest, topology: Topology): Promise<ExecutionPlanStep[]> =>
