@@ -34,6 +34,7 @@ import {
   type DeliveryAction,
   type TerminalNodeData,
   type ExecutionRequest,
+  type ExecutionPlanningRequest,
   type GeneratorRun,
   type ImageSetupChoice,
   type Prefs,
@@ -614,6 +615,12 @@ function registerIpc(): void {
     bus.setTopology(workspaceId, topology)
     return bus.createExecution(workspaceId, boardId, request)
   })
+  handleIpc(IPC.executionPlanRequest, (_e, workspaceId: string, request: ExecutionPlanningRequest, topology: Topology) => {
+    if (!peekWorkspace(workspaceId)) throw new Error('O projeto do plano não está disponível.')
+    bus.setTopology(workspaceId, topology)
+    return bus.requestExecutionPlan(workspaceId, request)
+  })
+  handleIpc(IPC.executionPlanCancel, (_e, workspaceId: string, id: string) => bus.cancelExecutionPlan(workspaceId, id))
   handleIpc(IPC.executionStart, (_e, workspaceId: string, boardId: string, executionId: string) => {
     bus.startExecution(workspaceId, boardId, executionId)
   })

@@ -19,6 +19,7 @@ export const DEFAULT_ROLES: Role[] = [
     instructions:
       'Você é o cérebro da equipe: entende o pedido, planeja, decide e coordena. Quem executa são os outros agentes ' +
       'ligados a você; você não roda comandos nem edita arquivos de projeto (essas ferramentas estão bloqueadas para você). ' +
+      'Se receber um pedido de proposta de plano, use spacepart_plan_propose e aguarde a pessoa confirmar antes de delegar. ' +
       'Para agir, use as ferramentas MCP spacepart_*: spacepart_list para conhecer a equipe e spacepart_send para delegar. ' +
       'Se houver um quadro com responsáveis, crie tarefas nele com spacepart_task_create. Use mensagens para esclarecer e coordenar. ' +
       'Ao delegar, diga exatamente o que fazer, onde, e como confirmar que deu certo, e peça uma resposta curta (no máximo ' +

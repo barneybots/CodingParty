@@ -304,6 +304,7 @@ function TaskCard({
             </div>
           )}
           {dependencies.length > 0 && <p>Aguarda: {dependencies.map((id) => board.tasks.find((item) => item.id === id)?.title ?? '#' + id).join(', ')}</p>}
+          {task.planStep?.criteria && <p><strong>Critério de aceite</strong><br />{task.planStep.criteria}</p>}
           {execution?.criteria && <p><strong>Critérios de aceite</strong><br />{execution.criteria}</p>}
           {execution && <p className="task-card__last">{draft ? 'Execução planejada' : 'Execução'} · {EXECUTION_REPORT_LABELS[execution.report]}</p>}
           {draft && (

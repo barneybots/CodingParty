@@ -658,7 +658,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (n.type === 'terminal') {
         const role = roles.find((r) => r.id === n.data.roleId)?.name
         const remote = n.data.host && n.data.host.type !== 'local' ? n.data.host.type : undefined
-        terminals.push({ id: n.id, title: n.data.title, kind: n.data.kind, role, remote })
+        terminals.push({ id: n.id, title: n.data.title, kind: n.data.kind, role, roleId: n.data.roleId, remote })
       } else if (n.type === 'note') {
         notes.push({ id: n.id, title: n.data.title, text: n.data.text })
       } else if (n.type === 'portal') {

@@ -102,6 +102,10 @@ carregamento, no instalador e em *Configurações → Sobre*.
 
 No **Início → Nova execução**, o modo **Automático** usa uma Partitura da galeria, uma equipe salva
 ou um arquivo .spacepart. Escolha a pasta dos agentes e ajuste tarefas, responsáveis e dependências.
+Com um objetivo curto, use **Gerar plano com o Cérebro**. O Cérebro recebe o contexto e a lista de
+agentes da Partitura. Ele devolve uma proposta com responsáveis, dependências e critérios de
+aceite. Ajuste os campos do plano e clique em **Iniciar execução** quando estiver pronto.
+
 As tarefas independentes são enviadas em paralelo, com uma tentativa ativa por agente. A tarefa
 dependente recebe o resumo das entregas anteriores após a conclusão de todas as suas dependências.
 Se uma tarefa voltar com erro, o quadro mantém o motivo e permite reenviar em uma nova tentativa.

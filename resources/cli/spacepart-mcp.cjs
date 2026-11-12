@@ -10,6 +10,36 @@ const FALLBACK_PROTOCOL = '2025-06-18'
 
 const TOOLS = [
   {
+    name: 'spacepart_plan_propose',
+    description: 'Devolve a proposta editável de um pedido de planejamento feito pelo usuário. Não cria nem executa tarefas.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        requestId: { type: 'string', description: 'Identificador do pedido de planejamento recebido.' },
+        steps: {
+          type: 'array', minItems: 1, maxItems: 20,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              key: { type: 'string', description: 'Identificador único da tarefa no plano.' },
+              title: { type: 'string', maxLength: 140 },
+              assignee: { type: 'string', description: 'Chave do agente na equipe informada no pedido.' },
+              dependsOn: { type: 'array', items: { type: 'string' }, description: 'Chaves das tarefas que precisam terminar antes.' },
+              criteria: { type: 'string', maxLength: 1000, description: 'Como conferir que a tarefa foi concluída.' },
+              detail: { type: 'string', maxLength: 2000 },
+              requireGit: { type: 'boolean', description: 'Exige entrega com commit e revisão Git.' }
+            },
+            required: ['key', 'title', 'assignee', 'dependsOn', 'criteria']
+          }
+        }
+      },
+      required: ['requestId', 'steps']
+    },
+    run: ({ requestId, steps }) => request('plano', [String(requestId), JSON.stringify(steps)])
+  },
+  {
     name: 'spacepart_whoami',
     description: 'Mostra seu nome e papel no canvas do CodingParty.',
     inputSchema: { type: 'object', properties: {} },

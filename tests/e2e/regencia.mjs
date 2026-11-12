@@ -50,7 +50,8 @@ const edge = (source, target) => ({ id: source + '-' + target, source, target, s
 writeFileSync(join(profile, 'workspaces', 'default.json'), JSON.stringify({
   version: 1, name: 'Regência', viewport: { x: 20, y: 20, zoom: 0.55 }, settings: {},
   nodes: [worker('executor', 'pi', 0, 0, true), worker('revisor', 'pi', 640, 0),
-    worker('testador', 'pi', 1280, 0), worker('shell', 'shell', 1280, 420), board],
+    worker('testador', 'pi', 1280, 0), worker('shell', 'shell', 1280, 420),
+    { ...worker('planner', 'pi', 1920, 0), data: { title: 'Cérebro', kind: 'pi', cwd: project, roleId: 'cerebro' } }, board],
   edges: ['executor', 'revisor', 'testador', 'shell'].map(id => edge(id, board.id)).concat(edge('revisor', 'shell'))
 }))
 writeFileSync(join(profile, 'workspaces', 'outro.json'), JSON.stringify({
@@ -222,6 +223,16 @@ try {
   await fillExecutionField('Objetivo', 'Projeto paralelo')
   await fillExecutionField('Partitura', team.id)
   await fillExecutionField('Pasta de trabalho dos agentes', project)
+  await app.evaluate("[...document.querySelectorAll('.execution-dialog button')].find(button => button.textContent.trim() === 'Gerar plano com o Cérebro').click()")
+  const proposalId = await waitFor(() => read('planner.input').match(/requestId=([a-z0-9-]{36})/i)?.[1], 25000)
+  assert.ok(proposalId, 'O Cérebro deve receber um pedido de plano identificado')
+  assert.match(read('planner.input'), /Projeto paralelo/)
+  const proposal = team.executionPlan.map((step) => ({ ...step, criteria: 'Conferir ' + step.title }))
+  assert.equal((await ask('executor', 'plano', proposalId, JSON.stringify(proposal))).ok, false)
+  assert.equal((await ask('planner', 'plano', proposalId, JSON.stringify(proposal))).ok, true)
+  assert.ok(await waitFor(() => app.evaluate("document.querySelector('.execution-planner')?.textContent.includes('Proposta recebida')")))
+  assert.equal(await app.evaluate("window.__spacepart.store.getState().nodes.some(n => n.type === 'board' && n.data.executionBoard)"), false)
+  await fillExecutionField('Critério de aceite da tarefa', 'Confirmar a interface editada')
   await app.evaluate("document.querySelector('.execution-dialog button[type=submit]').click()")
 
   const planBoard = () => app.evaluate("window.__spacepart.store.getState().nodes.find(n => n.type === 'board' && n.data.executionBoard)")
@@ -235,6 +246,7 @@ try {
   assert.equal(integration.attempt, undefined)
   assert.deepEqual(integration.planStep.dependsOn, [front.id, api.id])
   assert.match(read(front.assignee + '.input'), /Preparar interface/)
+  assert.match(read(front.assignee + '.input'), /Confirmar a interface editada/)
   assert.match(read(api.assignee + '.input'), /Preparar API/)
 
   const planArgs = (task) => [String(task.id), '--quadro', firstDispatch.id, '--tentativa', task.attempt.id]

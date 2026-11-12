@@ -25,6 +25,7 @@ Uso:
   spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>]
                                         Cria uma tarefa; ela vai sozinha para o responsável
   spacepart tarefa assumir <nº> --tentativa <id>  Confirma a etapa recebida
+  spacepart plano <id-do-pedido> "<array JSON de tarefas>"
   spacepart tarefa pronta <nº> "<resumo>" [--commit <hash>] [--base <hash>]
                                         Terminou sua etapa: a tarefa segue para a próxima
   spacepart tarefa falhou <nº> "<motivo>"

@@ -131,6 +131,7 @@ export function describeTask(board: BoardNodeData, task: BoardTask, titleOf: (id
   if (task.execution && !task.execution.startedAt) lines.push('Execução em rascunho, aguarda início pela pessoa.')
   if (task.detail) lines.push('Detalhe: ' + task.detail)
   if (task.execution?.criteria) lines.push('Critérios de aceite: ' + task.execution.criteria)
+  if (task.planStep?.criteria) lines.push('Critério de aceite da tarefa: ' + task.planStep.criteria)
   if (task.requiredDeliveryStage === task.stage) lines.push('Esta etapa exige entrega Git.')
   if (task.delivery) {
     const delivery = task.delivery

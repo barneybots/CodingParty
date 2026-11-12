@@ -23,6 +23,8 @@ import {
   type DeliveryDiff,
   type ExecutionLocation,
   type ExecutionRequest,
+  type ExecutionPlanningRequest,
+  type ExecutionPlanStep,
   type BrainNote,
   type ChatEntry,
   type BoardUpdate,
@@ -163,6 +165,9 @@ const api = {
       ipcRenderer.send(IPC.boardAction, workspaceId, boardId, action),
     createExecution: (workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology): Promise<ExecutionLocation> =>
       ipcRenderer.invoke(IPC.executionCreate, workspaceId, boardId, request, ws, topology),
+    requestExecutionPlan: (workspaceId: string, request: ExecutionPlanningRequest, topology: Topology): Promise<ExecutionPlanStep[]> =>
+      ipcRenderer.invoke(IPC.executionPlanRequest, workspaceId, request, topology),
+    cancelExecutionPlan: (workspaceId: string, id: string): Promise<void> => ipcRenderer.invoke(IPC.executionPlanCancel, workspaceId, id),
     startExecution: (workspaceId: string, boardId: string, executionId: string): Promise<void> =>
       ipcRenderer.invoke(IPC.executionStart, workspaceId, boardId, executionId),
     taskDelivery: (workspaceId: string, boardId: string, taskId: number, action: DeliveryAction): Promise<DeliveryDiff | void> =>

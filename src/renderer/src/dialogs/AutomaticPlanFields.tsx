@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { MAX_EXECUTION_STEPS } from '@shared/execution-plan'
 import { AGENT_LABELS, AI_AGENTS, type AgentKind, type ExecutionPlanStep, type Partitura, type SavedTeam } from '@shared/ipc'
 import { GALLERY, parsePartitura } from '../canvas/partituras'
@@ -22,9 +22,10 @@ export function initialAutomaticSetup(): AutomaticSetup {
   return { team: partitura.equipe, roles: partitura.papeis, steps: defaultSteps(partitura.equipe), cwd: '' }
 }
 
-export function AutomaticPlanFields({ setup, onChange }: {
+export function AutomaticPlanFields({ setup, onChange, planning }: {
   setup: AutomaticSetup
   onChange(next: AutomaticSetup): void
+  planning?: ReactNode
 }): React.JSX.Element {
   const [saved, setSaved] = useState<SavedTeam[]>([])
   const [imported, setImported] = useState<Partitura>()
@@ -133,6 +134,7 @@ export function AutomaticPlanFields({ setup, onChange }: {
         ))}
       </details>
 
+      {planning}
       <fieldset className="execution-dialog__modes">
         <legend className="field__label">Tarefas do plano</legend>
         {setup.steps.map((step, index) => (
@@ -154,6 +156,11 @@ export function AutomaticPlanFields({ setup, onChange }: {
             <label className="delivery-card__require">
               <input type="checkbox" checked={step.requireGit === true} onChange={(event) => updateStep(step.key, { requireGit: event.target.checked })} />
               Exigir commit e revisão
+            </label>
+            <label className="field">
+              <span className="field__label">Critério de aceite da tarefa</span>
+              <textarea className="input" rows={2} maxLength={1000} value={step.criteria ?? ''}
+                onChange={(event) => updateStep(step.key, { criteria: event.target.value })} />
             </label>
             <details open={step.dependsOn.length > 0 ? true : undefined}>
               <summary>{step.dependsOn.length ? 'Dependências · ' + step.dependsOn.length : 'Dependências e instruções'}</summary>

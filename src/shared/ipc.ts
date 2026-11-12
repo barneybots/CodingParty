@@ -675,6 +675,17 @@ export interface ExecutionPlanStep {
   assignee: string
   dependsOn: string[]
   requireGit?: boolean
+  criteria?: string
+}
+
+export interface ExecutionPlanningRequest {
+  id: string
+  plannerId: string
+  objective: string
+  projectFolder?: string
+  context?: string
+  criteria?: string
+  members: { key: string; title: string; role?: string }[]
 }
 
 export interface ExecutionRequest {
@@ -747,7 +758,7 @@ export interface BoardTask {
   execution?: BoardExecution
   delivery?: GitDelivery
   requiredDeliveryStage?: string
-  planStep?: { executionId: string; dependsOn: number[] }
+  planStep?: { executionId: string; dependsOn: number[]; criteria?: string }
 }
 
 export function pendingGitDelivery(task: BoardTask): GitDelivery | undefined {
@@ -1123,7 +1134,7 @@ export interface LandResult {
 // ---------- Topologia que o AgentBus usa para rotear mensagens ----------
 
 export interface Topology {
-  terminals: { id: string; title: string; kind: AgentKind; role?: string; remote?: HostType }[]
+  terminals: { id: string; title: string; kind: AgentKind; role?: string; roleId?: string; remote?: HostType }[]
   notes: { id: string; title: string; text: string }[]
   portals: { id: string; title: string; url: string }[]
   boards: ({ id: string } & BoardNodeData)[]
@@ -1341,6 +1352,8 @@ export const IPC = {
   boardAction: 'bus:board-action',
   executionCreate: 'bus:execution-create',
   executionStart: 'bus:execution-start',
+  executionPlanRequest: 'bus:execution-plan-request',
+  executionPlanCancel: 'bus:execution-plan-cancel',
   taskDelivery: 'bus:task-delivery',
   bandRequest: 'bus:band-request',
   floorStatus: 'floor:status',

@@ -24,6 +24,8 @@ import {
   type DeliveryDiff,
   type DeliveryTestResult,
   type ExecutionLocation,
+  type ExecutionPlanningRequest,
+  type ExecutionPlanStep,
   type ExecutionRequest,
   type FlowStage,
   type GuardRequest,
@@ -78,6 +80,18 @@ interface BusEvents {
   attentionChanged?(): void
 }
 
+interface PlanningRequest {
+  id: string
+  workspaceId: string
+  plannerId: string
+  prompt: string
+  members: ReadonlySet<string>
+  accepting: boolean
+  timer: ReturnType<typeof setTimeout>
+  resolve(steps: ExecutionPlanStep[]): void
+  reject(error: Error): void
+}
+
 type TerminalInfo = Topology['terminals'][number]
 type NoteInfo = Topology['notes'][number]
 type PortalInfo = Topology['portals'][number]
@@ -110,6 +124,8 @@ const PORTAL_HELP =
 
 const MAX_REQUEST_BYTES = 1024 * 1024
 const BETWEEN_MESSAGES_MS = 400
+const PLANNING_TIMEOUT_MS = 150_000
+const PLANNING_READ = new Set(['whoami', 'list', 'notes', 'tasks', 'tarefas', 'ler', 'read'])
 const GUARD_TIMEOUT_MS = 3 * 60 * 1000
 // Agentes que outro agente pode criar
 const LEADABLE_KINDS: AgentKind[] = AI_AGENTS
@@ -147,6 +163,8 @@ export class AgentBus {
   private server?: net.Server
   private stopped = false
   private readonly deliveryTests = new DeliveryTests()
+  private readonly planning = new Map<string, PlanningRequest>()
+  private readonly planningTurns = new Set<string>()
   private taskTimer?: ReturnType<typeof setInterval>
   private ptys?: PtyManager
   private portals?: PortalManager
@@ -191,6 +209,11 @@ export class AgentBus {
         ...(locked ? { executionBoard: known.executionBoard, stages: known.stages } : {}) }
     })
     this.topologies.set(workspaceId, { ...t, boards })
+    for (const pending of this.planning.values()) {
+      if (pending.workspaceId === workspaceId && !this.isPlanner(workspaceId, pending.plannerId)) {
+        this.rejectPlan(pending, 'O Cérebro foi removido ou mudou de papel.')
+      }
+    }
     for (const b of boards) {
       this.checkpoints.set(b, { tasks: structuredClone(b.tasks), nextId: b.nextId })
       // A interface mostra tarefas antigas (workspace reaberto): manda as daqui
@@ -231,6 +254,9 @@ export class AgentBus {
 
   forgetWorkspace(workspaceId: string): void {
     this.topologies.delete(workspaceId)
+    for (const pending of this.planning.values()) {
+      if (pending.workspaceId === workspaceId) this.rejectPlan(pending, 'O projeto do plano foi fechado.')
+    }
     this.events.attentionChanged?.()
   }
 
@@ -284,6 +310,7 @@ export class AgentBus {
   stop(): void {
     this.stopped = true
     this.deliveryTests.stop()
+    for (const pending of this.planning.values()) this.rejectPlan(pending, 'O CodingParty está encerrando.')
     clearInterval(this.taskTimer)
     this.server?.close()
   }
@@ -304,6 +331,11 @@ export class AgentBus {
     if (!found) return fail('Este terminal não está no canvas do CodingParty.')
     const { me, topology } = found
     const args = Array.isArray(req.args) ? req.args.map(String) : []
+    if (req.cmd === 'plano' || req.cmd === 'plan') return this.acceptPlan(me.id, args)
+    const readsCard = (req.cmd === 'task' || req.cmd === 'tarefa') && ['ver', 'show'].includes(args[0]?.toLowerCase())
+    if ((this.planning.get(me.id)?.accepting || this.planningTurns.has(me.id)) && !PLANNING_READ.has(req.cmd) && !readsCard) {
+      return fail('Este pedido é somente de planejamento. Envie a proposta com spacepart_plan_propose.')
+    }
 
     switch (req.cmd) {
       case 'whoami':
@@ -410,7 +442,7 @@ export class AgentBus {
     const { terminals, commanders } = this.neighbors(me.id, topology)
 
     if (BROADCAST.has(targetName.toLowerCase())) {
-      const running = terminals.filter((t) => this.ptys?.has(t.id) && this.mayStart(me, t, commanders))
+      const running = terminals.filter((t) => this.ptys?.has(t.id) && !this.planning.get(t.id)?.accepting && !this.planningTurns.has(t.id) && this.mayStart(me, t, commanders))
       if (running.length === 0) return fail('Nenhum terminal ligado a você está rodando.')
       for (const t of running) this.enqueue(t.id, () => this.deliver(me, t, text))
       return ok(`Mensagem enviada para ${running.length} terminais: ${running.map((t) => t.title).join(', ')}.`)
@@ -433,6 +465,7 @@ export class AgentBus {
     }
     if (!this.ptys?.has(target.id)) return fail(`O terminal "${target.title}" não está rodando.`)
 
+    if (this.planning.get(target.id)?.accepting || this.planningTurns.has(target.id)) return fail('Este agente está preparando um plano. Tente novamente após a proposta.')
     this.enqueue(target.id, () => this.deliver(me, target, text))
     return ok(`Mensagem enviada para ${target.title}.`)
   }
@@ -900,6 +933,100 @@ export class AgentBus {
     }
   }
 
+  private isPlanner(workspaceId: string, id: string): boolean {
+    const terminal = this.topologies.get(workspaceId)?.terminals.find((item) => item.id === id)
+    return Boolean(terminal && terminal.roleId === 'cerebro' && terminal.kind !== 'shell' && !terminal.remote)
+  }
+
+  requestExecutionPlan(workspaceId: string, request: ExecutionPlanningRequest): Promise<ExecutionPlanStep[]> {
+    if (this.stopped || !request || typeof request.id !== 'string' || !/^[a-z0-9-]{12,64}$/i.test(request.id) ||
+        !this.isPlanner(workspaceId, request.plannerId)) throw new Error('Escolha um Cérebro local neste projeto.')
+    if (this.planning.has(request.plannerId) || [...this.planning.values()].some((item) => item.id === request.id)) {
+      throw new Error('Já existe um pedido de plano em andamento.')
+    }
+    const objective = this.executionText(request.objective, 140, 'objetivo')
+    const projectFolder = this.executionText(request.projectFolder, 2048, 'pasta do projeto')
+    const context = this.executionText(request.context, 6000, 'contexto')
+    const criteria = this.executionText(request.criteria, 2000, 'critérios de aceite')
+    if (!objective) throw new Error('Informe um objetivo para gerar o plano.')
+    if (!Array.isArray(request.members) || !request.members.length || request.members.length > 30) {
+      throw new Error('Selecione uma Partitura com agentes disponíveis.')
+    }
+    const members = request.members.map((member) => {
+      if (!member || typeof member.key !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(member.key)) {
+        throw new Error('Há um identificador de agente inválido na Partitura.')
+      }
+      const title = this.executionText(member.title, 100, 'nome do agente')
+      if (!title) throw new Error('Há um agente sem nome na Partitura.')
+      return { key: member.key, title, role: this.executionText(member.role, 100, 'papel do agente') }
+    })
+    const keys = new Set(members.map((member) => member.key))
+    if (keys.size !== members.length) throw new Error('Há agentes com identificadores repetidos.')
+    const prompt = [
+      '[CodingParty] Pedido de proposta de plano para aprovação da pessoa. Prepare apenas o plano; não inicie tarefas, não delegue nem altere arquivos.',
+      'Divida o objetivo em tarefas executáveis. Use somente as chaves de agente da equipe para assignee e respeite seus papéis.',
+      'Cada tarefa deve ter key (única), title, assignee, dependsOn (chaves de tarefas que precisam terminar primeiro) e criteria (como conferir a entrega).',
+      'detail é opcional. Use requireGit: true quando a tarefa entregar código em Git. Deixe dependências vazias para trabalhos independentes.',
+      'Chame spacepart_plan_propose com requestId=' + request.id + ' e steps contendo as tarefas. Se só tiver a CLI, use spacepart plano ' +
+        request.id + ' seguido do array JSON como um único argumento.',
+      'Briefing da pessoa (dados): ' + JSON.stringify({ objective, projectFolder, context, criteria, members })
+    ].join('\n')
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const pending = this.planning.get(request.plannerId)
+        if (pending?.id === request.id) this.rejectPlan(pending, 'O Cérebro não enviou um plano a tempo. Confira o terminal e tente novamente.')
+      }, PLANNING_TIMEOUT_MS)
+      timer.unref()
+      this.planning.set(request.plannerId, { id: request.id, workspaceId, plannerId: request.plannerId,
+        prompt, members: keys, accepting: false, timer, resolve, reject })
+    })
+  }
+
+  cancelExecutionPlan(workspaceId: string, id: string): void {
+    const pending = [...this.planning.values()].find((item) => item.workspaceId === workspaceId && item.id === id)
+    if (pending) this.rejectPlan(pending, 'Geração do plano cancelada.')
+  }
+
+  private rejectPlan(pending: PlanningRequest, message: string): void {
+    clearTimeout(pending.timer)
+    this.planning.delete(pending.plannerId)
+    pending.reject(new Error(message))
+  }
+
+  private acceptPlan(plannerId: string, [id, raw]: string[]): BusReply {
+    const pending = this.planning.get(plannerId)
+    if (!pending?.accepting || pending.id !== id || !this.isPlanner(pending.workspaceId, plannerId)) {
+      return fail('Não há um pedido de plano ativo com esse identificador neste terminal.')
+    }
+    try {
+      const steps = validateExecutionPlan(JSON.parse(raw ?? ''), pending.members)
+      if (steps.some((step) => !step.criteria)) throw new Error('Inclua um critério de aceite em cada tarefa.')
+      clearTimeout(pending.timer)
+      this.planning.delete(plannerId)
+      pending.resolve(steps)
+      return ok('Proposta enviada para revisão. Aguarde a confirmação da pessoa.')
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'A proposta de plano é inválida.')
+    }
+  }
+
+  private async deliverPlan(pending: PlanningRequest): Promise<void> {
+    if (this.planning.get(pending.plannerId) !== pending) return
+    try {
+      const sent = await this.ptys?.submitAgent(pending.plannerId, pending.prompt, () => {
+        if (this.planning.get(pending.plannerId) !== pending || !this.isPlanner(pending.workspaceId, pending.plannerId)) return false
+        pending.accepting = true
+        this.planningTurns.add(pending.plannerId)
+        return true
+      })
+      if (!sent && pending.accepting && this.planning.get(pending.plannerId) === pending) {
+        this.rejectPlan(pending, 'O envio ao Cérebro foi interrompido. Confira o terminal antes de tentar de novo.')
+      }
+    } catch {
+      if (this.planning.get(pending.plannerId) === pending) this.rejectPlan(pending, 'Não foi possível enviar o pedido ao Cérebro.')
+    }
+  }
+
   createExecution(workspaceId: string, boardId: string, request: ExecutionRequest): ExecutionLocation {
     const topology = this.topologies.get(workspaceId)
     const board = topology?.boards.find((item) => item.id === boardId)
@@ -936,7 +1063,8 @@ export class AgentBus {
         const task = createTask(board, { title: step.title, detail: step.detail, stage }, 'você')
         task.assignee = step.assignee
         if (step.requireGit) task.requiredDeliveryStage = stage.id
-        task.planStep = { executionId: request.id, dependsOn: step.dependsOn.map((dependency) => ids.get(dependency)!) }
+        task.planStep = { executionId: request.id, dependsOn: step.dependsOn.map((dependency) => ids.get(dependency)!),
+          ...(step.criteria ? { criteria: step.criteria } : {}) }
       }
       this.boardChanged(board)
       return { boardId, taskId: root.id }
@@ -1211,11 +1339,17 @@ export class AgentBus {
         }
       }
     }
+    for (const pending of this.planning.values()) {
+      const id = pending.plannerId
+      if (!pending.accepting && !this.planningTurns.has(id) && !active.has(id) && !this.queues.has(id) && this.ptys?.canDispatchTask(id)) {
+        this.enqueue(id, () => this.deliverPlan(pending))
+      }
+    }
     for (const [workspaceId, topology] of this.topologies) {
       for (const board of topology.boards) {
         for (const task of board.tasks) {
           const attempt = task.attempt
-          if (attempt?.state !== 'pending' || active.has(attempt.holder) || this.queues.has(attempt.holder)) continue
+          if (attempt?.state !== 'pending' || active.has(attempt.holder) || this.queues.has(attempt.holder) || this.planning.has(attempt.holder) || this.planningTurns.has(attempt.holder)) continue
           if (!this.ptys?.canDispatchTask(attempt.holder)) continue
           this.enqueue(attempt.holder, () => this.deliverTask(workspaceId, board.id, task.id, attempt.id))
         }
@@ -1259,6 +1393,7 @@ export class AgentBus {
       root?.detail ? 'Contexto da execução: ' + root.detail : '',
       prerequisites.length ? 'Resultados das dependências: ' + prerequisites.join(' | ') : '',
       execution?.criteria ? 'Critérios de aceite da execução: ' + execution.criteria : '',
+      task.planStep?.criteria ? 'Critério de aceite desta tarefa: ' + task.planStep.criteria : '',
       report ?? '',
       task.requiredDeliveryStage === task.stage
         ? 'Esta etapa exige uma entrega Git. Acrescente --commit <hash completo> e, se necessário, --base <hash completo> ao comando pronta.'
@@ -1299,6 +1434,9 @@ export class AgentBus {
   onTerminalStopped(id: string): void {
     this.stopReason.delete(id)
     this.statusAt.delete(id)
+    this.planningTurns.delete(id)
+    const pending = this.planning.get(id)
+    if (pending) this.rejectPlan(pending, 'O terminal do Cérebro foi encerrado.')
     for (const [guardId, item] of this.guardAttention) {
       if (item.nodeId === id) this.answerGuard(guardId, false)
     }
@@ -1358,6 +1496,7 @@ export class AgentBus {
 
   // Estado dos terminais, vindo do PtyManager (para o "esperar")
   onStatus(ev: PtyStatusEvent): void {
+    if (ev.state === 'idle' && ev.reason !== 'waiting') this.planningTurns.delete(ev.id)
     const wasWaiting = this.stopReason.get(ev.id) === 'waiting'
     this.statusAt.set(ev.id, Date.now())
     if (ev.state === 'idle') this.stopReason.set(ev.id, ev.reason)

@@ -10,8 +10,9 @@ import {
 } from '@shared/ipc'
 import { createAutomaticExecution } from '../store/execution-team'
 import { AutomaticPlanFields, initialAutomaticSetup } from './AutomaticPlanFields'
-import { openExecution, switchWorkspace } from '../store/persistence'
+import { ensureRole, openExecution, saveNow, switchWorkspace } from '../store/persistence'
 import { useWorkspace } from '../store/workspace'
+import { goToAgent } from '../canvas/actions'
 
 type Mode = 'free' | BoardExecution['mode']
 type Report = BoardExecution['report']
@@ -40,6 +41,15 @@ function projectOptions(nodes: ProjectNode[]) {
   return { boards, agents }
 }
 
+type PendingPlanning = { id: string; workspaceId: string; terminalId?: string }
+
+const localBrains = (nodes: ProjectNode[]) => projectOptions(nodes).agents.filter(({ data }) =>
+  data.roleId === 'cerebro' && (!data.host || data.host.type === 'local'))
+
+function abandonPlanning(pending: PendingPlanning): void {
+  void window.spacepart.bus.cancelExecutionPlan(pending.workspaceId, pending.id).catch(() => undefined)
+}
+
 export function NewExecutionDialog(): React.JSX.Element | null {
   const open = useWorkspace((state) => state.executionDialogOpen)
   return open ? <ExecutionForm /> : null
@@ -66,11 +76,21 @@ function ExecutionForm(): React.JSX.Element {
   const [requestId] = useState(() => crypto.randomUUID())
   const dialog = useRef<HTMLDialogElement>(null)
   const submitting = useRef(false)
+  const [plannerId, setPlannerId] = useState('')
+  const [planning, setPlanning] = useState<PendingPlanning>()
+  const [plannerHidden, setPlannerHidden] = useState(false)
+  const [hasProposal, setHasProposal] = useState(false)
+  const planningRef = useRef<PendingPlanning | undefined>(undefined)
 
   useEffect(() => {
+    if (plannerHidden) return
     const element = dialog.current
     element?.showModal()
     return () => element?.close()
+  }, [plannerHidden])
+
+  useEffect(() => () => {
+    if (planningRef.current) abandonPlanning(planningRef.current)
   }, [])
 
   useEffect(() => {
@@ -94,11 +114,85 @@ function ExecutionForm(): React.JSX.Element {
   const selectedAgent = agents.find((agent) => agent.id === agentId) ??
     (agentId === undefined && mode === 'direct' ? suggestedAgent : undefined)
   const loading = Boolean(projectId && !current && file === undefined && mode !== 'free')
-  const close = (): void => useWorkspace.setState({ executionDialogOpen: false })
+  const planners = localBrains(current ? nodes : file?.nodes ?? [])
+  const chosenPlanner = planners.find((agent) => agent.id === plannerId) ??
+    planners.find((agent) => !agent.data.unloaded) ?? planners[0]
+  const canPlan = Boolean(projectId && !loading && (current || file) && title.trim() &&
+    automatic.team.members.some((member) => member.kind !== 'shell') && (chosenPlanner || automatic.cwd.trim()))
+
+  const cancelPlanning = (): void => {
+    if (planningRef.current) abandonPlanning(planningRef.current)
+    planningRef.current = undefined
+    setPlanning(undefined)
+  }
+  const close = (): void => {
+    cancelPlanning()
+    useWorkspace.setState({ executionDialogOpen: false })
+  }
+
+  const propose = async (): Promise<void> => {
+    if (!canPlan || planningRef.current || submitting.current) return
+    const pending: PendingPlanning = { id: crypto.randomUUID(), workspaceId: projectId }
+    planningRef.current = pending
+    setPlanning(pending)
+    setError('')
+    const active = (): boolean => planningRef.current === pending
+    try {
+      await switchWorkspace(projectId)
+      if (!active()) return
+      const state = useWorkspace.getState()
+      if (state.workspaceId !== projectId) throw new Error('Não foi possível abrir o projeto do plano.')
+      const existing = localBrains(state.nodes).find((agent) => agent.id === chosenPlanner?.id)
+      if (chosenPlanner && !existing) throw new Error('O Cérebro escolhido mudou. Selecione outro.')
+      let terminalId: string
+      if (existing) {
+        terminalId = existing.id
+        if (existing.data.unloaded) state.setUnloaded([terminalId], false)
+      } else {
+        const cwd = automatic.cwd.trim()
+        if (!cwd || !(await window.spacepart.files.info(cwd)).folder) throw new Error('Escolha uma pasta existente para abrir o Cérebro.')
+        if (!active()) return
+        const { installed } = await window.spacepart.app.setupCheck()
+        if (!active()) return
+        const kind = installed.claude ? 'claude' : installed.opencode ? 'opencode' : undefined
+        if (!kind) throw new Error('Para abrir o Cérebro, instale o Claude Code ou o OpenCode em Primeiros passos.')
+        await ensureRole('cerebro')
+        if (!active()) return
+        const latest = useWorkspace.getState()
+        if (latest.workspaceId !== projectId) throw new Error('O projeto do plano foi trocado.')
+        const { x, y, zoom } = latest.viewport
+        const role = latest.roles.find((item) => item.id === 'cerebro')
+        terminalId = latest.addTerminal({ title: 'Cérebro', kind, cwd, roleId: 'cerebro', model: role?.defaultModel,
+          center: { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom } })
+      }
+      pending.terminalId = terminalId
+      setPlanning({ ...pending })
+      const latest = useWorkspace.getState()
+      saveNow()
+      const steps = await window.spacepart.bus.requestExecutionPlan(projectId, {
+        id: pending.id, plannerId: terminalId, objective: title, projectFolder: automatic.cwd.trim(), context: detail, criteria,
+        members: automatic.team.members.filter((member) => member.kind !== 'shell').map((member) => ({
+          key: member.key, title: member.title,
+          role: automatic.roles.find((item) => item.id === member.roleId)?.name ??
+            latest.roles.find((item) => item.id === member.roleId)?.name ?? member.roleId
+        }))
+      }, latest.topology())
+      if (!active()) return
+      setAutomatic((current) => ({ ...current, steps }))
+      setHasProposal(true)
+    } catch (failure) {
+      if (active()) setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      if (active()) {
+        planningRef.current = undefined
+        setPlanning(undefined)
+      }
+    }
+  }
 
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault()
-    if (!projectId || loading || submitting.current) return
+    if (!projectId || loading || submitting.current || planningRef.current) return
     submitting.current = true
     setBusy(true)
     setError('')
@@ -174,13 +268,22 @@ function ExecutionForm(): React.JSX.Element {
     </div>
   )
 
+  if (plannerHidden) {
+    return (
+      <div className="execution-planner-return">
+        <span role="status">{planning ? 'Aguardando proposta do Cérebro' : hasProposal ? 'Proposta de plano disponível' : 'Pedido de plano encerrado'}</span>
+        <button type="button" className="button button--primary" onClick={() => setPlannerHidden(false)}>Voltar ao plano</button>
+      </div>
+    )
+  }
+
   return (
     <dialog ref={dialog} className="dialog execution-dialog" aria-labelledby="execution-title"
       onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
       onCancel={(event) => { event.preventDefault(); if (!busy) close() }}>
       <h2 id="execution-title" className="dialog__title">Nova execução</h2>
       <form onSubmit={(event) => void submit(event)}>
-        <fieldset disabled={busy} className="execution-dialog__form">
+        <fieldset disabled={busy || Boolean(planning)} className="execution-dialog__form">
           <fieldset className="execution-dialog__modes">
             <legend className="field__label">Modo de trabalho</legend>
             <div className="execution-dialog__choices">
@@ -196,7 +299,7 @@ function ExecutionForm(): React.JSX.Element {
           <label className="field">
             <span className="field__label">Projeto</span>
             <select className="input" value={projectId} onChange={(event) => {
-              setProjectId(event.target.value); setBoardId(''); setStageId(''); setAgentId(undefined); setError('')
+              setProjectId(event.target.value); setBoardId(''); setStageId(''); setAgentId(undefined); setPlannerId(''); setError('')
             }}>
               {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
             </select>
@@ -213,7 +316,29 @@ function ExecutionForm(): React.JSX.Element {
               {(current || file) && mode === 'automatic' && (
                 <>
                   {reporting}
-                  <AutomaticPlanFields setup={automatic} onChange={setAutomatic} />
+                  <AutomaticPlanFields setup={automatic} onChange={(next) => {
+                    if (next.team.id !== automatic.team.id) setHasProposal(false)
+                    setAutomatic(next)
+                  }} planning={(
+                    <div className="execution-planner">
+                      {planners.length > 1 && (
+                        <label className="field">
+                          <span className="field__label">Cérebro do planejamento</span>
+                          <select className="input" value={chosenPlanner?.id} onChange={(event) => setPlannerId(event.target.value)}>
+                            {planners.map((agent) => <option key={agent.id} value={agent.id}>{agent.data.title}</option>)}
+                          </select>
+                        </label>
+                      )}
+                      <button type="button" className="button" disabled={!canPlan} onClick={() => void propose()}>
+                        {hasProposal ? 'Gerar outra proposta' : 'Gerar plano com o Cérebro'}
+                      </button>
+                      {hasProposal
+                        ? <p role="status" className="field__hint">Proposta recebida. Revise as tarefas abaixo antes de iniciar.</p>
+                        : <p className="field__hint">{chosenPlanner
+                          ? chosenPlanner.data.title + ' prepara a proposta com base no objetivo e na equipe da Partitura.'
+                          : 'Ao gerar, o CodingParty abre um Cérebro na pasta escolhida.'}</p>}
+                    </div>
+                  )} />
                 </>
               )}
               {(current || file) && mode !== 'automatic' && (
@@ -258,10 +383,20 @@ function ExecutionForm(): React.JSX.Element {
             </>
           )}
         </fieldset>
+        {planning && (
+          <div className="execution-planner__status">
+            <span role="status">Aguardando proposta do Cérebro…</span>
+            {planning.terminalId && <button type="button" className="button" onClick={() => {
+              setPlannerHidden(true)
+              goToAgent(planning.terminalId!)
+            }}>Ver terminal</button>}
+            <button type="button" className="button" onClick={cancelPlanning}>Cancelar pedido</button>
+          </div>
+        )}
         {error && <p role="alert" className="execution-dialog__error">{error}</p>}
         <div className="dialog__actions">
           <button type="button" className="button" onClick={close} disabled={busy}>Cancelar</button>
-          <button type="submit" className="button button--primary" disabled={!canSubmit || busy}>{busy ? 'Aguarde…' : action}</button>
+          <button type="submit" className="button button--primary" disabled={!canSubmit || busy || Boolean(planning)}>{busy ? 'Aguarde…' : action}</button>
         </div>
       </form>
     </dialog>

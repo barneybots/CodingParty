@@ -11,6 +11,7 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
     if (!step || typeof step !== 'object' || typeof step.key !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(step.key) ||
         typeof step.title !== 'string' || !step.title.trim() || step.title.length > 140 ||
         (step.detail !== undefined && (typeof step.detail !== 'string' || step.detail.length > 2000)) ||
+        (step.criteria !== undefined && (typeof step.criteria !== 'string' || step.criteria.length > 1000)) ||
         (step.requireGit !== undefined && typeof step.requireGit !== 'boolean') ||
         !Array.isArray(step.dependsOn) || step.dependsOn.length >= MAX_EXECUTION_STEPS ||
         !step.dependsOn.every((dependency: unknown) => typeof dependency === 'string')) {
@@ -21,7 +22,8 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
     }
     return { key: step.key, title: step.title.trim(), detail: step.detail?.trim() || undefined,
       assignee: step.assignee, dependsOn: [...new Set<string>(step.dependsOn)],
-      ...(step.requireGit ? { requireGit: true } : {}) }
+      ...(step.requireGit ? { requireGit: true } : {}),
+      ...(step.criteria?.trim() ? { criteria: step.criteria.trim() } : {}) }
   })
 
   const byKey = new Map(steps.map((step) => [step.key, step]))
