@@ -14,6 +14,7 @@ import {
   type SetupRunEvent,
   type SkillInfo,
   type PhoneStatus,
+  type PhoneDeviceAction,
   type AgentKind,
   type AttentionItem,
   type UpdateCheck,
@@ -206,7 +207,7 @@ const api = {
     phone: {
       status: (): Promise<PhoneStatus> => ipcRenderer.invoke(IPC.phoneStatus),
       set: (enabled: boolean): Promise<PhoneStatus> => ipcRenderer.invoke(IPC.phoneSet, enabled),
-      renew: (): Promise<PhoneStatus> => ipcRenderer.invoke(IPC.phoneRenew)
+      device: (action: PhoneDeviceAction): Promise<PhoneStatus> => ipcRenderer.invoke(IPC.phoneDevice, action)
     },
     // Skills e comandos de todos os agentes (as do agente de destino primeiro)
     skills: (target: AgentKind, cwd: string): Promise<SkillInfo[]> => ipcRenderer.invoke(IPC.skillsList, target, cwd),
@@ -216,6 +217,8 @@ const api = {
     openLicenses: (): void => ipcRenderer.send(IPC.openLicenses),
     onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
     attentionList: (): Promise<AttentionItem[]> => ipcRenderer.invoke(IPC.attentionList),
+    markCompletionSeen: (workspaceId: string, boardId: string, taskId: number, at: number): Promise<void> =>
+      ipcRenderer.invoke(IPC.attentionSeen, workspaceId, boardId, taskId, at),
     onAttentionChanged: (cb: (items: AttentionItem[]) => void): (() => void) => subscribe(IPC.attentionChanged, cb),
     onAttentionOpen: (cb: () => void): (() => void) => subscribe(IPC.attentionOpen, cb),
     saveAttachment: (bytes: Uint8Array, ext: string): Promise<string> =>

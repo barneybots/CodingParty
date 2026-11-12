@@ -10,6 +10,12 @@ const FALLBACK_PROTOCOL = '2025-06-18'
 
 const TOOLS = [
   {
+    name: 'spacepart_execution_progress',
+    description: 'Lê o progresso estruturado dos quadros acessíveis e dos planos preparados por este Cérebro.',
+    inputSchema: { type: 'object', properties: { board: { type: 'string', description: 'ID ou nome do quadro.' } }, additionalProperties: false },
+    run: ({ board }) => request('progress', board ? [String(board)] : [])
+  },
+  {
     name: 'spacepart_plan_propose',
     description: 'Devolve a proposta editável de um pedido de planejamento feito pelo usuário. Não cria nem executa tarefas.',
     inputSchema: {

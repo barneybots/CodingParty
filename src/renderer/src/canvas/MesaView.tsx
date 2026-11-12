@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
+import { planTasks, taskExecution } from '@shared/execution-plan'
 import { AGENT_LABELS, type BoardNodeData, type NoteNodeData } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
@@ -10,6 +11,7 @@ import { useWorkspace, type AppNode, type MesaLayout, type TerminalFlowNode } fr
 import { ChatView, renderMarkdown } from '../terminal/ChatView'
 import { TerminalView } from '../terminal/TerminalView'
 import { focusNode, nodesInsideGroup } from './actions'
+import { ExecutionMesaPanel } from './ExecutionMesaPanel'
 import { ModelChip } from './ModelChip'
 import { RoleChip } from './RoleChip'
 
@@ -192,11 +194,31 @@ export function closeMesa(): void {
   else useWorkspace.getState().closeMesa()
 }
 
+export function openTaskMesa(boardId: string, taskId: number): void {
+  const ws = useWorkspace.getState()
+  const node = ws.nodes.find((item) => item.id === boardId)
+  if (node?.type !== 'board') return
+  const task = node.data.tasks.find((item) => item.id === taskId)
+  if (!task) return
+  const execution = taskExecution(node.data, task)
+  const related = execution ? planTasks(node.data, execution.id) : []
+  const agents = new Set([execution?.plannerId, ...[task, ...related].flatMap((item) =>
+    [item.assignee, item.attempt?.holder, item.lastHolder, node.data.stages.find((stage) => stage.id === item.stage)?.owner]
+  )].filter((id): id is string => Boolean(id)))
+  for (let size = -1; size !== agents.size;) {
+    size = agents.size
+    for (const item of ws.nodes) {
+      if (item.type === 'terminal' && item.data.delegatedBy && agents.has(item.data.delegatedBy)) agents.add(item.id)
+    }
+  }
+  ws.openMesa([...agents], { title: task.title, execution: { boardId, taskId } })
+}
+
 export function MesaView(): React.JSX.Element | null {
   const mesa = useWorkspace((s) => s.mesa)
   if (!mesa) return null
   // Mesa nova (outro grupo) começa do zero; trocar arranjo ou ordem não remonta nada
-  return <MesaBoard key={`${mesa.groupId ?? 'livre'}`} />
+  return <MesaBoard key={mesa.execution ? mesa.execution.boardId + ':' + mesa.execution.taskId : mesa.groupId ?? 'livre'} />
 }
 
 function MesaBoard(): React.JSX.Element {
@@ -210,7 +232,7 @@ function MesaBoard(): React.JSX.Element {
   const [dragging, setDragging] = useState(false)
   const [swapTarget, setSwapTarget] = useState<string | null>(null)
   const [closing, setClosing] = useState(false)
-  const [sideOpen, setSideOpen] = useState(false)
+  const [sideOpen, setSideOpen] = useState(Boolean(mesa.execution))
 
   const arrangement = useMemo(() => arrange(mesa.ids.length, mesa.layout, width), [mesa.ids.length, mesa.layout, width])
   const [sizes, setSizes] = useState<Sizes>(() => {
@@ -390,7 +412,7 @@ function MesaBoard(): React.JSX.Element {
   const waiting = states.filter((s) => s === 'attention').length
 
   return (
-    <section className={`mesa${closing ? ' is-closing' : ''}${sideOpen ? ' has-side' : ''}`} aria-label={`Mesa: ${mesa.title}`}>
+    <section className={`mesa${closing ? ' is-closing' : ''}${sideOpen ? ' has-side' : ''}${mesa.ids.length ? '' : ' mesa--evidence-only'}`} aria-label={`Mesa: ${mesa.title}`}>
       <header className="mesa__bar">
         <Icon name="mesa" size={16} className="mesa__bar-icon" />
         <span className="mesa__title">{mesa.title}</span>
@@ -413,10 +435,11 @@ function MesaBoard(): React.JSX.Element {
             </button>
           ))}
         </div>
-        {mesa.groupId && (
+        {(mesa.groupId || mesa.execution) && (
           <button
             className={`icon-button${sideOpen ? ' is-open' : ''}`}
-            title="Notas e quadros do grupo"
+            title={mesa.execution ? 'Acompanhamento da execução' : 'Notas e quadros do grupo'}
+            aria-expanded={sideOpen}
             onClick={() => setSideOpen((o) => !o)}
           >
             <Icon name="sidebar" size={15} />
@@ -443,7 +466,7 @@ function MesaBoard(): React.JSX.Element {
               }}
               onRemove={() => {
                 const ids = mesa.ids.filter((m) => m !== id)
-                if (ids.length) setMesa({ ids, max: mesa.max === id ? null : mesa.max })
+                if (ids.length || mesa.execution) setMesa({ ids, max: mesa.max === id ? null : mesa.max })
                 else close()
               }}
               onDragOverPane={(over) => setSwapTarget((t) => (over ? id : t === id ? null : t))}
@@ -455,7 +478,8 @@ function MesaBoard(): React.JSX.Element {
           ))}
           {gutters}
         </div>
-        {sideOpen && mesa.groupId && <MesaSide groupId={mesa.groupId} onClose={() => setSideOpen(false)} />}
+        {sideOpen && mesa.execution && <ExecutionMesaPanel location={mesa.execution} ids={mesa.ids} onClose={() => setSideOpen(false)} />}
+        {sideOpen && mesa.groupId && !mesa.execution && <MesaSide groupId={mesa.groupId} onClose={() => setSideOpen(false)} />}
       </div>
     </section>
   )

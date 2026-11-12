@@ -514,9 +514,17 @@ function Toggle({
 function PhoneField(): React.JSX.Element {
   const [status, setStatus] = useState<PhoneStatus | null>(null)
   const [busy, setBusy] = useState(false)
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const refreshing = useRef(0)
   useEffect(() => {
     let alive = true
-    const read = (): void => void window.spacepart.app.phone.status().then((s) => alive && setStatus(s))
+    const read = (): void => {
+      const seq = ++refreshing.current
+      void window.spacepart.app.phone.status().then((value) => {
+        if (alive && seq === refreshing.current) setStatus(value)
+      }).catch(console.error)
+    }
     read()
     const timer = setInterval(read, 5000)
     return () => {
@@ -524,49 +532,73 @@ function PhoneField(): React.JSX.Element {
       clearInterval(timer)
     }
   }, [])
-  const run = async (action: () => Promise<PhoneStatus>): Promise<void> => {
+  const run = async (action: () => Promise<PhoneStatus>): Promise<boolean> => {
+    if (busy) return false
     setBusy(true)
-    setStatus(await action())
-    setBusy(false)
+    setError('')
+    ++refreshing.current
+    try {
+      const result = await action()
+      ++refreshing.current
+      setStatus(result)
+      return true
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  const add = async (): Promise<void> => {
+    if (!name.trim()) return
+    if (await run(() => window.spacepart.app.phone.device({ type: 'add', name }))) setName('')
   }
   return (
     <>
       <Toggle
-        label="Ver e responder os agentes pelo celular"
-        hint="Liga uma página na rede local (o mesmo Wi-Fi do PC): a lista de agentes, a tela de cada um, uma caixa de mensagem e teclas como Enter, Esc e 1/2/3 para responder permissões. Na primeira vez o Windows pergunta se o CodingParty pode usar a rede: permita em redes privadas."
+        label="Acesso pelo celular"
+        hint="Abre a Central e os agentes na rede local. Cada celular começa com acesso de leitura."
         value={status?.enabled ?? false}
         onChange={(enabled) => void run(() => window.spacepart.app.phone.set(enabled))}
       />
+      {error && <p className="dialog__error" role="alert">{error}</p>}
       {status?.enabled && (
-        <div className="field phone-pair">
-          {status.error ? (
-            <p className="dialog__error">{status.error}</p>
-          ) : (
+        <div className="field">
+          {status.error ? <p className="dialog__error">{status.error}</p> : (
             <>
-              {status.qr && <img className="phone-pair__qr" src={status.qr} alt="QR code para abrir no celular" />}
-              <div className="phone-pair__text">
-                <span className="field__label">Aponte a câmera do celular para o QR code</span>
-                <span className="field__hint">
-                  Ele abre {status.shownUrl} já pareado. {status.phones ? `${status.phones} celular(es) conectado(s) agora.` : 'Nenhum celular conectado agora.'}
-                </span>
-                <span className="field__hint">
-                  Cada pedido do celular é assinado com o código do QR, que nunca passa pela rede. As telas e mensagens passam sem
-                  criptografia pela rede local: use em redes de confiança, como a de casa.
-                </span>
-                <div className="input-row">
-                  <button className="button" disabled={busy} onClick={() => status.url && void navigator.clipboard.writeText(status.url)}>
-                    Copiar link
-                  </button>
-                  <button
-                    className="button"
-                    disabled={busy}
-                    title="Os celulares pareados perdem o acesso"
-                    onClick={() => window.confirm('Gerar um código novo? Os celulares já pareados perdem o acesso.') && void run(() => window.spacepart.app.phone.renew())}
-                  >
-                    Código novo
-                  </button>
-                </div>
+              <div className="input-row">
+                <input className="input" placeholder="Nome do celular" aria-label="Nome do celular" maxLength={80}
+                  value={name} onChange={(event) => setName(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void add() } }} />
+                <button type="button" className="button" disabled={busy || !name.trim()} onClick={() => void add()}>Adicionar celular</button>
               </div>
+              {status.qr && (
+                <div className="phone-pair">
+                  <img className="phone-pair__qr" src={status.qr} alt="QR code para abrir no celular" />
+                  <div className="phone-pair__text">
+                    <span className="field__label">Parear {status.devices.find((device) => device.id === status.pairing)?.name}</span>
+                    <span className="field__hint">Abra a câmera do celular no mesmo Wi-Fi.</span>
+                    <button type="button" className="button" onClick={() => status.url && void navigator.clipboard.writeText(status.url)}>Copiar link</button>
+                  </div>
+                </div>
+              )}
+              <p className="field__hint">As telas e mensagens usam HTTP na rede local. Use em uma rede de confiança.</p>
+              {status.devices.map((device) => (
+                <fieldset className="phone-device" key={device.id} disabled={busy}>
+                  <legend>{device.name} · {device.connected ? 'Conectado' : 'Offline'}</legend>
+                  {([['send', 'Enviar mensagem'], ['approve', 'Aprovar entrega Git'], ['interrupt', 'Interromper agente']] as const).map(([key, label]) => (
+                    <label key={key}>
+                      <input type="checkbox" checked={device.permissions[key]} onChange={(event) => void run(() =>
+                        window.spacepart.app.phone.device({ type: 'permissions', id: device.id,
+                          permissions: { ...device.permissions, [key]: event.target.checked } }))} />
+                      {label}
+                    </label>
+                  ))}
+                  <button type="button" className="button" onClick={() => {
+                    if (window.confirm('Revogar o acesso de ' + device.name + '?')) void run(() => window.spacepart.app.phone.device({ type: 'revoke', id: device.id }))
+                  }}>Revogar acesso</button>
+                </fieldset>
+              ))}
             </>
           )}
         </div>

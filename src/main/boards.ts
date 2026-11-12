@@ -1,3 +1,4 @@
+import { needsIntegration, unseenCompletion } from '@shared/attention'
 import { pendingDependencies, planTasks, taskExecution } from '@shared/execution-plan'
 import { pendingGitDelivery, TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 
@@ -59,6 +60,11 @@ export function moveTask(board: BoardNodeData, task: BoardTask, stage: FlowStage
   if (!task.planStep) delete task.assignee
   delete task.returned
   recordTaskEvent(task, who, note ? `${stage.name}: ${note}` : `moveu para ${stage.name}`)
+  if (isLastStage(board, stage.id)) task.completedAt = task.log.at(-1)?.at
+  else {
+    delete task.completedAt
+    delete task.seenCompletionAt
+  }
 }
 
 // Próxima etapa (undefined se já está na última)
@@ -84,26 +90,38 @@ export function lastNote(task: BoardTask): string | undefined {
 }
 
 export function boardAttention(workspaceId: string, boardId: string, board: BoardNodeData): AttentionItem[] {
+  const knownTasks = new Map(board.tasks.map((task) => [task.id, task]))
   return board.tasks.flatMap((task): AttentionItem[] => {
-    if (taskExecution(board, task)?.control?.state === 'cancelled') return []
+    const execution = taskExecution(board, task)
+    if (execution?.control?.state === 'cancelled') return []
+    const stage = board.stages.find((step) => step.id === task.stage)?.name ?? 'Etapa atual'
+    const since = task.log.at(-1)?.at ?? execution?.startedAt ?? 0
+    const entry = (kind: AttentionItem['kind'], detail: string, at = since): AttentionItem => ({
+      id: `${workspaceId}:${boardId}:${task.id}`, workspaceId, nodeId: boardId, taskId: task.id, stage,
+      kind, title: `#${task.id} ${task.title}`, detail, since: at
+    })
     const review = pendingGitDelivery(task)
     if (review) return [{
-      id: workspaceId + ':' + boardId + ':' + task.id,
-      workspaceId, nodeId: boardId, taskId: task.id, kind: 'review',
-      title: '#' + task.id + ' ' + task.title,
-      detail: board.title + ' · Revisar commit ' + review.commit.slice(0, 12), since: review.at
+      ...entry('review', `Revisar commit ${review.commit.slice(0, 12)}`, review.at),
+      deliveryId: review.id, commit: review.commit
     }]
-    const uncertain = task.attempt?.state === 'uncertain'
-    if (!uncertain && (!task.returned || task.attempt?.state === 'accepted')) return []
-    const stage = board.stages.find((step) => step.id === task.stage)?.name ?? 'Etapa atual'
-    return [{
-      id: `${workspaceId}:${boardId}:${task.id}`,
-      workspaceId, nodeId: boardId, taskId: task.id,
-      kind: uncertain ? 'uncertain' : 'returned',
-      title: `#${task.id} ${task.title}`,
-      detail: uncertain ? `${board.title} · ${stage} · confira o envio antes de reenviar` : `${board.title} · ${stage} · ${task.returned!.reason}`,
-      since: uncertain ? (task.log.at(-1)?.at ?? 0) : task.returned!.at
-    }]
+    if (task.attempt?.state === 'uncertain') return [entry('uncertain',
+      task.checkout?.error ?? 'Confira o último envio e retome a tentativa')]
+    if (task.returned && task.attempt?.state !== 'accepted') return [entry('returned', task.returned.reason, task.returned.at)]
+    if (!execution) return []
+    if (isLastStage(board, task.stage)) {
+      const unseen = unseenCompletion(workspaceId, board, task)
+      if (task.execution && needsIntegration(workspaceId, board, task)) return [entry('integration', 'Entregas aprovadas aguardam integração')]
+      return unseen ? [entry('completed', 'Resultado disponível', unseen)] : []
+    }
+    if (!execution.startedAt) return task.execution ? [entry('draft', 'Rascunho pronto para iniciar')] : []
+    if (execution.control?.state === 'paused') return task.execution ? [entry('blocked', 'Novos envios pausados', execution.control.at)] : []
+    const dependencies = pendingDependencies(board, task)
+    if (dependencies.length) return [entry('blocked', 'Aguarda ' + dependencies.map((id) => `#${id} ${knownTasks.get(id)?.title ?? ''}`).join(', '))]
+    if (task.handoff) return [entry('blocked', 'Aguarda a liberação do agente anterior')]
+    if (task.attempt?.state === 'manual' || (task.execution && task.execution.mode !== 'automatic' && !task.attempt)) return [entry('blocked', 'A etapa precisa de um agente disponível')]
+    if (task.execution || task.attempt) return [entry('progress', task.attempt ? TASK_ATTEMPT_LABELS[task.attempt.state] : 'Acompanhando as tarefas do plano')]
+    return []
   })
 }
 

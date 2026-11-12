@@ -279,8 +279,22 @@ try {
   assert.ok(integrationSent)
   assert.match(read(integration.assignee + '.input'), /Interface pronta/)
   assert.match(read(integration.assignee + '.input'), /API verificada/)
+  await app.switchWorkspace('Outro projeto')
   assert.equal((await ask(integration.assignee, 'tarefa', 'pronta', ...planArgs(integrationSent), 'Integração validada')).ok, true)
+  const completed = `window.spacepart.app.attentionList().then(items => items.some(item => item.kind === 'completed' && item.nodeId === ${JSON.stringify(firstDispatch.id)}))`
+  assert.ok(await waitFor(() => app.evaluate(completed)), 'Conclusão deve aparecer no outro workspace')
+  await app.evaluate("document.querySelector('.attention-center__button').click()")
+  await app.evaluate("[...document.querySelectorAll('.attention-center__filters button')].find(button => button.textContent.includes('Concluído ainda não visto')).click()")
+  const completedItem = '.attention-center__item'
+  await app.evaluate(`document.querySelector('#attention-list').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`)
+  assert.ok(await app.evaluate(`document.activeElement.matches(${JSON.stringify(completedItem)})`))
+  await app.evaluate('document.activeElement.click()')
   assert.ok(await waitFor(async () => (await planBoard())?.data.tasks.every(task => task.stage === 'done')))
+  assert.ok(await waitFor(async () => !(await app.evaluate(completed))), 'Abrir o cartão deve marcar a conclusão como vista')
+  const rootCard = `[data-id="${firstDispatch.id}"] [data-task-id="${execution.id}"]`
+  await app.evaluate(`[...document.querySelectorAll(${JSON.stringify(rootCard + ' button')})].find(button => button.textContent === 'Acompanhar na Mesa').click()`)
+  assert.ok(await waitFor(() => app.evaluate("document.querySelector('.mesa-execution__history')?.textContent.includes('Integração validada')")))
+  await app.evaluate("window.__spacepart.store.getState().closeMesa()")
   console.log('OK: Partitura, duas tarefas paralelas, falha, nova tentativa e integração após as dependências.')
 
   const git = (...args) => execFileSync('git', args, { cwd: project, encoding: 'utf8', windowsHide: true }).trim()

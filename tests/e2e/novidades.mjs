@@ -325,15 +325,16 @@ try {
 
   // ---------- Celular ----------
   await check('celular: liga, mostra o QR e responde pedidos assinados', async () => {
-    const st = await app.evaluate('window.spacepart.app.phone.set(true)')
-    if (st.error) return { ok: false, detail: st.error }
-    const secret = st.url.split('#')[1]
+    const enabled = await app.evaluate('window.spacepart.app.phone.set(true)')
+    if (enabled.error) return { ok: false, detail: enabled.error }
+    const st = await app.evaluate("window.spacepart.app.phone.device({ type: 'add', name: 'Celular de teste' })")
+    const [device, secret] = st.url.split('#')[1].split('.')
     const page = await fetch(st.shownUrl + '/')
     const body = JSON.stringify({ op: 'list' })
     const t = String(Date.now())
     const nonce = crypto.randomBytes(16).toString('hex')
-    const sig = crypto.createHmac('sha256', Buffer.from(secret, 'hex')).update(`${t}.${nonce}.${body}`).digest('hex')
-    const res = await fetch(st.shownUrl + '/api', { method: 'POST', headers: { 'X-Time': t, 'X-Nonce': nonce, 'X-Sig': sig, 'X-Client': 'teste' }, body })
+    const sig = crypto.createHmac('sha256', Buffer.from(secret, 'hex')).update(`${device}.${t}.${nonce}.${body}`).digest('hex')
+    const res = await fetch(st.shownUrl + '/api', { method: 'POST', headers: { 'X-Time': t, 'X-Nonce': nonce, 'X-Sig': sig, 'X-Device': device }, body })
     const unsigned = await fetch(st.shownUrl + '/api', { method: 'POST', body })
     const after = await app.evaluate('window.spacepart.app.phone.status()')
     await app.evaluate('window.spacepart.app.phone.set(false)')

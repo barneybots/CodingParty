@@ -21,6 +21,7 @@ import {
 } from 'electron'
 import {
   AGENT_LABELS,
+  pendingGitDelivery,
   AI_AGENTS,
   IPC,
   type AgentRequestResult,
@@ -34,6 +35,7 @@ import {
   type DeliveryAction,
   type TerminalNodeData,
   type TaskCheckout,
+  type PhoneDeviceAction,
   type ExecutionIntegrationAction,
   type ExecutionRequest,
   type ExecutionControlAction,
@@ -49,9 +51,11 @@ import {
   type Topology,
   type WorkspaceFile
 } from '@shared/ipc'
-import { discardTaskCheckout, prepareTaskCheckouts } from './delivery-git'
+import { discardTaskCheckout, prepareTaskCheckouts, readDeliveryDiff } from './delivery-git'
 import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
 import { BackgroundWindow } from './background-window'
+import { attentionHasNotice } from '@shared/attention'
+import { taskExecution } from '@shared/execution-plan'
 import { boardAttention } from './boards'
 import { AgentBus } from './bus'
 import { cliScript, setupCli } from './cli-setup'
@@ -231,9 +235,35 @@ function scheduleAttention(): void {
     if (key === attentionKey) return
     attentionKey = key
     attention = items
-    background.setAttentionCount(items.length)
+    background.setAttentionCount(items.filter(attentionHasNotice).length)
     send(IPC.attentionChanged, attention)
   })
+}
+
+function ensureAttentionWorkspace(workspaceId: string, workspace: WorkspaceFile): void {
+  if (bus.hasWorkspace(workspaceId)) return
+  const terminals = workspace.nodes.flatMap((node) => {
+    if (node.type !== 'terminal') return []
+    const data = node.data as TerminalNodeData
+    return [{ id: node.id, title: data.title, kind: data.kind, roleId: data.roleId, delegatedBy: data.delegatedBy,
+      remote: data.host?.type === 'local' ? undefined : data.host?.type }]
+  })
+  const boards = workspace.nodes.flatMap((node) => node.type === 'board'
+    ? [{ id: node.id, ...node.data as BoardNodeData }] : [])
+  bus.setTopology(workspaceId, { terminals, boards, notes: [], portals: [], edges: [] })
+  savedAttention.delete(workspaceId)
+}
+
+function phoneReview(itemId: string, receiptId: string) {
+  const item = attention.find((entry) => entry.id === itemId && entry.kind === 'review' && entry.deliveryId === receiptId)
+  if (item?.taskId === undefined) throw new Error('A entrega mudou. Abra a lista novamente.')
+  const workspace = peekWorkspace(item.workspaceId)
+  const node = workspace?.nodes.find((candidate) => candidate.id === item.nodeId && candidate.type === 'board')
+  const board = node?.data as BoardNodeData | undefined
+  const task = board?.tasks.find((candidate) => candidate.id === item.taskId)
+  const delivery = board && task && taskExecution(board, task)?.control?.state !== 'cancelled' ? pendingGitDelivery(task) : undefined
+  if (!workspace || delivery?.id !== receiptId) throw new Error('A entrega já foi revisada ou substituída.')
+  return { item, workspace, delivery, taskId: item.taskId }
 }
 
 function beginShutdown(): void {
@@ -583,6 +613,12 @@ function registerIpc(): void {
     bus.setTopology(workspaceId, t)
   })
   handleIpc(IPC.attentionList, () => attention)
+  handleIpc(IPC.attentionSeen, (_e, workspaceId: string, boardId: string, taskId: number, at: number) => {
+    const workspace = peekWorkspace(workspaceId)
+    if (!workspace) return
+    ensureAttentionWorkspace(workspaceId, workspace)
+    bus.markCompletionSeen(workspaceId, boardId, taskId, at)
+  })
   // Consumo de contexto dos agentes, para o painel de economia
   let lastUsage = ''
   setInterval(() => {
@@ -768,7 +804,7 @@ function registerIpc(): void {
   // Celular na rede local
   handleIpc(IPC.phoneStatus, () => phone.status())
   handleIpc(IPC.phoneSet, (_e, enabled: boolean) => phone.setEnabled(enabled === true))
-  handleIpc(IPC.phoneRenew, () => phone.renew())
+  handleIpc(IPC.phoneDevice, (_e, action: PhoneDeviceAction) => phone.device(action))
   // Skills e comandos dos agentes, para o "/" do Composer
   handleIpc(IPC.skillsList, (_e, target: AgentKind, cwd: string) => listSkills(target, String(cwd ?? ''), AI_AGENTS))
   handleIpc(IPC.agentUpdates, (_e, force: boolean) => agentUpdates(spawnContext.findExecutable, force === true))
@@ -857,9 +893,22 @@ app.whenReady().then(async () => {
           reason: bus.reasonOf(t.id)
         }))
     },
+    items: () => {
+      const names = new Map(listWorkspaces().map((ws) => [ws.id, ws.name]))
+      return attention.map((item) => ({ ...item, project: names.get(item.workspaceId) ?? item.workspaceId }))
+    },
     screen: (id, lines) => ptys.readScreen(id, lines),
-    send: (id, text) => void ptys.submit(id, text),
-    write: (id, data) => ptys.write(id, data)
+    send: (id, text) => ptys.submitAgent(id, text, () => bus.reasonOf(id) !== 'waiting'),
+    interrupt: (id) => ptys.write(id, '\x03'),
+    review: async (id, receipt) => {
+      const { delivery } = phoneReview(id, receipt)
+      return { diff: await readDeliveryDiff(delivery), test: delivery.test?.state, requiresTest: Boolean(delivery.testCommand) }
+    },
+    approve: async (id, receipt, device) => {
+      const { item, workspace, taskId } = phoneReview(id, receipt)
+      ensureAttentionWorkspace(item.workspaceId, workspace)
+      await bus.taskDelivery(item.workspaceId, item.nodeId, taskId, { type: 'review', decision: 'approved', deliveryId: receipt }, 'Celular · ' + device)
+    }
   })
   ptys = new PtyManager(spawnContext, {
     data: (id, data, offset) => send(IPC.ptyData, id, data, offset),

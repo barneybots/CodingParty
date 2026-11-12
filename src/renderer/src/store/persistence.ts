@@ -183,6 +183,7 @@ function createLedAgent(r: AgentRequest): AgentRequestResult {
     kind: r.kind,
     cwd: r.cwd?.trim() || leader.data.cwd,
     roleId: role?.id,
+    delegatedBy: r.leaderId,
     // Só ganha o bypass quem foi criado por um líder em bypass
     bypass: leader.data.bypass === true,
     center

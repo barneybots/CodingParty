@@ -184,8 +184,28 @@ export interface SetupCheck {
   winget: boolean
 }
 
+export interface PhonePermissions {
+  send: boolean
+  approve: boolean
+  interrupt: boolean
+}
+
+export interface PhoneDevice {
+  id: string
+  name: string
+  permissions: PhonePermissions
+  connected: boolean
+}
+
+export type PhoneDeviceAction =
+  | { type: 'add'; name: string }
+  | { type: 'permissions'; id: string; permissions: PhonePermissions }
+  | { type: 'revoke'; id: string }
+
 // Celular na rede local (ver phone.ts)
 export interface PhoneStatus {
+  devices: PhoneDevice[]
+  pairing?: string
   enabled: boolean
   // Endereço com o código de pareamento (vai no QR) e o mesmo sem o código, para mostrar
   url?: string
@@ -570,6 +590,7 @@ export type TerminalHost =
 export type HostType = TerminalHost['type']
 
 export interface TerminalNodeData {
+  delegatedBy?: string
   title: string
   kind: AgentKind
   cwd: string
@@ -663,6 +684,7 @@ export interface BoardExecution {
   id: string
   mode: 'direct' | 'planned' | 'automatic'
   partitura?: string
+  plannerId?: string
   report: keyof typeof EXECUTION_REPORT_LABELS
   criteria?: string
   startedAt?: number
@@ -704,6 +726,7 @@ export interface ExecutionRequest {
   criteria?: string
   stage: string
   agentId?: string
+  plannerId?: string
   plan?: { name: string; steps: ExecutionPlanStep[] }
 }
 
@@ -792,6 +815,9 @@ export interface BoardTask {
   log: TaskLogEntry[]
   attempt?: TaskAttempt
   handoff?: { previousHolder: string }
+  lastHolder?: string
+  completedAt?: number
+  seenCompletionAt?: number
   returned?: { at: number; reason: string }
   execution?: BoardExecution
   delivery?: GitDelivery
@@ -1173,7 +1199,7 @@ export interface LandResult {
 // ---------- Topologia que o AgentBus usa para rotear mensagens ----------
 
 export interface Topology {
-  terminals: { id: string; title: string; kind: AgentKind; role?: string; roleId?: string; remote?: HostType }[]
+  terminals: { id: string; title: string; kind: AgentKind; role?: string; roleId?: string; remote?: HostType; delegatedBy?: string }[]
   notes: { id: string; title: string; text: string }[]
   portals: { id: string; title: string; url: string }[]
   boards: ({ id: string } & BoardNodeData)[]
@@ -1267,7 +1293,10 @@ export interface AttentionItem {
   workspaceId: string
   nodeId: string
   taskId?: number
-  kind: 'waiting' | 'permission' | 'returned' | 'uncertain' | 'review'
+  kind: 'waiting' | 'permission' | 'returned' | 'uncertain' | 'review' | 'blocked' | 'progress' | 'completed' | 'integration' | 'draft'
+  stage?: string
+  deliveryId?: string
+  commit?: string
   title: string
   detail: string
   since: number
@@ -1412,6 +1441,7 @@ export const IPC = {
 
   focusNode: 'app:focus-node',
   attentionList: 'app:attention-list',
+  attentionSeen: 'app:attention-seen',
   attentionChanged: 'app:attention-changed',
   attentionOpen: 'app:attention-open',
   saveAttachment: 'app:save-attachment',
@@ -1438,7 +1468,7 @@ export const IPC = {
   skillsList: 'skills:list',
   phoneStatus: 'phone:status',
   phoneSet: 'phone:set',
-  phoneRenew: 'phone:renew',
+  phoneDevice: 'phone:device',
   setupRunEvent: 'app:setup-run-event',
   setupCancel: 'app:setup-cancel',
   reportProblem: 'app:report-problem',

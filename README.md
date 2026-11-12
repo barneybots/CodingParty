@@ -149,7 +149,8 @@ node tests/e2e/regencia.mjs
 ```
 
 O teste de isolamento e integração usa um repositório temporário real. Rode
-`node --test tests/execution-git.test.mjs`.
+`node --test tests/execution-git.test.mjs`. A fila global e as permissões de celular têm regressões em
+`node --test tests/work-center.test.mjs`.
 
 Ao abrir, uma tela de carregamento aparece na hora e dá lugar à janela principal quando o workspace termina
 de carregar.
@@ -182,11 +183,20 @@ voltar à tela inicial não desliga nada.
 - No primeiro fechamento com trabalho em andamento, escolha **Manter em segundo plano**, **Parar tudo e sair** ou **Voltar**.
 - **Parar tudo e sair** fica no menu do ícone da bandeja, na barra lateral e na paleta de comandos. A confirmação mostra quantas sessões serão encerradas. Na próxima abertura, use **Recarregar** nos terminais que quiser retomar.
 
-### Central de atenção
+### Central de trabalho
 
-O botão **Atenção** reúne permissões, agentes que aguardam resposta, tarefas devolvidas e envios incertos dos workspaces. O ícone perto do relógio mostra a quantidade de pendências. Em **Ver pendências**, clique num item para abrir o agente ou o cartão no workspace de origem.
+Abra **Central** para ver decisões pendentes, tarefas bloqueadas, entregas para revisar, atividades e conclusões de
+todos os projetos. A fila mostra a etapa, o motivo e quando aconteceu. Use as setas para percorrer os itens e Enter
+para abrir o cartão ou agente no projeto de origem. O aviso de conclusão sai quando os detalhes ficam visíveis,
+mesmo que o app seja fechado entre a conclusão e a leitura.
 
-No Canvas, a passagem de uma tarefa pulsa em uma ligação existente. O cartão indica quando a etapa foi assumida ou devolvida. O quadro celebra quando a última tarefa aberta chega ao fim. Os estados continuam visíveis com as animações desligadas.
+No Canvas, abra o cartão e escolha **Acompanhar na Mesa**. A Mesa da tarefa mantém os terminais e reúne
+**Histórico**, **Conversas**, **Alterações** e **Testes**. Abra o resultado, confira o diff e revise a entrega sem
+voltar ao mapa. Em Conversas aparecem as delegações registradas pelo CodingParty. O Cérebro que propôs o plano
+pode ler o progresso do quadro com a ferramenta MCP `spacepart_execution_progress`.
+
+No Canvas, a passagem de uma tarefa pulsa em uma ligação existente. O cartão indica quando a etapa foi assumida
+ou devolvida. Os estados continuam visíveis com as animações desligadas.
 
 ### Modo foco
 
@@ -634,24 +644,14 @@ cartão mostra *Esperando você* ou *Terminou*, e a notificação diz qual dos d
 
 ### Celular
 
-*Configurações → Celular → Ver e responder os agentes pelo celular.* Liga uma página na rede local (o mesmo Wi-Fi do PC)
-e mostra um QR code. A câmera do celular abre a página já pareada, com:
-- os agentes rodando, por workspace, com o estado de cada um (trabalhando, espera você, terminou);
-- a tela de cada agente (atualizada a cada 2 s), uma caixa de mensagem (entra como se você digitasse no PC, esperando
-  você terminar de escrever lá) e teclas rápidas: Enter, Esc, 1, 2, 3, setas, Tab e Ctrl+C, para responder permissões.
+Em **Configurações → Celular**, ligue o acesso, dê um nome ao dispositivo e escolha **Adicionar celular**.
+Abra o QR code com a câmera no mesmo Wi-Fi. Cada dispositivo pode acompanhar a Central, ver o terminal do agente
+e consultar o diff de uma entrega. Os QR codes de versões anteriores precisam ser gerados novamente.
 
-Como funciona e o que protege:
-- Desligado por padrão; ligado, fica ligado até você desligar, inclusive ao reabrir o app. Escuta só no endereço da
-  rede local do PC, na porta 47821. Na primeira vez o Windows pergunta se o CodingParty pode usar a rede: permita em
-  redes privadas.
-- O código de pareamento vai no QR depois do `#`, parte do endereço que o navegador nunca manda pela rede. Cada pedido
-  do celular é assinado com ele (HMAC-SHA256 com a hora e um número que não se repete): quem escuta a rede não
-  consegue forjar nem repetir um pedido. O celular só manda as teclas da lista, nunca um texto cru para o terminal.
-- As telas e as mensagens passam **sem criptografia** pela rede local: o navegador do celular só libera a criptografia
-  nativa em páginas HTTPS, e um certificado próprio faria o celular mostrar alerta toda vez. Use em redes de confiança.
-- *Código novo* troca o código: os celulares pareados perdem o acesso. *Celulares conectados* conta quem falou com o
-  app nos últimos 30 s.
-- Fora de casa (túnel do Cloudflare ou do Tailscale) ainda não tem.
+Use os controles ao lado de cada dispositivo para permitir **Enviar mensagem**, **Aprovar entrega Git** ou
+**Interromper agente**. A aprovação usa o commit exibido e as mesmas condições de revisão do desktop.
+**Revogar acesso** encerra o acesso do dispositivo selecionado. O app escuta no endereço da rede local
+pela porta 47821. Telas e mensagens usam HTTP, por isso use uma rede de confiança.
 
 ### Atalhos
 

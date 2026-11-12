@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
+import { unseenCompletion } from '@shared/attention'
 import { hasActiveDeliveryReview, pendingDependencies, planTasks, taskExecution } from '@shared/execution-plan'
 import { pendingGitDelivery, EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardNodeData, type BoardTask, type ExecutionControlAction, type FlowStage } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
@@ -12,6 +13,8 @@ import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
 import { TaskDeliveryPanel } from './TaskDeliveryPanel'
+import { useSeenCompletion } from '../store/useSeenCompletion'
+import { openTaskMesa } from './MesaView'
 import { goToAgent } from './actions'
 
 // Tipo arrastado entre colunas (não se mistura com outros arrastos da página)
@@ -123,6 +126,8 @@ function TaskCard({
   const target = useWorkspace((s) => s.attentionTarget?.workspaceId === s.workspaceId &&
     s.attentionTarget.nodeId === boardId && s.attentionTarget.taskId === task.id ? s.attentionTarget : null)
   const workspaceId = useWorkspace((state) => state.workspaceId)
+  const covered = useWorkspace((state) => Boolean(state.mesa || state.dashboardOpen || state.focused))
+  useSeenCompletion(workspaceId, boardId, task.id, unseenCompletion(workspaceId, board, task), open && !covered, cardRef)
   const [menu, setMenu] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
@@ -212,6 +217,7 @@ function TaskCard({
     if (!target) return
     setOpen(true)
     cardRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    cardRef.current?.focus({ preventScroll: true })
   }, [target])
 
   useEffect(() => {
@@ -326,6 +332,10 @@ function TaskCard({
       )}
       {open && (
         <div className="task-card__detail">
+          <button type="button" className="button" onClick={(event) => {
+            event.stopPropagation()
+            openTaskMesa(boardId, task.id)
+          }}>Acompanhar na Mesa</button>
           {task.detail && <p>{task.detail}</p>}
           {task.checkout && (
             <div className="delivery-card">

@@ -79,7 +79,8 @@ function ExecutionForm(): React.JSX.Element {
   const [plannerId, setPlannerId] = useState('')
   const [planning, setPlanning] = useState<PendingPlanning>()
   const [plannerHidden, setPlannerHidden] = useState(false)
-  const [hasProposal, setHasProposal] = useState(false)
+  const [proposalPlanner, setProposalPlanner] = useState<string>()
+  const hasProposal = Boolean(proposalPlanner)
   const planningRef = useRef<PendingPlanning | undefined>(undefined)
 
   useEffect(() => {
@@ -179,7 +180,7 @@ function ExecutionForm(): React.JSX.Element {
       }, latest.topology())
       if (!active()) return
       setAutomatic((current) => ({ ...current, steps }))
-      setHasProposal(true)
+      setProposalPlanner(terminalId)
     } catch (failure) {
       if (active()) setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
@@ -206,7 +207,7 @@ function ExecutionForm(): React.JSX.Element {
       }
 
       if (mode === 'automatic') {
-        const location = await createAutomaticExecution(projectId, automatic, { id: requestId, mode, report, title, detail, criteria })
+        const location = await createAutomaticExecution(projectId, automatic, { id: requestId, mode, report, title, detail, criteria, plannerId: proposalPlanner })
         await openExecution(projectId, location)
         close()
         return
@@ -317,7 +318,7 @@ function ExecutionForm(): React.JSX.Element {
                 <>
                   {reporting}
                   <AutomaticPlanFields setup={automatic} onChange={(next) => {
-                    if (next.team.id !== automatic.team.id) setHasProposal(false)
+                    if (next.team.id !== automatic.team.id) setProposalPlanner(undefined)
                     setAutomatic(next)
                   }} planning={(
                     <div className="execution-planner">

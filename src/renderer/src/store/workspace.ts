@@ -177,6 +177,7 @@ export type MesaLayout = 'auto' | 'colunas' | 'linhas' | 'destaque'
 export interface Mesa {
   // Grupo de onde vieram os agentes (sem grupo: a seleção ou o workspace inteiro)
   groupId?: string
+  execution?: { boardId: string; taskId: number }
   title: string
   ids: string[]
   layout: MesaLayout
@@ -287,6 +288,7 @@ interface WorkspaceState {
     kind: AgentKind
     cwd: string
     roleId?: string
+    delegatedBy?: string
     host?: TerminalHost
     model?: ClaudeModel
     bypass?: boolean
@@ -347,7 +349,7 @@ interface WorkspaceState {
   clearAttention(id: string): void
   setFocused(id: string | null): void
   setFocusLayout(layout: FocusLayout): void
-  openMesa(ids: string[], options?: { groupId?: string; title?: string; layout?: MesaLayout }): void
+  openMesa(ids: string[], options?: { groupId?: string; title?: string; layout?: MesaLayout; execution?: Mesa['execution'] }): void
   setMesa(patch: Partial<Mesa>): void
   closeMesa(): void
   setFloorsOverviewOpen(open: boolean): void
@@ -662,7 +664,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (n.type === 'terminal') {
         const role = roles.find((r) => r.id === n.data.roleId)?.name
         const remote = n.data.host && n.data.host.type !== 'local' ? n.data.host.type : undefined
-        terminals.push({ id: n.id, title: n.data.title, kind: n.data.kind, role, roleId: n.data.roleId, remote })
+        terminals.push({ id: n.id, title: n.data.title, kind: n.data.kind, role, roleId: n.data.roleId, remote, delegatedBy: n.data.delegatedBy })
       } else if (n.type === 'note') {
         notes.push({ id: n.id, title: n.data.title, text: n.data.text })
       } else if (n.type === 'portal') {
@@ -741,7 +743,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
   },
 
-  addTerminal({ title, kind, cwd, roleId, host, model, bypass, center }) {
+  addTerminal({ title, kind, cwd, roleId, delegatedBy, host, model, bypass, center }) {
     const id = newId('t')
     createdThisSession.add(id)
     const { terminalSize, terminalFontSize } = get().prefs
@@ -756,6 +758,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         kind,
         cwd,
         roleId,
+        ...(delegatedBy ? { delegatedBy } : {}),
         ...(host && host.type !== 'local' ? { host } : {}),
         ...(kind === 'claude' && model ? { model } : {}),
         ...(bypass ? { bypass: true } : {})
@@ -1411,11 +1414,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   openMesa(ids, options = {}) {
     const terminals = new Set(get().nodes.filter((n) => n.type === 'terminal').map((n) => n.id))
     const valid = [...new Set(ids)].filter((id) => terminals.has(id))
-    if (!valid.length) return
+    if (!valid.length && !options.execution) return
     set({
       focused: null,
       mesa: {
         groupId: options.groupId,
+        execution: options.execution,
         title: options.title ?? 'Mesa',
         ids: valid,
         layout: options.layout ?? 'auto',

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import net from 'node:net'
+import { unseenCompletion } from '@shared/attention'
 import { relative } from 'node:path'
 import { hasActiveDeliveryReview, pendingDependencies, planTasks, taskExecution, validateExecutionPlan } from '@shared/execution-plan'
 import {
@@ -131,7 +132,7 @@ const PORTAL_HELP =
 const MAX_REQUEST_BYTES = 1024 * 1024
 const BETWEEN_MESSAGES_MS = 400
 const PLANNING_TIMEOUT_MS = 150_000
-const PLANNING_READ = new Set(['whoami', 'list', 'notes', 'tasks', 'tarefas', 'ler', 'read'])
+const PLANNING_READ = new Set(['whoami', 'list', 'notes', 'tasks', 'tarefas', 'ler', 'read', 'progress'])
 const GUARD_TIMEOUT_MS = 3 * 60 * 1000
 // Agentes que outro agente pode criar
 const LEADABLE_KINDS: AgentKind[] = AI_AGENTS
@@ -274,6 +275,18 @@ export class AgentBus {
     this.events.attentionChanged?.()
   }
 
+  hasWorkspace(id: string): boolean {
+    return this.topologies.has(id)
+  }
+
+  markCompletionSeen(workspaceId: string, boardId: string, taskId: number, at: number): void {
+    const { board, task } = this.boardTask(workspaceId, boardId, taskId)
+    if (!Number.isFinite(at) || unseenCompletion(workspaceId, board, task) !== at) return
+    task.completedAt ??= task.log.at(-1)?.at
+    task.seenCompletionAt = at
+    this.boardChanged(board)
+  }
+
   attentionItems(): AttentionItem[] {
     const items = [...this.guardAttention.values()]
     const guarded = new Set(items.map((item) => item.nodeId))
@@ -364,6 +377,8 @@ export class AgentBus {
         return this.readNotes(me, topology)
       case 'portal':
         return this.portal(me, topology, args)
+      case 'progress':
+        return this.executionProgress(me, topology, args[0])
       case 'tarefas':
       case 'tasks':
         return this.listTasks(me, topology, args)
@@ -393,6 +408,41 @@ export class AgentBus {
       default:
         return fail(`Comando desconhecido: ${req.cmd}. Use "spacepart help".`)
     }
+  }
+
+  private executionProgress(me: TerminalInfo, topology: Topology, name?: string): BusReply {
+    const linked = this.neighbors(me.id, topology).boards
+    const workspaceId = [...this.topologies].find(([, value]) => value === topology)?.[0]
+    const boards = topology.boards.filter((board) => linked.includes(board) || board.tasks.some((task) =>
+      holderOf(board, task) === me.id || (workspaceId && task.execution?.plannerId === me.id && this.isPlanner(workspaceId, me.id))))
+    const target = name ? this.findByName(boards, name) : undefined
+    if (name && !target) return fail('Quadro indisponível para este agente.')
+    const selected = target ? [target] : boards
+    const known = new Set(linked.map((board) => board.id))
+    const visible = selected.map((board) => {
+      const observed = workspaceId && this.isPlanner(workspaceId, me.id)
+        ? new Set(board.tasks.flatMap((task) => task.execution?.plannerId === me.id ? [task.execution.id] : [])) : new Set<string>()
+      const tasks = board.tasks.filter((task) => known.has(board.id) || holderOf(board, task) === me.id ||
+        observed.has(taskExecution(board, task)?.id ?? ''))
+      const holderIds = new Set(tasks.flatMap((task) => [holderOf(board, task), task.lastHolder].filter(Boolean)))
+      const agents = topology.terminals.filter((terminal) => holderIds.has(terminal.id))
+      return {
+        boardId: board.id, title: board.title,
+        tasks: tasks.map((task) => ({
+          id: task.id, title: task.title, stage: task.stage, holder: holderOf(board, task) ?? task.lastHolder,
+          state: task.attempt?.state, blockedBy: pendingDependencies(board, task),
+          control: taskExecution(board, task)?.control?.state,
+          returned: task.returned?.reason, lastEvent: task.log.at(-1),
+          delivery: task.delivery && { commit: task.delivery.commit, review: task.delivery.review?.decision, test: task.delivery.test?.state },
+          integration: task.execution?.integration && {
+            commit: task.execution.integration.commit, test: task.execution.integration.test?.state, landedAt: task.execution.integration.landedAt
+          }
+        })),
+        delegation: agents.flatMap((terminal) => terminal.delegatedBy && holderIds.has(terminal.delegatedBy)
+          ? [{ parent: terminal.delegatedBy, child: terminal.id }] : [])
+      }
+    })
+    return ok(JSON.stringify(visible))
   }
 
   private async describeNeighbors(me: TerminalInfo, topology: Topology): Promise<string> {
@@ -1085,7 +1135,8 @@ export class AgentBus {
       const assignees = new Set(topology.terminals.filter((agent) => this.canReceiveTask(agent)).map((agent) => agent.id))
       const steps = validateExecutionPlan(request.plan?.steps, assignees)
       const root = createTask(board, { title, detail, stage }, 'você')
-      root.execution = { id: request.id, mode: request.mode, report: request.report, criteria, partitura: name, startedAt: Date.now() }
+      root.execution = { id: request.id, mode: request.mode, report: request.report, criteria, partitura: name, startedAt: Date.now(),
+        ...(request.plannerId && this.isPlanner(workspaceId, request.plannerId) ? { plannerId: request.plannerId } : {}) }
       const ids = new Map(steps.map((step, index) => [step.key, board.nextId + index]))
       for (const step of steps) {
         const task = createTask(board, { title: step.title, detail: step.detail, stage }, 'você')
@@ -1456,7 +1507,7 @@ export class AgentBus {
     return this.deliveryTests.running || this.integratingRepos.size > 0
   }
 
-  async taskDelivery(workspaceId: string, boardId: string, taskId: number, action: DeliveryAction): Promise<DeliveryDiff | void> {
+  async taskDelivery(workspaceId: string, boardId: string, taskId: number, action: DeliveryAction, reviewer = 'você'): Promise<DeliveryDiff | void> {
     if (action.type === 'submit') return this.submitDelivery(workspaceId, boardId, taskId, action, 'você')
     const { topology, board, task } = this.boardTask(workspaceId, boardId, taskId)
     const delivery = task.delivery
@@ -1508,12 +1559,12 @@ export class AgentBus {
     } else if (!note) {
       throw new Error('Informe o motivo da devolução.')
     }
-    delivery.review = { decision: action.decision, note, at: Date.now(), reviewer: 'você' }
-    recordTaskEvent(task, 'você', (action.decision === 'approved' ? 'aprovou: ' : 'devolveu: ') + delivery.commit + (note ? ' · ' + note : ''))
+    delivery.review = { decision: action.decision, note, at: Date.now(), reviewer }
+    recordTaskEvent(task, reviewer, (action.decision === 'approved' ? 'aprovou: ' : 'devolveu: ') + delivery.commit + (note ? ' · ' + note : ''))
     if (action.decision === 'rejected') {
       task.returned = { at: Date.now(), reason: note! }
     } else {
-      moveTask(board, task, next!, 'você', delivery.summary || 'entrega Git ' + delivery.commit)
+      moveTask(board, task, next!, reviewer, delivery.summary || 'entrega Git ' + delivery.commit)
       this.prepareAttempt(topology, board, task)
     }
     this.boardChanged(board)
@@ -1568,6 +1619,7 @@ export class AgentBus {
     }
     const target = topology.terminals.find((t) => t.id === holder)
     const manual = !target || !this.canReceiveTask(target)
+    task.lastHolder = holder
     task.attempt = { id: crypto.randomUUID(), holder, stage: task.stage, state: manual ? 'manual' : 'pending' }
   }
 

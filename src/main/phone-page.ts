@@ -11,6 +11,7 @@ export const PHONE_PAGE = String.raw`<!doctype html>
 <style>
 :root { color-scheme: dark; --bg: #111113; --panel: #1a1a1d; --line: #2a2a2e; --text: #ececee; --muted: #9a9aa2; --accent: #e5484d; --ok: #3fb27f; --warn: #f0a33a; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
 header h1 { flex: 1; margin: 0; font-size: 16px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -34,6 +35,8 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
 .row .primary { flex: 1; }
 .note { color: var(--muted); font-size: 13px; }
 .error { color: var(--accent); font-size: 13px; margin: 8px 0; }
+.task { margin-bottom: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.task p { margin: 4px 0; }
 .empty { padding: 32px 8px; color: var(--muted); text-align: center; }
 </style>
 </head>
@@ -85,104 +88,162 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
   window.__cpSelfTest = function (keyHex, msg) { return hex(hmac(unhex(keyHex), new TextEncoder().encode(msg))); };
 
   // ---------- Pareamento ----------
-  var STORE = 'codingparty-pareamento';
-  var fromLink = location.hash.slice(1);
-  if (/^[0-9a-f]{64}$/.test(fromLink)) {
-    try { localStorage.setItem(STORE, fromLink); } catch (e) {}
+  var STORE = 'codingparty-dispositivo';
+  var credentialPattern = /^[0-9a-f]{24}\.[0-9a-f]{64}$/;
+  var fromLink = location.hash.slice(1), credential = '';
+  if (credentialPattern.test(fromLink)) {
+    credential = fromLink;
+    try { localStorage.setItem(STORE, credential); } catch (e) {}
     history.replaceState(null, '', location.pathname);
+  } else {
+    try { credential = localStorage.getItem(STORE) || ''; } catch (e) {}
   }
-  var secret = '';
-  try { secret = localStorage.getItem(STORE) || ''; } catch (e) {}
-  if (!secret && /^[0-9a-f]{64}$/.test(fromLink)) secret = fromLink;
-  var client = '';
-  try { client = localStorage.getItem('codingparty-celular') || ''; if (!client) { client = randomHex(8); localStorage.setItem('codingparty-celular', client); } } catch (e) { client = randomHex(8); }
+  var device = credential.split('.')[0], secret = credential.split('.')[1];
 
   function api(body) {
     var text = JSON.stringify(body), t = String(Date.now()), nonce = randomHex(16);
-    var sig = hex(hmac(unhex(secret), new TextEncoder().encode(t + '.' + nonce + '.' + text)));
-    return fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Time': t, 'X-Nonce': nonce, 'X-Sig': sig, 'X-Client': client }, body: text })
+    var sig = hex(hmac(unhex(secret), new TextEncoder().encode(device + '.' + t + '.' + nonce + '.' + text)));
+    return fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Time': t, 'X-Nonce': nonce, 'X-Sig': sig, 'X-Device': device }, body: text })
       .then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.error || 'Erro ' + r.status); return data; }); });
   }
 
-  // ---------- Telas ----------
   var main = document.getElementById('main'), title = document.getElementById('title'), sub = document.getElementById('sub'), back = document.getElementById('back');
   var current = null, timer = null, draft = '';
+  var labels = { permission: 'Precisa de você', waiting: 'Precisa de você', draft: 'Rascunho', blocked: 'Bloqueado',
+    uncertain: 'Envio incerto', returned: 'Devolvida', review: 'Pronto para revisar', integration: 'Integração pendente',
+    progress: 'Em andamento', completed: 'Concluído ainda não visto' };
+  var tests = { running: 'Em andamento', pass: 'Passou', fail: 'Falhou', interrupted: 'Interrompido' };
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function stateOf(a) { return a.state === 'working' ? ['working', 'trabalhando'] : a.reason === 'waiting' ? ['waiting', 'espera você'] : a.reason === 'done' ? ['done', 'terminou'] : ['', 'parado']; }
-  function fail(err) { main.innerHTML = ''; main.appendChild(el('p', 'error', err.message)); }
+  function fail(err) { main.replaceChildren(el('p', 'error', err.message)); }
+  function screen(item, caption) {
+    clearInterval(timer);
+    current = item;
+    back.hidden = !item;
+    title.textContent = caption;
+    sub.textContent = '';
+    main.replaceChildren();
+  }
 
   function showList() {
-    current = null; back.hidden = true; title.textContent = 'CodingParty';
-    clearInterval(timer);
+    screen(null, 'CodingParty');
+    var last = '';
     var load = function () {
       api({ op: 'list' }).then(function (data) {
         if (current) return;
-        main.innerHTML = '';
-        var waiting = data.agents.filter(function (a) { return a.state !== 'working' && a.reason === 'waiting'; }).length;
-        sub.textContent = waiting ? waiting + ' esperando você' : '';
-        if (!data.agents.length) { main.appendChild(el('p', 'empty', 'Nenhum agente rodando. Abra um workspace no CodingParty.')); return; }
-        var groups = {};
-        data.agents.forEach(function (a) { (groups[a.workspace] = groups[a.workspace] || []).push(a); });
-        Object.keys(groups).forEach(function (ws) {
-          main.appendChild(el('div', 'ws', ws));
-          groups[ws].forEach(function (a) {
-            var s = stateOf(a), b = el('button', 'agent');
-            var dot = el('span', 'dot ' + s[0]); b.appendChild(dot);
-            b.appendChild(el('span', 'name', a.title)); b.appendChild(el('span', 'state', s[1]));
-            b.onclick = function () { showAgent(a); };
-            main.appendChild(b);
+        var next = JSON.stringify(data);
+        if (next === last) return;
+        last = next;
+        main.replaceChildren();
+        if (data.items.length) main.appendChild(el('h2', 'ws', 'Central de trabalho'));
+        data.items.forEach(function (item) {
+          var card = el('section', 'task');
+          card.appendChild(el('p', 'note', item.project + ' · ' + labels[item.kind]));
+          card.appendChild(el('strong', '', item.title));
+          card.appendChild(el('p', '', item.detail));
+          if (item.kind === 'review') {
+            var review = el('button', '', 'Ver entrega');
+            review.onclick = function () { showReview(item, data.permissions.approve); };
+            card.appendChild(review);
+          } else if (item.kind === 'waiting' || item.kind === 'permission') {
+            var agent = data.agents.find(function (a) { return a.id === item.nodeId; });
+            if (agent) {
+              var open = el('button', '', 'Ver agente');
+              open.onclick = function () { showAgent(agent, data.permissions); };
+              card.appendChild(open);
+            }
+          }
+          main.appendChild(card);
+        });
+        var groups = new Map();
+        data.agents.forEach(function (a) {
+          if (!groups.has(a.workspace)) groups.set(a.workspace, []);
+          groups.get(a.workspace).push(a);
+        });
+        groups.forEach(function (agents, ws) {
+          main.appendChild(el('h2', 'ws', ws));
+          agents.forEach(function (a) {
+            var s = stateOf(a), button = el('button', 'agent');
+            button.appendChild(el('span', 'dot ' + s[0]));
+            button.appendChild(el('span', 'name', a.title));
+            button.appendChild(el('span', 'state', s[1]));
+            button.onclick = function () { showAgent(a, data.permissions); };
+            main.appendChild(button);
           });
         });
-      }).catch(fail);
+        if (!data.items.length && !data.agents.length) main.appendChild(el('p', 'empty', 'Nenhum item para acompanhar.'));
+      }).catch(function (error) { if (!current) { last = ''; fail(error); } });
     };
     load(); timer = setInterval(load, 3000);
   }
 
-  function showAgent(a) {
-    current = a; back.hidden = false; title.textContent = a.title; sub.textContent = '';
-    clearInterval(timer);
-    main.innerHTML = '';
-    var pre = el('pre', '', 'Carregando…'); main.appendChild(pre);
-    var keys = el('div', 'keys');
-    [['enter', 'Enter'], ['esc', 'Esc'], ['1', '1'], ['2', '2'], ['3', '3'], ['up', '↑'], ['down', '↓'], ['tab', 'Tab'], ['ctrlc', 'Ctrl+C']].forEach(function (k) {
-      var b = el('button', '', k[1]);
-      b.onclick = function () { api({ op: 'key', id: a.id, key: k[0] }).then(refresh).catch(function (e) { error.textContent = e.message; }); };
-      keys.appendChild(b);
-    });
-    main.appendChild(keys);
-    var box = el('textarea'); box.placeholder = 'Mensagem para ' + a.title + '…'; box.value = draft;
+  function showReview(item, canApprove) {
+    screen(item, item.title);
+    main.appendChild(el('p', 'note', 'Carregando alterações…'));
+    api({ op: 'review', id: item.id, receipt: item.deliveryId }).then(function (data) {
+      if (current !== item) return;
+      main.replaceChildren();
+      main.appendChild(el('p', 'note', item.project + ' · ' + item.commit));
+      main.appendChild(el('p', '', 'Teste: ' + (data.test ? tests[data.test] : data.requiresTest ? 'Pendente' : 'Sem comando configurado')));
+      if (data.diff.stats) main.appendChild(el('p', 'note', data.diff.stats));
+      main.appendChild(el('pre', '', data.diff.patch || 'Nenhuma alteração no diff.'));
+      if (data.diff.truncated) main.appendChild(el('p', 'note', 'O diff completo está disponível no computador.'));
+      if (canApprove) {
+        var button = el('button', 'primary', 'Aprovar entrega'), error = el('p', 'error');
+        button.disabled = data.requiresTest && data.test !== 'pass';
+        button.onclick = function () {
+          if (!confirm('Aprovar o commit ' + item.commit.slice(0, 12) + '?')) return;
+          button.disabled = true;
+          api({ op: 'approve', id: item.id, receipt: item.deliveryId }).then(showList).catch(function (e) {
+            if (current === item) { error.textContent = e.message; button.disabled = false; }
+          });
+        };
+        main.appendChild(button); main.appendChild(error);
+      }
+    }).catch(function (error) { if (current === item) fail(error); });
+  }
+
+  function showAgent(a, permissions) {
+    screen(a, a.title);
+    var pre = el('pre', '', 'Carregando.'), error = el('p', 'error'), actions = el('div', 'row'), composer = el('div', '');
+    main.appendChild(pre);
+    var stop = el('button', '', 'Interromper agente');
+    stop.onclick = function () {
+      if (confirm('Enviar Ctrl+C para ' + a.title + '?')) api({ op: 'interrupt', id: a.id }).then(refresh).catch(function (e) { error.textContent = e.message; });
+    };
+    actions.appendChild(stop);
+    main.appendChild(actions);
+    var box = el('textarea');
+    box.placeholder = 'Mensagem para ' + a.title;
+    box.value = draft;
     box.oninput = function () { draft = box.value; };
-    main.appendChild(box);
-    var row = el('div', 'row'), send = el('button', 'primary', 'Enviar');
-    var error = el('p', 'error', '');
+    var send = el('button', 'primary', 'Enviar');
     send.onclick = function () {
       var text = box.value.trim(); if (!text) return;
       send.disabled = true;
-      api({ op: 'send', id: a.id, text: text }).then(function () { box.value = ''; draft = ''; error.textContent = ''; setTimeout(refresh, 800); })
+      api({ op: 'send', id: a.id, text: text }).then(function () { box.value = ''; draft = ''; error.textContent = ''; refresh(); })
         .catch(function (e) { error.textContent = e.message; }).then(function () { send.disabled = false; });
     };
-    row.appendChild(send); main.appendChild(row); main.appendChild(error);
-    main.appendChild(el('p', 'note', 'A mensagem entra como se você digitasse no PC (espera você terminar de escrever lá, se estiver escrevendo).'));
+    composer.appendChild(box); composer.appendChild(send); main.appendChild(composer); main.appendChild(error);
+    function showPermissions(p) { actions.hidden = !p.interrupt; composer.hidden = !p.send; }
+    showPermissions(permissions);
     var stick = true;
     pre.onscroll = function () { stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30; };
     function refresh() {
       if (current !== a) return;
       api({ op: 'screen', id: a.id, lines: 100 }).then(function (data) {
         if (current !== a) return;
-        var s = stateOf(data.agent); sub.textContent = s[1];
+        showPermissions(data.permissions);
+        sub.textContent = stateOf(data.agent)[1];
         if (pre.textContent !== data.screen) { pre.textContent = data.screen || '(tela vazia)'; if (stick) pre.scrollTop = pre.scrollHeight; }
-      }).catch(function (e) { error.textContent = e.message; });
+      }).catch(function (e) { if (current === a) error.textContent = e.message; });
     }
     refresh(); timer = setInterval(refresh, 2000);
   }
 
   back.onclick = showList;
-  if (!secret) {
-    main.innerHTML = '';
-    main.appendChild(el('p', 'empty', 'Abra esta página pelo QR code em Configurações → Celular, no CodingParty.'));
-  } else {
-    showList();
-  }
+  if (credentialPattern.test(credential)) showList();
+  else main.replaceChildren(el('p', 'empty', 'Abra pelo QR code em Configurações · Celular, no CodingParty.'));
 })();
 </script>
 </body>

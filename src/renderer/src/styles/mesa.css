@@ -382,6 +382,53 @@
   }
 }
 
+.mesa-execution {
+  width: clamp(290px, 38vw, 540px);
+}
+
+.mesa--evidence-only .mesa-execution {
+  flex: 1;
+  width: auto;
+}
+
+.mesa--evidence-only:has(.mesa-execution) .mesa__board {
+  flex: 0;
+}
+
+.mesa-execution__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.mesa-execution__tabs .button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.mesa-execution__history, .mesa-execution__tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mesa-execution__history li {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.mesa-execution__history time {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.mesa-execution__tree ul {
+  padding-left: var(--space-4);
+}
+
 .mesa-side__header {
   flex: none;
   height: 40px;
