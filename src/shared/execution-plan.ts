@@ -1,4 +1,4 @@
-import type { BoardNodeData, BoardTask, ExecutionPlanStep } from './ipc'
+import { pendingGitDelivery, type BoardExecution, type BoardNodeData, type BoardTask, type ExecutionPlanStep } from './ipc'
 
 export const MAX_EXECUTION_STEPS = 20
 
@@ -42,6 +42,16 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
   }
   for (const step of steps) visit(step.key)
   return steps
+}
+
+export function taskExecution(board: BoardNodeData, task: BoardTask): BoardExecution | undefined {
+  if (task.execution) return task.execution
+  const id = task.planStep?.executionId
+  return id ? board.tasks.find((candidate) => candidate.execution?.id === id)?.execution : undefined
+}
+
+export function hasActiveDeliveryReview(board: BoardNodeData): boolean {
+  return board.tasks.some((task) => pendingGitDelivery(task) && taskExecution(board, task)?.control?.state !== 'cancelled')
 }
 
 export function planTasks(board: BoardNodeData, executionId: string): BoardTask[] {

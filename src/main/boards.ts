@@ -1,4 +1,4 @@
-import { pendingDependencies, planTasks } from '@shared/execution-plan'
+import { pendingDependencies, planTasks, taskExecution } from '@shared/execution-plan'
 import { pendingGitDelivery, TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 
 // Quadro de tarefas: as colunas são as etapas do fluxo. Funções puras sobre os dados do quadro;
@@ -54,6 +54,8 @@ export function createTask(
 // Em quadros de fluxo, a etapa nova assume a responsabilidade. Cada tarefa de plano mantém seu agente.
 export function moveTask(board: BoardNodeData, task: BoardTask, stage: FlowStage, who: string, note?: string): void {
   task.stage = stage.id
+  delete task.handoff
+  if (task.execution?.control?.state === 'paused' && isLastStage(board, stage.id)) delete task.execution.control
   if (!task.planStep) delete task.assignee
   delete task.returned
   recordTaskEvent(task, who, note ? `${stage.name}: ${note}` : `moveu para ${stage.name}`)
@@ -83,6 +85,7 @@ export function lastNote(task: BoardTask): string | undefined {
 
 export function boardAttention(workspaceId: string, boardId: string, board: BoardNodeData): AttentionItem[] {
   return board.tasks.flatMap((task): AttentionItem[] => {
+    if (taskExecution(board, task)?.control?.state === 'cancelled') return []
     const review = pendingGitDelivery(task)
     if (review) return [{
       id: workspaceId + ':' + boardId + ':' + task.id,
@@ -127,6 +130,9 @@ export function describeTask(board: BoardNodeData, task: BoardTask, titleOf: (id
     `#${task.id} ${task.title} (quadro ${board.title})`,
     `Etapa: ${stage?.name ?? '?'}${holder ? ` · com ${titleOf(holder) ?? '?'}` : ''}`
   ]
+  const control = taskExecution(board, task)?.control?.state
+  if (control) lines.push(control === 'paused' ? 'Execução pausada para novos envios.' : 'Execução cancelada.')
+  if (task.handoff) lines.push('Aguarda a liberação do agente anterior.')
   if (task.attempt) lines.push(`Entrega: ${TASK_ATTEMPT_LABELS[task.attempt.state]}`)
   if (task.execution && !task.execution.startedAt) lines.push('Execução em rascunho, aguarda início pela pessoa.')
   if (task.detail) lines.push('Detalhe: ' + task.detail)

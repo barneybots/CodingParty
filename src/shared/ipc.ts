@@ -666,7 +666,13 @@ export interface BoardExecution {
   report: keyof typeof EXECUTION_REPORT_LABELS
   criteria?: string
   startedAt?: number
+  control?: { state: 'paused' | 'cancelled'; at: number }
 }
+
+export type ExecutionControlAction =
+  | { type: 'pause' | 'resume' | 'cancel' }
+  | { type: 'recover'; stage: string; attemptId: string }
+  | { type: 'replace'; stage: string; attemptId: string | null; terminalId: string }
 
 export interface ExecutionPlanStep {
   key: string
@@ -754,6 +760,7 @@ export interface BoardTask {
   createdBy?: string
   log: TaskLogEntry[]
   attempt?: TaskAttempt
+  handoff?: { previousHolder: string }
   returned?: { at: number; reason: string }
   execution?: BoardExecution
   delivery?: GitDelivery
@@ -1352,6 +1359,7 @@ export const IPC = {
   boardAction: 'bus:board-action',
   executionCreate: 'bus:execution-create',
   executionStart: 'bus:execution-start',
+  executionControl: 'bus:execution-control',
   executionPlanRequest: 'bus:execution-plan-request',
   executionPlanCancel: 'bus:execution-plan-cancel',
   taskDelivery: 'bus:task-delivery',

@@ -1,8 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
-import { pendingDependencies, planTasks } from '@shared/execution-plan'
-import { pendingGitDelivery, EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
+import { hasActiveDeliveryReview, pendingDependencies, planTasks, taskExecution } from '@shared/execution-plan'
+import { pendingGitDelivery, EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardNodeData, type BoardTask, type ExecutionControlAction, type FlowStage } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
@@ -11,6 +11,7 @@ import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
 import { TaskDeliveryPanel } from './TaskDeliveryPanel'
+import { goToAgent } from './actions'
 
 // Tipo arrastado entre colunas (não se mistura com outros arrastos da página)
 const DRAG_TYPE = 'application/x-spacepart-task'
@@ -27,8 +28,9 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
   const terminalOf = (tid?: string): TerminalFlowNode | undefined => terminals.find((t) => t.id === tid)
   const [dragOver, setDragOver] = useState<string | null>(null)
 
-  const canEditFlow = !data.executionBoard && !data.tasks.some(pendingGitDelivery)
-  const open = data.tasks.filter((t) => t.stage !== data.stages.at(-1)?.id).length
+  const canEditFlow = !data.executionBoard && !hasActiveDeliveryReview(data)
+  const open = data.tasks.filter((task) => task.stage !== data.stages.at(-1)?.id &&
+    taskExecution(data, task)?.control?.state !== 'cancelled').length
 
   return (
     <div className={`board-node${selected ? ' is-selected' : ''}`}>
@@ -122,18 +124,25 @@ function TaskCard({
   const [menu, setMenu] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
+  const [controlling, setControlling] = useState(false)
+  const [controlError, setControlError] = useState('')
   const execution = task.execution
   const draft = Boolean(execution && !execution.startedAt)
   const automatic = execution?.mode === 'automatic'
+  const managed = taskExecution(board, task)
+  const paused = managed?.control?.state === 'paused'
+  const cancelled = managed?.control?.state === 'cancelled'
   const done = board.stages.at(-1)?.id
   const steps = automatic ? planTasks(board, execution.id) : []
   const dependencies = pendingDependencies(board, task)
   const review = pendingGitDelivery(task)
   const rejectedDelivery = task.delivery?.review?.decision === 'rejected' && task.returned
   const requireGit = task.requiredDeliveryStage === task.stage
-  const editable = !review && !automatic && (!task.planStep || task.stage !== done)
+  const editable = !cancelled && !review && !automatic && (!managed || task.stage !== done)
+  const canControl = Boolean(execution && !cancelled && task.stage !== done)
+  const pendingAgents = (automatic ? steps : [task]).some((item) => item.attempt?.state === 'pending')
   const canMove = editable && !dependencies.length && !requireGit && !rejectedDelivery
-  const canRegister = !automatic && task.stage !== done && !draft && !review && !dependencies.length && !rejectedDelivery
+  const canRegister = !cancelled && !automatic && task.stage !== done && !draft && !review && !dependencies.length && !rejectedDelivery
   const start = async (): Promise<void> => {
     if (!execution || starting) return
     setStarting(true)
@@ -146,9 +155,30 @@ function TaskCard({
       setStarting(false)
     }
   }
+  const control = async (action: ExecutionControlAction): Promise<void> => {
+    if (controlling) return
+    if (action.type === 'cancel' && !window.confirm('Cancelar esta execução? O quadro vai bloquear novos envios e respostas. Para interromper trabalho já enviado, use o terminal do agente.')) return
+    setControlling(true)
+    setControlError('')
+    const workspaceId = useWorkspace.getState().workspaceId
+    try {
+      const reopen = await window.spacepart.bus.executionControl(workspaceId, boardId, task.id, action)
+      const latest = useWorkspace.getState()
+      if (latest.workspaceId === workspaceId) latest.reopenTerminals(reopen)
+    } catch (error) {
+      setControlError(error instanceof Error ? error.message : String(error))
+      setOpen(true)
+    } finally {
+      setControlling(false)
+    }
+  }
   const menuRef = useRef<HTMLDivElement>(null)
   const assignee = terminals.find((t) => t.id === (task.assignee ?? (draft ? stage.owner : undefined)))
   const holder = task.attempt?.holder
+  const responsible = task.assignee ?? stage.owner
+  const previousAgent = terminals.find((item) => item.id === task.handoff?.previousHolder)
+  const assignable = managed ? terminals.filter((item) =>
+    item.data.kind !== 'shell' && item.data.host?.type !== 'ssh' && item.data.host?.type !== 'docker') : terminals
   const holderStatus = useWorkspace((s) => holder ? s.status[holder] : undefined)
   const waitingForUser = useWorkspace((s) => holder ? s.stopReason[holder] === 'waiting' : false)
   let deliveryLabel: string | undefined = draft ? 'Rascunho' : task.attempt && TASK_ATTEMPT_LABELS[task.attempt.state]
@@ -165,6 +195,9 @@ function TaskCard({
     if (task.assignee && !assignee) deliveryLabel = 'Agente saiu do projeto'
     else if (!task.assignee) deliveryLabel = 'Entrega manual'
   }
+  if (task.handoff && task.stage !== done) deliveryLabel = 'Aguarda o agente anterior'
+  if (paused && execution) deliveryLabel = automatic ? 'Pausada · ' + deliveryLabel : 'Execução pausada'
+  if (cancelled && task.stage !== done) deliveryLabel = execution ? 'Execução cancelada' : 'Cancelada'
   const last = task.log.at(-1)
   const returned = Boolean(task.returned && task.attempt?.state !== 'accepted')
   const uncertain = task.attempt?.state === 'uncertain'
@@ -216,19 +249,23 @@ function TaskCard({
               <div className="menu task-card__list">
                 {(task.attempt?.state === 'sent' || task.attempt?.state === 'uncertain' || (task.planStep && task.returned) || rejectedDelivery) && (
                   <button className="menu__item" onClick={() => {
-                    act({ type: 'retry', taskId: task.id })
+                    if (managed && task.attempt?.state === 'uncertain') {
+                      void control({ type: 'recover', stage: task.stage, attemptId: task.attempt.id })
+                    } else act({ type: 'retry', taskId: task.id })
                     setMenu(false)
                   }}>
-                    Reenviar com nova tentativa
+                    {managed && uncertain ? 'Retomar tarefa' : 'Reenviar com nova tentativa'}
                   </button>
                 )}
-                <div className="menu__label">Passar para</div>
-                {terminals.map((t) => (
+                <div className="menu__label">{managed ? 'Trocar agente' : 'Passar para'}</div>
+                {assignable.map((t) => (
                   <button
                     key={t.id}
-                    className={`menu__item${task.assignee === t.id ? ' is-active' : ''}`}
+                    className={`menu__item${responsible === t.id ? ' is-active' : ''}`}
+                    disabled={Boolean(managed && (controlling || responsible === t.id))}
                     onClick={() => {
-                      act({ type: 'assign', taskId: task.id, terminalId: t.id })
+                      if (managed) void control({ type: 'replace', stage: task.stage, attemptId: task.attempt?.id ?? null, terminalId: t.id })
+                      else act({ type: 'assign', taskId: task.id, terminalId: t.id })
                       setMenu(false)
                     }}
                   >
@@ -286,7 +323,7 @@ function TaskCard({
           {task.detail && <p>{task.detail}</p>}
           {(task.delivery || canRegister) && (
             <TaskDeliveryPanel key={task.delivery?.id ?? task.stage} boardId={boardId} task={task} terminals={terminals}
-              available={canRegister} holder={task.assignee ?? stage.owner} act={act} />
+              available={canRegister} readOnly={cancelled} holder={responsible} act={act} />
           )}
           {automatic && (
             <div className="execution-card__plan" onClick={(event) => event.stopPropagation()}>
@@ -297,7 +334,7 @@ function TaskCard({
                   useWorkspace.setState({ attentionTarget: { workspaceId, nodeId: boardId, taskId: step.id } })
                 }}>
                   <span>#{step.id} {step.title}</span>
-                  <small>{step.stage === done ? 'Concluída' : step.returned ? 'Devolvida' :
+                  <small>{step.stage === done ? 'Concluída' : cancelled ? 'Cancelada' : step.attempt?.state === 'uncertain' ? 'Precisa retomar' : step.returned ? 'Devolvida' :
                     pendingDependencies(board, step).length ? 'Aguarda dependências' : 'Aberta'}</small>
                 </button>
               ))}
@@ -307,7 +344,33 @@ function TaskCard({
           {task.planStep?.criteria && <p><strong>Critério de aceite</strong><br />{task.planStep.criteria}</p>}
           {execution?.criteria && <p><strong>Critérios de aceite</strong><br />{execution.criteria}</p>}
           {execution && <p className="task-card__last">{draft ? 'Execução planejada' : 'Execução'} · {EXECUTION_REPORT_LABELS[execution.report]}</p>}
-          {draft && (
+          {paused && execution && <p className="field__hint">Novos envios aguardam a retomada. Etapas já enviadas podem terminar.</p>}
+          {canControl && (
+            <div className="execution-card__actions execution-card__controls" onClick={(event) => event.stopPropagation()}>
+              {execution?.startedAt && (
+                <>
+                  <button className="button" type="button" disabled={controlling}
+                    onClick={() => void control({ type: paused ? 'resume' : 'pause' })}>{paused ? 'Retomar execução' : 'Pausar envios'}</button>
+                  {!paused && pendingAgents && <button className="button" type="button" disabled={controlling}
+                    onClick={() => void control({ type: 'resume' })}>Reabrir agentes pendentes</button>}
+                </>
+              )}
+              <button className="button" type="button" disabled={controlling} onClick={() => void control({ type: 'cancel' })}>Cancelar execução</button>
+            </div>
+          )}
+          {editable && managed && task.attempt?.state === 'uncertain' && (
+            <div className="execution-card__actions" onClick={(event) => event.stopPropagation()}>
+              <button type="button" className="button" disabled={controlling}
+                onClick={() => void control({ type: 'recover', stage: task.stage, attemptId: task.attempt!.id })}>Retomar tarefa</button>
+            </div>
+          )}
+          {previousAgent && !cancelled && (
+            <div className="execution-card__actions" onClick={(event) => event.stopPropagation()}>
+              <button type="button" className="button" onClick={() => goToAgent(previousAgent.id)}>Ver agente anterior</button>
+            </div>
+          )}
+          {controlError && <p role="alert">{controlError}</p>}
+          {draft && !cancelled && (
             <div className="execution-card__actions" onClick={(event) => event.stopPropagation()}>
               <button type="button" className="button button--primary" onClick={() => void start()} disabled={starting}>
                 {starting ? 'Iniciando…' : 'Iniciar execução'}

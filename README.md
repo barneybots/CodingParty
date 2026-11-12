@@ -109,7 +109,14 @@ aceite. Ajuste os campos do plano e clique em **Iniciar execução** quando esti
 As tarefas independentes são enviadas em paralelo, com uma tentativa ativa por agente. A tarefa
 dependente recebe o resumo das entregas anteriores após a conclusão de todas as suas dependências.
 Se uma tarefa voltar com erro, o quadro mantém o motivo e permite reenviar em uma nova tentativa.
-O cartão principal mostra o progresso e conclui junto com a última tarefa.
+O cartão principal mostra o progresso e conclui junto com a última tarefa. Abra-o para pausar,
+retomar ou cancelar a execução. A pausa segura novos envios e permite concluir as etapas já
+entregues. O cancelamento bloqueia envios e respostas da execução e mantém o histórico.
+Para interromper um agente que já recebeu trabalho, use o terminal dele.
+
+Nas tarefas da execução, **Trocar agente** cria uma tentativa para o novo responsável e aguarda
+a liberação do terminal anterior. Depois de uma interrupção, **Retomar tarefa** cria uma nova
+tentativa e reabre o terminal se necessário. Respostas de tentativas substituídas são rejeitadas.
 
 No cartão de uma tarefa de código, marque **Exigir commit e revisão** ou use **Registrar entrega Git**
 para enviar um commit de um terminal local. Agentes também podem usar

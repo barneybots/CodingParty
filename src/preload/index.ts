@@ -23,6 +23,7 @@ import {
   type DeliveryDiff,
   type ExecutionLocation,
   type ExecutionRequest,
+  type ExecutionControlAction,
   type ExecutionPlanningRequest,
   type ExecutionPlanStep,
   type BrainNote,
@@ -168,6 +169,8 @@ const api = {
     requestExecutionPlan: (workspaceId: string, request: ExecutionPlanningRequest, topology: Topology): Promise<ExecutionPlanStep[]> =>
       ipcRenderer.invoke(IPC.executionPlanRequest, workspaceId, request, topology),
     cancelExecutionPlan: (workspaceId: string, id: string): Promise<void> => ipcRenderer.invoke(IPC.executionPlanCancel, workspaceId, id),
+    executionControl: (workspaceId: string, boardId: string, taskId: number, action: ExecutionControlAction): Promise<string[]> =>
+      ipcRenderer.invoke(IPC.executionControl, workspaceId, boardId, taskId, action),
     startExecution: (workspaceId: string, boardId: string, executionId: string): Promise<void> =>
       ipcRenderer.invoke(IPC.executionStart, workspaceId, boardId, executionId),
     taskDelivery: (workspaceId: string, boardId: string, taskId: number, action: DeliveryAction): Promise<DeliveryDiff | void> =>

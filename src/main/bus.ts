@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import net from 'node:net'
-import { pendingDependencies, planTasks, validateExecutionPlan } from '@shared/execution-plan'
+import { hasActiveDeliveryReview, pendingDependencies, planTasks, taskExecution, validateExecutionPlan } from '@shared/execution-plan'
 import {
   AGENT_LABELS,
   AI_AGENTS,
@@ -24,6 +24,7 @@ import {
   type DeliveryDiff,
   type DeliveryTestResult,
   type ExecutionLocation,
+  type ExecutionControlAction,
   type ExecutionPlanningRequest,
   type ExecutionPlanStep,
   type ExecutionRequest,
@@ -204,7 +205,7 @@ export class AgentBus {
     const boards = (t.boards ?? []).map((b) => {
       const known = previous?.boards.find((p) => p.id === b.id)
       if (!known) return b
-      const locked = known.executionBoard || known.tasks.some(pendingGitDelivery)
+      const locked = known.executionBoard || hasActiveDeliveryReview(known)
       return { ...b, tasks: known.tasks, nextId: Math.max(known.nextId, b.nextId),
         ...(locked ? { executionBoard: known.executionBoard, stages: known.stages } : {}) }
     })
@@ -239,7 +240,9 @@ export class AgentBus {
         }
         const attempt = task.attempt
         if (!attempt) continue
+        if (taskExecution(b, task)?.control?.state === 'cancelled') continue
         if (attempt.holder !== holderOf(b, task) || attempt.stage !== task.stage) {
+          this.trackHandoff(b, task, holderOf(b, task))
           this.prepareAttempt(t, b, task)
           changed = true
         } else if (!existingBoard && ['sending', 'sent', 'accepted'].includes(attempt.state)) {
@@ -772,6 +775,7 @@ export class AgentBus {
     }
     // Mexer na tarefa: precisa do quadro ligado (sem ser só leitura) ou estar com a tarefa
     const checkAttempt = (board: BoardInfo, task: BoardTask, planning = false): BusReply | undefined => {
+      if (taskExecution(board, task)?.control?.state === 'cancelled') return fail('Esta execução foi cancelada.')
       if (task.execution?.mode === 'automatic') return fail('O progresso desta execução acompanha as tarefas do plano.')
       if (pendingGitDelivery(task)) return fail('A entrega Git está aguardando revisão.')
       if (task.delivery?.review?.decision === 'rejected' && task.returned) return fail('A entrega devolvida aguarda uma nova tentativa.')
@@ -783,7 +787,7 @@ export class AgentBus {
       if (planning && !holder && task.createdBy === me.id && boards.includes(board) && !readOnly.has(board.id)) return
       if (holder !== me.id) return fail(`A tarefa #${task.id} está com outro responsável ou requer uma ação no quadro.`)
       const attempt = task.attempt
-      if (!attempt && !attemptId) return // cartão legado
+      if (!attempt && !attemptId && !taskExecution(board, task)) return // cartão legado
       if (!attempt || attempt.id !== attemptId || attempt.stage !== task.stage || attempt.holder !== me.id) {
         return fail(`A tentativa de #${task.id} mudou. Use o identificador recebido para a etapa atual.`)
       }
@@ -916,6 +920,7 @@ export class AgentBus {
         const target = this.findByName(topology.terminals, words.slice(1).join(' '))
         if (!target) return fail('Uso: spacepart tarefa passar <nº> <agente>')
         if (holderOf(board, task) === target.id && task.attempt) return ok(`Tarefa #${task.id} já está com ${target.title}.`)
+        this.trackHandoff(board, task, target.id)
         task.assignee = target.id
         recordTaskEvent(task, me.title, `passou para ${target.title}`)
         this.prepareAttempt(topology, board, task)
@@ -1089,6 +1094,7 @@ export class AgentBus {
     const task = board?.tasks.find((item) => item.execution?.id === executionId)
     const execution = task?.execution
     if (!topology || !board || !task || !execution) throw new Error('A execução não está disponível.')
+    if (execution.control?.state === 'cancelled') throw new Error('Esta execução foi cancelada.')
     if (execution.startedAt) return
     if (stageIndex(board, task.stage) < 0 || isLastStage(board, task.stage)) throw new Error('Mova a execução para uma etapa inicial.')
     if (task.assignee && !topology.terminals.some((terminal) => terminal.id === task.assignee)) {
@@ -1098,6 +1104,79 @@ export class AgentBus {
     recordTaskEvent(task, 'você', 'iniciou a execução')
     this.prepareAttempt(topology, board, task)
     this.boardChanged(board)
+  }
+
+  executionControl(workspaceId: string, boardId: string, taskId: number, action: ExecutionControlAction): string[] {
+    const { topology, board, task } = this.boardTask(workspaceId, boardId, taskId)
+    const execution = taskExecution(board, task)
+    if (!execution) throw new Error('A execução não está disponível.')
+    if (execution.control?.state === 'cancelled') {
+      if (action.type === 'cancel') return []
+      throw new Error('Esta execução foi cancelada.')
+    }
+    if (isLastStage(board, task.stage)) throw new Error('Esta etapa já foi concluída.')
+
+    if (action.type === 'replace' || action.type === 'recover') {
+      if (task.execution?.mode === 'automatic' || pendingGitDelivery(task)) throw new Error('Esta etapa não pode trocar de agente agora.')
+      if (action.stage !== task.stage || (task.attempt?.id ?? null) !== action.attemptId) {
+        throw new Error('A tentativa da tarefa mudou. Confira o cartão antes de continuar.')
+      }
+      const holder = holderOf(board, task)
+      if (action.type === 'replace') {
+        this.executionAgent(topology, action.terminalId)
+        if (holder === action.terminalId) return []
+        this.trackHandoff(board, task, action.terminalId)
+        task.assignee = action.terminalId
+        delete task.returned
+        const name = topology.terminals.find((agent) => agent.id === action.terminalId)!.title
+        recordTaskEvent(task, 'você', 'trocou o responsável para ' + name)
+      } else {
+        if (task.attempt?.state !== 'uncertain') throw new Error('Esta tentativa não precisa de recuperação.')
+        this.executionAgent(topology, holder)
+        recordTaskEvent(task, 'você', 'retomou a tarefa com uma nova tentativa')
+      }
+      this.prepareAttempt(topology, board, task)
+      this.boardChanged(board)
+      return !execution.control && task.attempt?.state === 'pending' && !this.ptys?.has(task.attempt.holder) ? [task.attempt.holder] : []
+    }
+
+    if (!task.execution) throw new Error('Abra o cartão da execução para usar este controle.')
+    if (action.type === 'cancel') {
+      execution.control = { state: 'cancelled', at: Date.now() }
+      recordTaskEvent(task, 'você', 'cancelou a execução')
+      this.boardChanged(board)
+      return []
+    }
+    if (action.type !== 'pause' && action.type !== 'resume') throw new Error('Controle de execução inválido.')
+    if (!execution.startedAt) throw new Error('Inicie o rascunho antes de pausar ou retomar a execução.')
+    if (action.type === 'pause') {
+      if (execution.control?.state !== 'paused') {
+        execution.control = { state: 'paused', at: Date.now() }
+        recordTaskEvent(task, 'você', 'pausou novos envios')
+        this.boardChanged(board)
+      }
+      return []
+    }
+    if (execution.control?.state === 'paused') {
+      delete execution.control
+      recordTaskEvent(task, 'você', 'retomou os envios da execução')
+      this.boardChanged(board)
+    }
+    const tasks = execution.mode === 'automatic' ? planTasks(board, execution.id) : [task]
+    return [...new Set(tasks.flatMap((item) => item.attempt?.state === 'pending' && !this.ptys?.has(item.attempt.holder)
+      ? [item.attempt.holder] : []))]
+  }
+
+  private trackHandoff(board: BoardInfo, task: BoardTask, target: string | undefined): void {
+    const attempt = task.attempt
+    if (task.handoff || !taskExecution(board, task) || !attempt || attempt.holder === target ||
+        attempt.state === 'pending' || attempt.state === 'manual') return
+    task.handoff = { previousHolder: attempt.holder }
+  }
+
+  private handoffReady(task: BoardTask): boolean {
+    const previous = task.handoff?.previousHolder
+    return !previous || previous === task.attempt?.holder || !this.ptys?.has(previous) || this.ptys.canDispatchTask(previous)
   }
 
   private executionText(value: unknown, limit: number, field: string): string | undefined {
@@ -1124,7 +1203,8 @@ export class AgentBus {
     if (!topology || !board) return
     const who = 'você'
     const task = 'taskId' in action ? findTask(board, action.taskId) : undefined
-    if (task?.execution?.mode === 'automatic' || (task && pendingGitDelivery(task))) return
+    if (task?.execution?.mode === 'automatic' || (task && (pendingGitDelivery(task) ||
+        taskExecution(board, task)?.control?.state === 'cancelled'))) return
     if (task?.planStep && (isLastStage(board, task.stage) || action.type === 'remove')) return
     switch (action.type) {
       case 'create': {
@@ -1150,6 +1230,7 @@ export class AgentBus {
         if ((task.assignee ?? null) === action.terminalId && task.attempt) return
         if (action.terminalId) task.assignee = action.terminalId
         else delete task.assignee
+        this.trackHandoff(board, task, holderOf(board, task))
         task.log.push({ at: Date.now(), who, text: action.terminalId ? `passou para ${topology.terminals.find((t) => t.id === action.terminalId)?.title ?? '?'}` : 'voltou para o responsável da etapa' })
         break
       case 'require-git':
@@ -1176,18 +1257,18 @@ export class AgentBus {
     if (task) this.notifyTaskFinished(topology, board, task)
   }
 
-  private deliveryTask(workspaceId: string, boardId: string, taskId: number): { topology: Topology; board: BoardInfo; task: BoardTask } {
+  private boardTask(workspaceId: string, boardId: string, taskId: number): { topology: Topology; board: BoardInfo; task: BoardTask } {
     const topology = this.topologies.get(workspaceId)
     const board = topology?.boards.find((item) => item.id === boardId)
     const task = board && findTask(board, taskId)
-    if (!topology || !board || !task) throw new Error('A tarefa da entrega não está disponível.')
+    if (!topology || !board || !task) throw new Error('A tarefa não está disponível neste quadro.')
     return { topology, board, task }
   }
 
   private async submitDelivery(workspaceId: string, boardId: string, taskId: number,
     action: Extract<DeliveryAction, { type: 'submit' }>, author: string, fromAgent = false): Promise<void> {
-    const { topology, board, task } = this.deliveryTask(workspaceId, boardId, taskId)
-    if (!nextStage(board, task) || task.execution?.mode === 'automatic' || (task.execution && !task.execution.startedAt) ||
+    const { topology, board, task } = this.boardTask(workspaceId, boardId, taskId)
+    if (taskExecution(board, task)?.control?.state === 'cancelled' || !nextStage(board, task) || task.execution?.mode === 'automatic' || (task.execution && !task.execution.startedAt) ||
         pendingDependencies(board, task).length || pendingGitDelivery(task) ||
         (task.delivery?.review?.decision === 'rejected' && task.returned)) {
       throw new Error('A tarefa precisa estar liberada e sem uma entrega pendente para registrar o commit.')
@@ -1200,9 +1281,9 @@ export class AgentBus {
     const holder = holderOf(board, task)
     if (fromAgent && holder !== action.terminalId) throw new Error('A tarefa está com outro responsável.')
     const revision = await captureRevision(folder, this.executionText(action.commit, 64, 'commit'), this.executionText(action.base, 64, 'base'))
-    const live = this.deliveryTask(workspaceId, boardId, taskId)
+    const live = this.boardTask(workspaceId, boardId, taskId)
     if (this.stopped || live.task !== task || task.stage !== stage || task.attempt?.id !== attempt?.id ||
-        task.delivery !== delivery || holderOf(live.board, task) !== holder ||
+        task.delivery !== delivery || holderOf(live.board, task) !== holder || taskExecution(live.board, task)?.control?.state === 'cancelled' ||
         this.events.deliveryFolder?.(workspaceId, action.terminalId) !== folder) {
       throw new Error('A tarefa ou a pasta mudou durante o registro. Abra o cartão novamente.')
     }
@@ -1219,10 +1300,11 @@ export class AgentBus {
 
   async taskDelivery(workspaceId: string, boardId: string, taskId: number, action: DeliveryAction): Promise<DeliveryDiff | void> {
     if (action.type === 'submit') return this.submitDelivery(workspaceId, boardId, taskId, action, 'você')
-    const { topology, board, task } = this.deliveryTask(workspaceId, boardId, taskId)
+    const { topology, board, task } = this.boardTask(workspaceId, boardId, taskId)
     const delivery = task.delivery
     if (!delivery || delivery.id !== action.deliveryId) throw new Error('A revisão da entrega mudou. Abra o cartão novamente.')
     if (action.type === 'diff') return readDeliveryDiff(delivery)
+    if (taskExecution(board, task)?.control?.state === 'cancelled') throw new Error('Esta execução foi cancelada.')
     if (!pendingGitDelivery(task)) throw new Error('Esta entrega já foi revisada.')
     if (delivery.test?.state === 'running') throw new Error('Aguarde o teste desta revisão terminar.')
 
@@ -1303,7 +1385,7 @@ export class AgentBus {
   private reconcilePlan(topology: Topology, board: BoardInfo): void {
     const root = board.tasks.find((task) => task.execution?.mode === 'automatic')
     const last = board.stages.at(-1)
-    if (!root?.execution || !last) return
+    if (!root?.execution || !last || root.execution.control?.state === 'cancelled') return
     const steps = planTasks(board, root.execution.id)
     if (steps.length && steps.every((task) => task.stage === last.id)) {
       if (root.stage !== last.id) moveTask(board, root, last, 'CodingParty', 'todas as tarefas do plano concluídas')
@@ -1319,6 +1401,7 @@ export class AgentBus {
   private prepareAttempt(topology: Topology, board: BoardInfo, task: BoardTask): void {
     const holder = holderOf(board, task)
     if (!holder || isLastStage(board, task.stage) || task.execution?.mode === 'automatic' || pendingGitDelivery(task) ||
+        taskExecution(board, task)?.control?.state === 'cancelled' ||
         (task.delivery?.review?.decision === 'rejected' && task.returned) ||
         (task.execution && !task.execution.startedAt) ||
         (task.planStep && (task.returned || pendingDependencies(board, task).length))) {
@@ -1334,8 +1417,10 @@ export class AgentBus {
     const active = new Set<string>()
     for (const topology of this.topologies.values()) {
       for (const board of topology.boards) {
-        for (const { attempt } of board.tasks) {
-          if (attempt && attempt.state !== 'pending' && attempt.state !== 'manual') active.add(attempt.holder)
+        for (const task of board.tasks) {
+          const attempt = task.attempt
+          if (attempt && attempt.state !== 'pending' && attempt.state !== 'manual' &&
+              taskExecution(board, task)?.control?.state !== 'cancelled') active.add(attempt.holder)
         }
       }
     }
@@ -1350,7 +1435,7 @@ export class AgentBus {
         for (const task of board.tasks) {
           const attempt = task.attempt
           if (attempt?.state !== 'pending' || active.has(attempt.holder) || this.queues.has(attempt.holder) || this.planning.has(attempt.holder) || this.planningTurns.has(attempt.holder)) continue
-          if (!this.ptys?.canDispatchTask(attempt.holder)) continue
+          if (taskExecution(board, task)?.control || !this.handoffReady(task) || !this.ptys?.canDispatchTask(attempt.holder)) continue
           this.enqueue(attempt.holder, () => this.deliverTask(workspaceId, board.id, task.id, attempt.id))
         }
       }
@@ -1405,7 +1490,8 @@ export class AgentBus {
     try {
       sent = await this.ptys.submitAgent(attempt.holder, text, () => {
         const live = current()
-        if (!live || live.attempt.state !== 'pending') return false
+        if (!live || live.attempt.state !== 'pending' || taskExecution(live.board, live.task)?.control || !this.handoffReady(live.task)) return false
+        delete live.task.handoff
         live.attempt.state = 'sending'
         try {
           this.boardChanged(live.board)
@@ -1443,8 +1529,8 @@ export class AgentBus {
     this.events.attentionChanged?.()
     for (const [workspaceId, topology] of this.topologies) {
       for (const board of topology.boards) {
-        const affected = board.tasks.filter(({ attempt }) =>
-          attempt?.holder === id && ['sending', 'sent', 'accepted'].includes(attempt.state))
+        const affected = board.tasks.filter((task) => task.attempt?.holder === id &&
+          ['sending', 'sent', 'accepted'].includes(task.attempt.state) && taskExecution(board, task)?.control?.state !== 'cancelled')
         if (!affected.length) continue
         for (const task of affected) {
           task.attempt!.state = 'uncertain'

@@ -209,6 +209,7 @@ interface WorkspaceState {
   status: Record<string, AgentStatus>
   // Desde quando cada agente está no estado atual (para "trabalhando há 3 min")
   statusSince: Record<string, number>
+  terminalEpochs: Record<string, number>
   attention: Record<string, true>
   attentionTarget: { workspaceId: string; nodeId: string; taskId?: number } | null
   // Por que parou, quando o próprio agente disse (espera você ou terminou)
@@ -329,6 +330,7 @@ interface WorkspaceState {
   setTerminalRole(id: string, roleId: string | undefined): void
   // Descarrega (encerra o processo e guarda o nó) ou traz de volta, continuando a conversa
   setUnloaded(ids: string[], unloaded: boolean): void
+  reopenTerminals(ids: string[]): void
   // Processos encerrados fora daqui: tira o estado deles e a próxima abertura continua a conversa
   forgetProcesses(ids: string[]): void
   setGroupColor(id: string, color: string): void
@@ -549,6 +551,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   teamsDialogOpen: false,
   status: {},
   statusSince: {},
+  terminalEpochs: {},
   attention: {},
   attentionTarget: null,
   stopReason: {},
@@ -1225,6 +1228,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         n.id === id && n.type === 'terminal' ? { ...n, data: { ...n.data, roleId } } : n
       )
     })
+  },
+
+  reopenTerminals(ids) {
+    const terminals = get().nodes.filter((node) => node.type === 'terminal' && ids.includes(node.id)).map((node) => node.id)
+    if (!terminals.length) return
+    get().setUnloaded(terminals, false)
+    const terminalEpochs = { ...get().terminalEpochs }
+    for (const id of terminals) terminalEpochs[id] = (terminalEpochs[id] ?? 0) + 1
+    set({ terminalEpochs })
   },
 
   setUnloaded(ids, unloaded) {

@@ -198,8 +198,8 @@ try {
   assert.ok(await waitFor(async () => (await canvasTask(3))?.execution?.criteria === 'Validar o formulário'))
   assert.equal((await canvasTask(3)).attempt, undefined)
   assert.doesNotMatch(read('testador.input'), /Briefing planejado/)
-  assert.ok(await waitFor(() => app.evaluate("Boolean(document.querySelector('[data-task-id=\\\"3\\\"] .execution-card__actions button'))")))
-  await app.evaluate("document.querySelector('[data-task-id=\\\"3\\\"] .execution-card__actions button').click()")
+  assert.ok(await waitFor(() => app.evaluate("Boolean(document.querySelector('[data-task-id=\\\"3\\\"] .execution-card__actions .button--primary'))")))
+  await app.evaluate("document.querySelector('[data-task-id=\\\"3\\\"] .execution-card__actions .button--primary').click()")
   assert.ok(await waitFor(async () => (await canvasTask(3))?.attempt?.state === 'sent'))
   assert.match(read('testador.input'), /Validar o formulário/)
   console.log('OK: pedido direto, rascunho sem despacho e início explícito com critérios de aceite.')
@@ -248,6 +248,10 @@ try {
   assert.match(read(front.assignee + '.input'), /Preparar interface/)
   assert.match(read(front.assignee + '.input'), /Confirmar a interface editada/)
   assert.match(read(api.assignee + '.input'), /Preparar API/)
+  const control = (taskId, action) => app.evaluate('window.spacepart.bus.executionControl("default",' +
+    JSON.stringify(firstDispatch.id) + ',' + taskId + ',' + JSON.stringify(action) + ')')
+  await control(execution.id, { type: 'pause' })
+  assert.ok(await waitFor(async () => (await planBoard())?.data.tasks[0].execution.control?.state === 'paused'))
 
   const planArgs = (task) => [String(task.id), '--quadro', firstDispatch.id, '--tentativa', task.attempt.id]
   assert.equal((await ask(front.assignee, 'tarefa', 'pronta', ...planArgs(front), 'Interface pronta')).ok, true)
@@ -257,6 +261,10 @@ try {
   assert.equal(read(integration.assignee + '.input').includes('Integrar resultados'), false)
 
   await app.evaluate(`window.spacepart.bus.boardAction('default', ${JSON.stringify(firstDispatch.id)}, { type: 'retry', taskId: ${api.id} })`)
+  assert.ok(await waitFor(async () => (await planBoard())?.data.tasks[2].attempt?.state === 'pending'))
+  await sleep(1200)
+  assert.equal((await planBoard()).data.tasks[2].attempt.state, 'pending')
+  await control(execution.id, { type: 'resume' })
   const retry = await waitFor(async () => {
     const task = (await planBoard())?.data.tasks[2]
     return task?.attempt?.state === 'sent' && task.attempt.id !== api.attempt.id && task
@@ -307,6 +315,35 @@ try {
   assert.equal((await canvasTask(1)).delivery.review.decision, 'approved')
   assert.match(git('status','--porcelain'), /M sample.txt/)
   console.log('OK: diff e teste do commit entregue, revisão e avanço de etapa.')
+
+  const directBefore = await canvasTask(2)
+  assert.equal(directBefore.attempt.holder, 'revisor')
+  await app.evaluate("window.spacepart.pty.kill('revisor')")
+  const interrupted = await waitFor(async () => {
+    const task = await canvasTask(2)
+    return task?.attempt?.state === 'uncertain' && task
+  })
+  assert.ok(interrupted)
+  const directCard = '[data-id="quadro"] [data-task-id="2"]'
+  await app.evaluate(`(() => {
+    const card = document.querySelector(${JSON.stringify(directCard)})
+    if (card && !card.classList.contains('is-open')) card.click()
+  })()`)
+  assert.ok(await waitFor(() => app.evaluate(`[...document.querySelectorAll(${JSON.stringify(directCard + ' button')})]
+    .some(button => button.textContent.trim() === 'Retomar tarefa')`)))
+  await app.evaluate(`[...document.querySelectorAll(${JSON.stringify(directCard + ' button')})]
+    .find(button => button.textContent.trim() === 'Retomar tarefa').click()`)
+  const restarted = await waitFor(async () => {
+    const task = await canvasTask(2)
+    return task?.attempt?.state === 'sent' && task.attempt.id !== directBefore.attempt.id && task
+  }, 25000)
+  assert.ok(restarted, 'Retomar tarefa deve reabrir o terminal e usar outra tentativa')
+  const directArgs = (attempt) => ['2', '--quadro', 'quadro', '--tentativa', attempt]
+  assert.equal((await ask('revisor', 'tarefa', 'pronta', ...directArgs(directBefore.attempt.id), 'Resposta antiga')).ok, false)
+  await app.evaluate("window.spacepart.bus.executionControl('default','quadro',2,{type:'cancel'})")
+  assert.ok(await waitFor(async () => (await canvasTask(2))?.execution.control?.state === 'cancelled'))
+  assert.equal((await ask('revisor', 'tarefa', 'pronta', ...directArgs(restarted.attempt.id), 'Resposta cancelada')).ok, false)
+  console.log('OK: pausa, retomada de envios, reabertura do terminal e cancelamento.')
 } finally {
   if (app) await app.close()
   console.log('Perfil isolado do teste: ' + root)

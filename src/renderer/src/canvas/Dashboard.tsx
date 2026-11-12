@@ -204,7 +204,7 @@ function Home(): React.JSX.Element {
 function ExecutionsCard({ rows }: { rows: WorkspaceRow[] }): React.JSX.Element | null {
   const [error, setError] = useState('')
   const active = rows.flatMap(({ meta, executions }) => executions.map((execution) => ({ ...execution, meta })))
-    .sort((a, b) => Number(a.finished) - Number(b.finished) || (b.task.log.at(-1)?.at ?? 0) - (a.task.log.at(-1)?.at ?? 0))
+    .sort((a, b) => Number(a.finished || a.task.execution?.control?.state === 'cancelled') - Number(b.finished || b.task.execution?.control?.state === 'cancelled') || (b.task.log.at(-1)?.at ?? 0) - (a.task.log.at(-1)?.at ?? 0))
     .slice(0, 6)
   if (!active.length) return null
 
@@ -221,7 +221,8 @@ function ExecutionsCard({ rows }: { rows: WorkspaceRow[] }): React.JSX.Element |
               <span className="dashboard__row-name">{task.title}</span>
               <span className="dashboard__row-meta">{meta.name} · {stage}</span>
             </span>
-            <span className="dashboard__when">{!task.execution?.startedAt ? 'Rascunho' : finished ? 'Concluída' : 'Abrir execução'}</span>
+            <span className="dashboard__when">{task.execution?.control?.state === 'cancelled' ? 'Cancelada' : task.execution?.control?.state === 'paused' ? 'Pausada' :
+              !task.execution?.startedAt ? 'Rascunho' : finished ? 'Concluída' : 'Abrir execução'}</span>
           </button>
         ))}
         {error && <p role="alert" className="execution-dialog__error">{error}</p>}

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { NodeResizer, useReactFlow, type NodeProps } from '@xyflow/react'
 import { AGENT_LABELS, BYPASS_FLAGS, HOST_LABELS, type TerminalHost } from '@shared/ipc'
 import { AGENT_STYLE, MIN_COLS, minWidthFor } from '../agents'
@@ -66,6 +66,8 @@ export const TerminalNode = memo(function TerminalNode({
   // Cada reinício monta um TerminalView novo com o mesmo id de processo
   const [generation, setGeneration] = useState(0)
   const [exited, setExited] = useState(false)
+  const epoch = useWorkspace((s) => s.terminalEpochs[id])
+  useEffect(() => setExited(false), [epoch])
   // Papel e modelo com que o processo atual foi iniciado
   const [spawnedRoleId, setSpawnedRoleId] = useState(data.roleId)
   const [spawnedModel, setSpawnedModel] = useState(data.model)

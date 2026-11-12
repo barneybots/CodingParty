@@ -10,11 +10,12 @@ const TEST_LABELS = {
   interrupted: 'Interrompido'
 } as const
 
-export function TaskDeliveryPanel({ boardId, task, terminals, available, holder, act }: {
+export function TaskDeliveryPanel({ boardId, task, terminals, available, readOnly, holder, act }: {
   boardId: string
   task: BoardTask
   terminals: TerminalFlowNode[]
   available: boolean
+  readOnly?: boolean
   holder?: string
   act(action: BoardAction): void
 }): React.JSX.Element {
@@ -29,7 +30,7 @@ export function TaskDeliveryPanel({ boardId, task, terminals, available, holder,
   const [error, setError] = useState('')
   const [diffId, setDiffId] = useState<string>()
   const receipt = task.delivery
-  const pending = pendingGitDelivery(task)
+  const pending = readOnly ? undefined : pendingGitDelivery(task)
   const local = terminals.filter((terminal) => terminal.data.cwd && (!terminal.data.host || terminal.data.host.type === 'local'))
   const selected = local.find((terminal) => terminal.id === terminalId) ??
     local.find((terminal) => terminal.id === holder) ?? local[0]

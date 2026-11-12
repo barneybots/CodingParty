@@ -271,3 +271,9 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
+
+.execution-card__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

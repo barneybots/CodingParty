@@ -161,6 +161,7 @@ export function TerminalView({
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const unloaded = useWorkspace((s) => s.nodes.some((n) => n.id === id && n.type === 'terminal' && n.data.unloaded === true))
+  const epoch = useWorkspace((s) => s.terminalEpochs[id])
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
   const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, sharesFolder, bypass, model, fontSize, fontFamily })
   latest.current = { onExit, onFocus, onCols, roleId, host, resume, sharesFolder, bypass, model, fontSize, fontFamily }
@@ -324,7 +325,7 @@ export function TerminalView({
       termRef.current = null
       fitRef.current = null
     }
-  }, [id, workspaceId, kind, cwd, autoFocus, unloaded])
+  }, [id, workspaceId, kind, cwd, autoFocus, unloaded, epoch])
 
   // Fonte muda sem recriar o terminal
   useEffect(() => {

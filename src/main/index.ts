@@ -34,6 +34,7 @@ import {
   type DeliveryAction,
   type TerminalNodeData,
   type ExecutionRequest,
+  type ExecutionControlAction,
   type ExecutionPlanningRequest,
   type GeneratorRun,
   type ImageSetupChoice,
@@ -621,6 +622,9 @@ function registerIpc(): void {
     return bus.requestExecutionPlan(workspaceId, request)
   })
   handleIpc(IPC.executionPlanCancel, (_e, workspaceId: string, id: string) => bus.cancelExecutionPlan(workspaceId, id))
+  handleIpc(IPC.executionControl, (_e, workspaceId: string, boardId: string, taskId: number, action: ExecutionControlAction) =>
+    bus.executionControl(workspaceId, boardId, taskId, action)
+  )
   handleIpc(IPC.executionStart, (_e, workspaceId: string, boardId: string, executionId: string) => {
     bus.startExecution(workspaceId, boardId, executionId)
   })

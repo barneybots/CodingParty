@@ -496,6 +496,8 @@ function MesaPane({
   const { setTerminalRole, setTerminalModel, openComposer, clearAttention, renameNode } = useWorkspace.getState()
   const [generation, setGeneration] = useState(0)
   const [exited, setExited] = useState(false)
+  const epoch = useWorkspace((s) => s.terminalEpochs[id])
+  useEffect(() => setExited(false), [epoch])
   const [chat, setChat] = useState(false)
   const [spawned, setSpawned] = useState(() => ({ roleId: node?.data.roleId, model: node?.data.model }))
   const [renaming, setRenaming] = useState(false)
