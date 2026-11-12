@@ -250,19 +250,25 @@ const TOOLS = [
   },
   {
     name: 'spacepart_task_done',
-    description: 'Marca sua etapa de uma tarefa como pronta; ela segue para a próxima etapa do fluxo.',
+    description: 'Conclui a etapa. Com commit, registra a entrega Git e aguarda aprovação da revisão.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'number', description: 'Número da tarefa.' },
         summary: { type: 'string', description: 'Resumo curto do que foi feito.' },
         attempt: { type: 'string', description: 'Use o identificador recebido para a tentativa atual.' },
-        board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' }
+        board: { type: 'string', description: 'Nome do quadro, se houver mais de um.' },
+        commit: { type: 'string', description: 'Hash completo do commit entregue para revisão.' },
+        base: { type: 'string', description: 'Hash completo da base. Por padrão, usa o primeiro pai do commit.' }
       },
       required: ['id', 'summary']
     },
-    run: ({ id, summary, board, attempt }) =>
-      request('tarefa', ['pronta', String(id), String(summary), ...(board ? ['--quadro', String(board)] : []), ...(attempt ? ['--tentativa', String(attempt)] : [])])
+    run: ({ id, summary, board, attempt, commit, base }) =>
+      request('tarefa', [
+        'pronta', String(id), String(summary),
+        ...(board ? ['--quadro', String(board)] : []), ...(attempt ? ['--tentativa', String(attempt)] : []),
+        ...(commit ? ['--commit', String(commit)] : []), ...(base ? ['--base', String(base)] : [])
+      ])
   },
   {
     name: 'spacepart_task_failed',

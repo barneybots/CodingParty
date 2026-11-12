@@ -11,6 +11,7 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
     if (!step || typeof step !== 'object' || typeof step.key !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(step.key) ||
         typeof step.title !== 'string' || !step.title.trim() || step.title.length > 140 ||
         (step.detail !== undefined && (typeof step.detail !== 'string' || step.detail.length > 2000)) ||
+        (step.requireGit !== undefined && typeof step.requireGit !== 'boolean') ||
         !Array.isArray(step.dependsOn) || step.dependsOn.length >= MAX_EXECUTION_STEPS ||
         !step.dependsOn.every((dependency: unknown) => typeof dependency === 'string')) {
       throw new Error('Preencha o nome e confira os dados de cada tarefa.')
@@ -19,7 +20,8 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
       throw new Error('Escolha um agente da equipe para cada tarefa.')
     }
     return { key: step.key, title: step.title.trim(), detail: step.detail?.trim() || undefined,
-      assignee: step.assignee, dependsOn: [...new Set<string>(step.dependsOn)] }
+      assignee: step.assignee, dependsOn: [...new Set<string>(step.dependsOn)],
+      ...(step.requireGit ? { requireGit: true } : {}) }
   })
 
   const byKey = new Map(steps.map((step) => [step.key, step]))

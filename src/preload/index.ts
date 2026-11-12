@@ -19,6 +19,8 @@ import {
   type UpdateCheck,
   type BandRequest,
   type BoardAction,
+  type DeliveryAction,
+  type DeliveryDiff,
   type ExecutionLocation,
   type ExecutionRequest,
   type BrainNote,
@@ -162,7 +164,9 @@ const api = {
     createExecution: (workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology): Promise<ExecutionLocation> =>
       ipcRenderer.invoke(IPC.executionCreate, workspaceId, boardId, request, ws, topology),
     startExecution: (workspaceId: string, boardId: string, executionId: string): Promise<void> =>
-      ipcRenderer.invoke(IPC.executionStart, workspaceId, boardId, executionId)
+      ipcRenderer.invoke(IPC.executionStart, workspaceId, boardId, executionId),
+    taskDelivery: (workspaceId: string, boardId: string, taskId: number, action: DeliveryAction): Promise<DeliveryDiff | void> =>
+      ipcRenderer.invoke(IPC.taskDelivery, workspaceId, boardId, taskId, action)
   },
 
   // Equipes salvas pela pessoa (valem para todos os workspaces)

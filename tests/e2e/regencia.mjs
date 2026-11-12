@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -261,6 +262,39 @@ try {
   assert.equal((await ask(integration.assignee, 'tarefa', 'pronta', ...planArgs(integrationSent), 'Integração validada')).ok, true)
   assert.ok(await waitFor(async () => (await planBoard())?.data.tasks.every(task => task.stage === 'done')))
   console.log('OK: Partitura, duas tarefas paralelas, falha, nova tentativa e integração após as dependências.')
+
+  const git = (...args) => execFileSync('git', args, { cwd: project, encoding: 'utf8', windowsHide: true }).trim()
+  git('init', '-q')
+  git('config', 'user.name', 'CodingParty test')
+  git('config', 'user.email', 'codingparty-test@example.invalid')
+  writeFileSync(join(project, 'sample.txt'), 'base\n')
+  git('add', '.')
+  git('commit', '-qm', 'base')
+  const gitBase = git('rev-parse', 'HEAD')
+  writeFileSync(join(project, 'sample.txt'), 'entrega\n')
+  writeFileSync(join(project, '.codingparty.json'), JSON.stringify({ teste: 'node check.cjs' }))
+  writeFileSync(join(project, 'check.cjs'), "process.exitCode = require('node:fs').readFileSync('sample.txt','utf8').startsWith('entrega') ? 0 : 7")
+  git('add', '.')
+  git('commit', '-qm', 'entrega')
+  const deliveredCommit = git('rev-parse', 'HEAD')
+  writeFileSync(join(project, 'sample.txt'), 'edição local\n')
+  await app.evaluate("window.spacepart.bus.boardAction('default','quadro',{type:'require-git', taskId:1, required:true})")
+  assert.ok(await waitFor(async () => (await canvasTask(1))?.requiredDeliveryStage === 'code'))
+  assert.equal((await ask('executor', 'tarefa', 'pronta', ...taskArgs(retried), 'Sem commit')).ok, false)
+  assert.equal((await ask('executor', 'tarefa', 'pronta', ...taskArgs(retried), 'Com commit', '--commit', deliveredCommit, '--base', gitBase)).ok, true)
+  const receipt = await waitFor(async () => (await canvasTask(1))?.delivery)
+  assert.equal(receipt.commit, deliveredCommit)
+  const deliveryAction = (action) => app.evaluate('window.spacepart.bus.taskDelivery("default","quadro",1,' +
+    JSON.stringify({ ...action, deliveryId: receipt.id }) + ')')
+  assert.match((await deliveryAction({ type: 'diff' })).patch, /\+entrega/)
+  await assert.rejects(deliveryAction({ type: 'review', decision: 'approved' }), /teste/)
+  await deliveryAction({ type: 'test', command: 'node check.cjs' })
+  assert.equal((await canvasTask(1)).delivery.test.state, 'pass')
+  await deliveryAction({ type: 'review', decision: 'approved' })
+  assert.ok(await waitFor(async () => (await canvasTask(1))?.stage === 'review'))
+  assert.equal((await canvasTask(1)).delivery.review.decision, 'approved')
+  assert.match(git('status','--porcelain'), /M sample.txt/)
+  console.log('OK: diff e teste do commit entregue, revisão e avanço de etapa.')
 } finally {
   if (app) await app.close()
   console.log('Perfil isolado do teste: ' + root)

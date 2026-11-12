@@ -32,15 +32,21 @@ const DEFAULT_COPY = ['.env', '.env.local']
 const TEST_TIMEOUT_MS = 30 * 60 * 1000
 const TEST_OUTPUT_LIMIT = 20000
 
+export function parseProjectConfig(content: string, strict = false): ProjectConfig {
+  const raw = JSON.parse(content.replace(/^﻿/, '')) as Record<string, unknown>
+  if (strict && (!raw || typeof raw !== 'object' || Array.isArray(raw))) throw new Error('Configuração de projeto inválida.')
+  const list = raw.copiar ?? raw.copy
+  const test = raw.teste ?? raw.test
+  if (strict && test !== undefined && typeof test !== 'string') throw new Error('O comando de teste precisa ser um texto.')
+  return {
+    copy: Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [],
+    test: typeof test === 'string' && test.trim() ? test.trim() : undefined
+  }
+}
+
 export function readProjectConfig(repo: string): ProjectConfig {
   try {
-    const raw = JSON.parse(readFileSync(join(repo, CONFIG_FILE), 'utf8').replace(/^﻿/, '')) as Record<string, unknown>
-    const list = raw.copiar ?? raw.copy
-    const test = raw.teste ?? raw.test
-    return {
-      copy: Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [],
-      test: typeof test === 'string' && test.trim() ? test.trim() : undefined
-    }
+    return parseProjectConfig(readFileSync(join(repo, CONFIG_FILE), 'utf8'))
   } catch {
     return { copy: [] }
   }

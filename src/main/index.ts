@@ -31,6 +31,8 @@ import {
   type RaceRequest,
   type SetupItemId,
   type BoardAction,
+  type DeliveryAction,
+  type TerminalNodeData,
   type ExecutionRequest,
   type GeneratorRun,
   type ImageSetupChoice,
@@ -126,6 +128,11 @@ const send = (channel: string, ...args: unknown[]): void => {
 
 const bus = new AgentBus({
   attentionChanged: scheduleAttention,
+  deliveryFolder: (workspaceId, terminalId) => {
+    const node = peekWorkspace(workspaceId)?.nodes.find((item) => item.id === terminalId && item.type === 'terminal')
+    const data = node?.data as TerminalNodeData | undefined
+    return data && (!data.host || data.host.type === 'local') ? data.cwd : undefined
+  },
   guardResolved: (id) => send(IPC.guardResolved, id),
   activity: (a) => send(IPC.busActivity, a),
   noteAppend: (n) => send(IPC.noteAppend, n),
@@ -197,7 +204,7 @@ function showMainWindow(): void {
 const background = new BackgroundWindow(() => mainWindow, showMainWindow, () => {
   const sessions = ptys?.list() ?? []
   const shells = sessions.filter((s) => s.kind === 'shell').length
-  const otherWork = isSetupRunning() || comfySetup.running || generators.isBusy() || Boolean(floorTools?.hasRunningTests())
+  const otherWork = isSetupRunning() || comfySetup.running || generators.isBusy() || Boolean(floorTools?.hasRunningTests()) || bus.hasDeliveryTests()
   return { agents: sessions.length - shells, shells, otherWork }
 }, () => app.quit(), openAttention)
 
@@ -610,6 +617,10 @@ function registerIpc(): void {
   handleIpc(IPC.executionStart, (_e, workspaceId: string, boardId: string, executionId: string) => {
     bus.startExecution(workspaceId, boardId, executionId)
   })
+
+  handleIpc(IPC.taskDelivery, (_e, workspaceId: string, boardId: string, taskId: number, action: DeliveryAction) =>
+    bus.taskDelivery(workspaceId, boardId, taskId, action)
+  )
 
   // Equipes salvas pela pessoa
   handleIpc(IPC.teamsList, () => loadTeams())

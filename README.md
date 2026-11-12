@@ -107,6 +107,14 @@ dependente recebe o resumo das entregas anteriores após a conclusão de todas a
 Se uma tarefa voltar com erro, o quadro mantém o motivo e permite reenviar em uma nova tentativa.
 O cartão principal mostra o progresso e conclui junto com a última tarefa.
 
+No cartão de uma tarefa de código, marque **Exigir commit e revisão** ou use **Registrar entrega Git**
+para enviar um commit de um terminal local. Agentes também podem usar
+`spacepart tarefa pronta <nº> "<resumo>" --commit <hash completo>`, com `--base` opcional para
+entregas de vários commits. O cartão vincula o diff e a aprovação à versão entregue. Se o commit
+configura `teste` no `.codingparty.json`, confirme o comando mostrado no cartão e rode o teste para poder
+aprovar. O teste roda numa worktree temporária do commit entregue. As dependências só são liberadas
+quando a etapa termina. A Central mostra entregas que aguardam sua revisão.
+
 Para conferir a Regência, o pedido direto, os rascunhos e o plano paralelo com agentes simulados,
 execute o build e depois rode o teste no Windows:
 

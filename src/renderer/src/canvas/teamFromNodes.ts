@@ -82,7 +82,8 @@ export function teamFromNodes(
   const executionPlan = steps.length && steps.every((task) => task.assignee && agentKeys.has(task.assignee))
     ? steps.map((task) => ({
         key: 'step-' + task.id, title: task.title, detail: task.detail, assignee: agentKeys.get(task.assignee!)!,
-        dependsOn: task.planStep!.dependsOn.map((dependency) => 'step-' + dependency)
+        dependsOn: task.planStep!.dependsOn.map((dependency) => 'step-' + dependency),
+        ...(task.requiredDeliveryStage ? { requireGit: true } : {})
       }))
     : undefined
   return { id: 'eq-' + crypto.randomUUID().slice(0, 8), name, description, members, extras, links,

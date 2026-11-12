@@ -884,13 +884,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   // As tarefas mudam no bus (agentes e ações da interface); aqui só se atualiza o que aparece
-  applyBoardUpdate({ workspaceId, boardId, data }) {
+  applyBoardUpdate({ workspaceId, boardId, data, restoreStages }) {
     const board = get().nodes.find((n): n is BoardFlowNode => n.id === boardId && n.type === 'board')
     if (!board) return
     const previous = new Map(board.data.tasks.map((task) => [task.id, task]))
     set({
       nodes: get().nodes.map((n) =>
-        n.id === boardId && n.type === 'board' ? ({ ...n, data: { ...n.data, tasks: data.tasks, nextId: data.nextId } } as AppNode) : n
+        n.id === boardId && n.type === 'board' ? ({ ...n, data: { ...n.data, tasks: data.tasks, nextId: data.nextId, ...(restoreStages ? { stages: data.stages } : {}) } } as AppNode) : n
       )
     })
     if (!motionOn() || document.hidden || get().dashboardOpen || get().mesa) return

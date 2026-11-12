@@ -1,5 +1,5 @@
 import { pendingDependencies, planTasks } from '@shared/execution-plan'
-import { TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
+import { pendingGitDelivery, TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 
 // Quadro de tarefas: as colunas são as etapas do fluxo. Funções puras sobre os dados do quadro;
 // quem entrega as tarefas aos responsáveis é o AgentBus.
@@ -83,6 +83,13 @@ export function lastNote(task: BoardTask): string | undefined {
 
 export function boardAttention(workspaceId: string, boardId: string, board: BoardNodeData): AttentionItem[] {
   return board.tasks.flatMap((task): AttentionItem[] => {
+    const review = pendingGitDelivery(task)
+    if (review) return [{
+      id: workspaceId + ':' + boardId + ':' + task.id,
+      workspaceId, nodeId: boardId, taskId: task.id, kind: 'review',
+      title: '#' + task.id + ' ' + task.title,
+      detail: board.title + ' · Revisar commit ' + review.commit.slice(0, 12), since: review.at
+    }]
     const uncertain = task.attempt?.state === 'uncertain'
     if (!uncertain && (!task.returned || task.attempt?.state === 'accepted')) return []
     const stage = board.stages.find((step) => step.id === task.stage)?.name ?? 'Etapa atual'
@@ -124,6 +131,12 @@ export function describeTask(board: BoardNodeData, task: BoardTask, titleOf: (id
   if (task.execution && !task.execution.startedAt) lines.push('Execução em rascunho, aguarda início pela pessoa.')
   if (task.detail) lines.push('Detalhe: ' + task.detail)
   if (task.execution?.criteria) lines.push('Critérios de aceite: ' + task.execution.criteria)
+  if (task.requiredDeliveryStage === task.stage) lines.push('Esta etapa exige entrega Git.')
+  if (task.delivery) {
+    const delivery = task.delivery
+    const status = delivery.review?.decision === 'approved' ? 'aprovada' : delivery.review?.decision === 'rejected' ? 'devolvida' : 'em revisão'
+    lines.push('Entrega Git ' + delivery.commit + ' (' + status + ')')
+  }
   if (task.execution?.mode === 'automatic') {
     const steps = planTasks(board, task.execution.id)
     lines.push('Tarefas: ' + steps.map((step) => '#' + step.id + ' ' + step.title).join(', '))

@@ -151,6 +151,10 @@ export function AutomaticPlanFields({ setup, onChange }: {
                 </select>
               </label>
             </div>
+            <label className="delivery-card__require">
+              <input type="checkbox" checked={step.requireGit === true} onChange={(event) => updateStep(step.key, { requireGit: event.target.checked })} />
+              Exigir commit e revisão
+            </label>
             <details open={step.dependsOn.length > 0 ? true : undefined}>
               <summary>{step.dependsOn.length ? 'Dependências · ' + step.dependsOn.length : 'Dependências e instruções'}</summary>
               <label className="field">

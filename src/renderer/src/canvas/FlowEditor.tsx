@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { FlowStage } from '@shared/ipc'
-import { AGENT_LABELS } from '@shared/ipc'
+import { AGENT_LABELS, pendingGitDelivery } from '@shared/ipc'
 import { Icon } from '../components/Icon'
 import { useWorkspace, type BoardFlowNode, type TerminalFlowNode } from '../store/workspace'
 
@@ -10,7 +10,7 @@ const newStageId = (): string => `s-${crypto.randomUUID().slice(0, 8)}`
 export function FlowEditor(): React.JSX.Element | null {
   const boardId = useWorkspace((s) => s.flowEditor)
   const board = useWorkspace((s) => s.nodes.find((n): n is BoardFlowNode => n.id === s.flowEditor && n.type === 'board'))
-  if (!boardId || !board || board.data.executionBoard) return null
+  if (!boardId || !board || board.data.executionBoard || board.data.tasks.some(pendingGitDelivery)) return null
   return <FlowForm key={boardId} board={board} />
 }
 

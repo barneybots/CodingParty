@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { pendingDependencies, planTasks } from '@shared/execution-plan'
-import { EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
+import { pendingGitDelivery, EXECUTION_REPORT_LABELS, TASK_ATTEMPT_LABELS, type BoardAction, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
@@ -10,6 +10,7 @@ import { useWorkspace, type BoardFlowNode, type TerminalFlowNode } from '../stor
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
+import { TaskDeliveryPanel } from './TaskDeliveryPanel'
 
 // Tipo arrastado entre colunas (não se mistura com outros arrastos da página)
 const DRAG_TYPE = 'application/x-spacepart-task'
@@ -26,6 +27,7 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
   const terminalOf = (tid?: string): TerminalFlowNode | undefined => terminals.find((t) => t.id === tid)
   const [dragOver, setDragOver] = useState<string | null>(null)
 
+  const canEditFlow = !data.executionBoard && !data.tasks.some(pendingGitDelivery)
   const open = data.tasks.filter((t) => t.stage !== data.stages.at(-1)?.id).length
 
   return (
@@ -39,14 +41,14 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
           {open} {open === 1 ? 'tarefa aberta' : 'tarefas abertas'}
         </span>
         <span className="node-spacer" />
-        {!data.executionBoard && (
+        {canEditFlow && (
           <button className="board-node__flow nodrag" title="Etapas, responsáveis e regras do fluxo" onClick={() => setFlowEditor(id)}>
             <Icon name="flow" size={14} /> Fluxo
           </button>
         )}
         <NodeMenu
           items={[
-            ...(!data.executionBoard ? [{ label: 'Editar o fluxo', icon: 'flow' as const, onClick: () => setFlowEditor(id) }, null] : []),
+            ...(canEditFlow ? [{ label: 'Editar o fluxo', icon: 'flow' as const, onClick: () => setFlowEditor(id) }, null] : []),
             { label: 'Apagar o quadro', icon: 'close', danger: true, onClick: () => window.confirm(`Apagar o quadro "${data.title}" e as tarefas dele?`) && removeNodes([id]) }
           ]}
         />
@@ -126,8 +128,12 @@ function TaskCard({
   const done = board.stages.at(-1)?.id
   const steps = automatic ? planTasks(board, execution.id) : []
   const dependencies = pendingDependencies(board, task)
-  const editable = !automatic && (!task.planStep || task.stage !== done)
-  const canMove = editable && !dependencies.length
+  const review = pendingGitDelivery(task)
+  const rejectedDelivery = task.delivery?.review?.decision === 'rejected' && task.returned
+  const requireGit = task.requiredDeliveryStage === task.stage
+  const editable = !review && !automatic && (!task.planStep || task.stage !== done)
+  const canMove = editable && !dependencies.length && !requireGit && !rejectedDelivery
+  const canRegister = !automatic && task.stage !== done && !draft && !review && !dependencies.length && !rejectedDelivery
   const start = async (): Promise<void> => {
     if (!execution || starting) return
     setStarting(true)
@@ -151,6 +157,8 @@ function TaskCard({
     else if (waitingForUser) deliveryLabel = 'Agente aguarda sua resposta'
     else if (holderStatus === 'working') deliveryLabel = 'Agente ocupado'
   }
+  if (review) deliveryLabel = 'Aguarda revisão Git'
+  else if (requireGit && !deliveryLabel) deliveryLabel = 'Exige entrega Git'
   if (automatic) deliveryLabel = steps.filter((step) => step.stage === done).length + '/' + steps.length + ' tarefas concluídas'
   else if (dependencies.length) deliveryLabel = 'Aguardando ' + dependencies.map((id) => '#' + id).join(', ')
   else if (task.planStep && task.stage !== done && !task.returned) {
@@ -206,7 +214,7 @@ function TaskCard({
             </button>
             {menu && (
               <div className="menu task-card__list">
-                {(task.attempt?.state === 'sent' || task.attempt?.state === 'uncertain' || (task.planStep && task.returned)) && (
+                {(task.attempt?.state === 'sent' || task.attempt?.state === 'uncertain' || (task.planStep && task.returned) || rejectedDelivery) && (
                   <button className="menu__item" onClick={() => {
                     act({ type: 'retry', taskId: task.id })
                     setMenu(false)
@@ -239,7 +247,7 @@ function TaskCard({
                   </button>
                 )}
                 {task.planStep ? (
-                  <button className="menu__item" disabled={dependencies.length > 0} onClick={() => {
+                  <button className="menu__item" disabled={!canMove} onClick={() => {
                     if (done) act({ type: 'move', taskId: task.id, stage: done })
                     setMenu(false)
                   }}>
@@ -276,6 +284,10 @@ function TaskCard({
       {open && (
         <div className="task-card__detail">
           {task.detail && <p>{task.detail}</p>}
+          {(task.delivery || canRegister) && (
+            <TaskDeliveryPanel key={task.delivery?.id ?? task.stage} boardId={boardId} task={task} terminals={terminals}
+              available={canRegister} holder={task.assignee ?? stage.owner} act={act} />
+          )}
           {automatic && (
             <div className="execution-card__plan" onClick={(event) => event.stopPropagation()}>
               <strong>{execution.partitura}</strong>

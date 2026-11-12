@@ -9,7 +9,8 @@ const LABELS: Record<AttentionItem['kind'], string> = {
   permission: 'Permissão',
   waiting: 'Aguarda resposta',
   returned: 'Tarefa devolvida',
-  uncertain: 'Envio incerto'
+  uncertain: 'Envio incerto',
+  review: 'Revisão de entrega'
 }
 
 function age(since: number): string {

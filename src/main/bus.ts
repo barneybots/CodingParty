@@ -8,6 +8,7 @@ import {
   EXECUTION_REPORT_LABELS,
   TASK_ATTEMPT_LABELS,
   modelStyle,
+  pendingGitDelivery,
   type BoardAction,
   type AttentionItem,
   type BoardNodeData,
@@ -19,6 +20,9 @@ import {
   type PtyStatusEvent,
   type BoardUpdate,
   type BusActivity,
+  type DeliveryAction,
+  type DeliveryDiff,
+  type DeliveryTestResult,
   type ExecutionLocation,
   type ExecutionRequest,
   type FlowStage,
@@ -42,6 +46,7 @@ import {
   recordTaskEvent,
   stageIndex
 } from './boards'
+import { captureRevision, DeliveryTests, readDeliveryDiff } from './delivery-git'
 import type { GeneratorManager } from './generators'
 import type { PtyManager } from './pty-manager'
 import { PortalError, type PortalManager } from './portals'
@@ -64,6 +69,7 @@ interface BusEvents {
   noteAppend(n: NoteAppend): void
   boardUpdate(u: BoardUpdate): void
   persistBoard?(u: BoardUpdate): void
+  deliveryFolder?(workspaceId: string, terminalId: string): string | undefined
   bandRequest(r: BandRequest): void
   // Um agente pediu outro agente (spacepart agente novo): a interface cria o nó e responde
   agentRequest(r: AgentRequest): void
@@ -140,6 +146,7 @@ export class AgentBus {
   private checkpoints = new WeakMap<BoardInfo, Pick<BoardNodeData, 'tasks' | 'nextId'>>()
   private server?: net.Server
   private stopped = false
+  private readonly deliveryTests = new DeliveryTests()
   private taskTimer?: ReturnType<typeof setInterval>
   private ptys?: PtyManager
   private portals?: PortalManager
@@ -179,16 +186,18 @@ export class AgentBus {
     const boards = (t.boards ?? []).map((b) => {
       const known = previous?.boards.find((p) => p.id === b.id)
       if (!known) return b
+      const locked = known.executionBoard || known.tasks.some(pendingGitDelivery)
       return { ...b, tasks: known.tasks, nextId: Math.max(known.nextId, b.nextId),
-        ...(known.executionBoard ? { executionBoard: true, stages: known.stages } : {}) }
+        ...(locked ? { executionBoard: known.executionBoard, stages: known.stages } : {}) }
     })
     this.topologies.set(workspaceId, { ...t, boards })
     for (const b of boards) {
       this.checkpoints.set(b, { tasks: structuredClone(b.tasks), nextId: b.nextId })
       // A interface mostra tarefas antigas (workspace reaberto): manda as daqui
       const sent = t.boards?.find((x) => x.id === b.id)
-      if (sent && (sent.nextId !== b.nextId || JSON.stringify(sent.tasks) !== JSON.stringify(b.tasks))) {
-        this.events.boardUpdate({ workspaceId, boardId: b.id, data: b })
+      const restoreStages = Boolean(sent && sent.stages !== b.stages && JSON.stringify(sent.stages) !== JSON.stringify(b.stages))
+      if (sent && (restoreStages || sent.nextId !== b.nextId || JSON.stringify(sent.tasks) !== JSON.stringify(b.tasks))) {
+        this.events.boardUpdate({ workspaceId, boardId: b.id, data: b, restoreStages })
       }
       // Etapa apagada no editor de fluxo: as tarefas dela vão para a primeira
       const first = b.stages[0]
@@ -200,6 +209,11 @@ export class AgentBus {
       }
       const existingBoard = previous?.boards.some((board) => board.id === b.id)
       for (const task of b.tasks) {
+        const test = task.delivery?.test
+        if (!existingBoard && test?.state === 'running') {
+          test.state = 'interrupted'
+          changed = true
+        }
         const attempt = task.attempt
         if (!attempt) continue
         if (attempt.holder !== holderOf(b, task) || attempt.stage !== task.stage) {
@@ -269,6 +283,7 @@ export class AgentBus {
 
   stop(): void {
     this.stopped = true
+    this.deliveryTests.stop()
     clearInterval(this.taskTimer)
     this.server?.close()
   }
@@ -682,13 +697,13 @@ export class AgentBus {
     return ok(chosen.map((b) => describeBoard(b, titleOf)).join('\n\n'))
   }
 
-  private task(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+  private async task(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
     const [action = '', ...rest] = args
     const titleOf = (tid: string): string | undefined => topology.terminals.find((t) => t.id === tid)?.title
     const { boards, readOnly } = this.neighbors(me.id, topology)
     const boardName = this.option(rest, '--quadro')
     const attemptId = this.option(rest, '--tentativa')
-    const words = this.withoutOptions(rest, ['--quadro', '--detalhe', '--etapa', '--tentativa'])
+    const words = this.withoutOptions(rest, ['--quadro', '--detalhe', '--etapa', '--tentativa', '--commit', '--base'])
     const matchesBoard = (b: BoardInfo): boolean => !boardName || b.id === boardName || b.title.toLowerCase() === boardName.toLowerCase()
     const USAGE =
       'Uso: spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>] | pronta <nº> "<resumo>" | ' +
@@ -725,6 +740,8 @@ export class AgentBus {
     // Mexer na tarefa: precisa do quadro ligado (sem ser só leitura) ou estar com a tarefa
     const checkAttempt = (board: BoardInfo, task: BoardTask, planning = false): BusReply | undefined => {
       if (task.execution?.mode === 'automatic') return fail('O progresso desta execução acompanha as tarefas do plano.')
+      if (pendingGitDelivery(task)) return fail('A entrega Git está aguardando revisão.')
+      if (task.delivery?.review?.decision === 'rejected' && task.returned) return fail('A entrega devolvida aguarda uma nova tentativa.')
       if (pendingDependencies(board, task).length) return fail('A tarefa ainda aguarda suas dependências.')
       if (task.planStep && task.returned) return fail('A tarefa devolvida aguarda uma nova tentativa pelo quadro.')
       if (task.execution && !task.execution.startedAt) return fail('A execução ainda está em rascunho.')
@@ -786,6 +803,25 @@ export class AgentBus {
         const rejected = checkAttempt(board, task)
         if (rejected) return rejected
         const summary = words.slice(1).join(' ').trim()
+        const commit = this.option(rest, '--commit')
+        const base = this.option(rest, '--base')
+        if ((rest.includes('--commit') && !commit) || (rest.includes('--base') && !base)) {
+          return fail('Informe o hash completo depois de --commit ou --base.')
+        }
+        if (commit) {
+          const workspaceId = [...this.topologies].find(([, item]) => item === topology)?.[0]
+          if (!workspaceId) return fail('O projeto da tarefa não está disponível.')
+          try {
+            await this.submitDelivery(workspaceId, board.id, task.id, {
+              type: 'submit', terminalId: me.id, summary,
+              commit, base
+            }, me.title, true)
+            return ok('Entrega Git registrada. A tarefa avança depois da aprovação.')
+          } catch (error) {
+            return fail(error instanceof Error ? error.message : String(error))
+          }
+        }
+        if (base || task.requiredDeliveryStage === task.stage) return fail('Esta etapa exige um commit. Use pronta com --commit <hash completo>.')
         const next = nextStage(board, task)
         if (!next) return fail(`A tarefa #${task.id} já está na última etapa (${board.stages.at(-1)?.name}).`)
         moveTask(board, task, next, me.title, summary || 'pronta')
@@ -824,6 +860,7 @@ export class AgentBus {
         const found = locateTask(words[0])
         if (isReply(found)) return found
         const { board, task } = found
+        if (task.requiredDeliveryStage === task.stage) return fail('Esta etapa exige revisão da entrega Git.')
         if (holderOf(board, task)) return fail('Uma tarefa atribuída avança com pronta ou falhou. Para mover manualmente, use o quadro.')
         const rejected = checkAttempt(board, task, true)
         if (rejected) return rejected
@@ -898,6 +935,7 @@ export class AgentBus {
       for (const step of steps) {
         const task = createTask(board, { title: step.title, detail: step.detail, stage }, 'você')
         task.assignee = step.assignee
+        if (step.requireGit) task.requiredDeliveryStage = stage.id
         task.planStep = { executionId: request.id, dependsOn: step.dependsOn.map((dependency) => ids.get(dependency)!) }
       }
       this.boardChanged(board)
@@ -958,7 +996,7 @@ export class AgentBus {
     if (!topology || !board) return
     const who = 'você'
     const task = 'taskId' in action ? findTask(board, action.taskId) : undefined
-    if (task?.execution?.mode === 'automatic') return
+    if (task?.execution?.mode === 'automatic' || (task && pendingGitDelivery(task))) return
     if (task?.planStep && (isLastStage(board, task.stage) || action.type === 'remove')) return
     switch (action.type) {
       case 'create': {
@@ -973,7 +1011,8 @@ export class AgentBus {
       case 'move': {
         const stage = board.stages.find((s) => s.id === action.stage)
         if (!task || !stage || task.stage === stage.id) return
-        if (pendingDependencies(board, task).length ||
+        if (task.requiredDeliveryStage === task.stage ||
+            (task.delivery?.review?.decision === 'rejected' && task.returned) || pendingDependencies(board, task).length ||
             (task.execution && !task.execution.startedAt && isLastStage(board, stage.id))) return
         moveTask(board, task, stage, who)
         break
@@ -985,11 +1024,20 @@ export class AgentBus {
         else delete task.assignee
         task.log.push({ at: Date.now(), who, text: action.terminalId ? `passou para ${topology.terminals.find((t) => t.id === action.terminalId)?.title ?? '?'}` : 'voltou para o responsável da etapa' })
         break
-      case 'retry':
-        if (!task || (!(task.planStep && task.returned) && (!task.attempt || !['sent', 'uncertain'].includes(task.attempt.state)))) return
-        if (task.planStep) delete task.returned
+      case 'require-git':
+        if (!task || isLastStage(board, task.stage)) return
+        if (action.required) task.requiredDeliveryStage = task.stage
+        else delete task.requiredDeliveryStage
+        this.boardChanged(board)
+        return
+      case 'retry': {
+        const rejectedDelivery = task?.delivery?.review?.decision === 'rejected' && task.returned
+        if (!task || (!(task.planStep && task.returned) && !rejectedDelivery &&
+            (!task.attempt || !['sent', 'uncertain'].includes(task.attempt.state)))) return
+        if (task.planStep || rejectedDelivery) delete task.returned
         recordTaskEvent(task, who, 'abriu uma nova tentativa')
         break
+      }
       case 'remove':
         board.tasks = board.tasks.filter((t) => t.id !== action.taskId)
         this.boardChanged(board)
@@ -998,6 +1046,110 @@ export class AgentBus {
     if (task) this.prepareAttempt(topology, board, task)
     this.boardChanged(board)
     if (task) this.notifyTaskFinished(topology, board, task)
+  }
+
+  private deliveryTask(workspaceId: string, boardId: string, taskId: number): { topology: Topology; board: BoardInfo; task: BoardTask } {
+    const topology = this.topologies.get(workspaceId)
+    const board = topology?.boards.find((item) => item.id === boardId)
+    const task = board && findTask(board, taskId)
+    if (!topology || !board || !task) throw new Error('A tarefa da entrega não está disponível.')
+    return { topology, board, task }
+  }
+
+  private async submitDelivery(workspaceId: string, boardId: string, taskId: number,
+    action: Extract<DeliveryAction, { type: 'submit' }>, author: string, fromAgent = false): Promise<void> {
+    const { topology, board, task } = this.deliveryTask(workspaceId, boardId, taskId)
+    if (!nextStage(board, task) || task.execution?.mode === 'automatic' || (task.execution && !task.execution.startedAt) ||
+        pendingDependencies(board, task).length || pendingGitDelivery(task) ||
+        (task.delivery?.review?.decision === 'rejected' && task.returned)) {
+      throw new Error('A tarefa precisa estar liberada e sem uma entrega pendente para registrar o commit.')
+    }
+    const terminal = topology.terminals.find((item) => item.id === action.terminalId)
+    const folder = terminal && !terminal.remote && this.events.deliveryFolder?.(workspaceId, terminal.id)
+    if (!folder) throw new Error('Escolha um terminal local com a pasta do projeto.')
+    const summary = this.executionText(action.summary, 2000, 'resumo') ?? ''
+    const { stage, attempt, delivery } = task
+    const holder = holderOf(board, task)
+    if (fromAgent && holder !== action.terminalId) throw new Error('A tarefa está com outro responsável.')
+    const revision = await captureRevision(folder, this.executionText(action.commit, 64, 'commit'), this.executionText(action.base, 64, 'base'))
+    const live = this.deliveryTask(workspaceId, boardId, taskId)
+    if (this.stopped || live.task !== task || task.stage !== stage || task.attempt?.id !== attempt?.id ||
+        task.delivery !== delivery || holderOf(live.board, task) !== holder ||
+        this.events.deliveryFolder?.(workspaceId, action.terminalId) !== folder) {
+      throw new Error('A tarefa ou a pasta mudou durante o registro. Abra o cartão novamente.')
+    }
+    task.delivery = { id: crypto.randomUUID(), stage, author, at: Date.now(), summary, ...revision }
+    delete task.attempt
+    delete task.returned
+    recordTaskEvent(task, author, 'entrega Git: ' + revision.commit)
+    this.boardChanged(live.board)
+  }
+
+  hasDeliveryTests(): boolean {
+    return this.deliveryTests.running
+  }
+
+  async taskDelivery(workspaceId: string, boardId: string, taskId: number, action: DeliveryAction): Promise<DeliveryDiff | void> {
+    if (action.type === 'submit') return this.submitDelivery(workspaceId, boardId, taskId, action, 'você')
+    const { topology, board, task } = this.deliveryTask(workspaceId, boardId, taskId)
+    const delivery = task.delivery
+    if (!delivery || delivery.id !== action.deliveryId) throw new Error('A revisão da entrega mudou. Abra o cartão novamente.')
+    if (action.type === 'diff') return readDeliveryDiff(delivery)
+    if (!pendingGitDelivery(task)) throw new Error('Esta entrega já foi revisada.')
+    if (delivery.test?.state === 'running') throw new Error('Aguarde o teste desta revisão terminar.')
+
+    if (action.type === 'test') {
+      if (!delivery.testCommand || action.command !== delivery.testCommand) throw new Error('O comando do teste precisa ser o da revisão exibida.')
+      const runId = crypto.randomUUID()
+      delivery.test = { runId, state: 'running', at: Date.now() }
+      this.boardChanged(board)
+      let result: DeliveryTestResult
+      try {
+        result = await this.deliveryTests.run(delivery)
+      } catch (error) {
+        result = { state: 'fail', exitCode: null, output: error instanceof Error ? error.message : String(error) }
+      }
+      const current = this.topologies.get(workspaceId)?.boards.find((item) => item.id === boardId)
+      const live = current && findTask(current, taskId)
+      const receipt = live && pendingGitDelivery(live)
+      if (!this.stopped && current && live && receipt?.id === delivery.id && receipt.test?.runId === runId) {
+        receipt.test = { ...result, runId, at: Date.now() }
+        recordTaskEvent(live, 'CodingParty', (result.state === 'pass' ? 'teste passou: ' : 'teste falhou: ') + receipt.commit)
+        try {
+          this.boardChanged(current)
+        } catch (error) {
+          const restored = findTask(current, taskId)?.delivery
+          if (restored?.test?.runId === runId) {
+            restored.test.state = 'interrupted'
+            this.events.boardUpdate({ workspaceId, boardId, data: current })
+          }
+          throw error
+        }
+      }
+      return
+    }
+
+    if (action.type !== 'review' || (action.decision !== 'approved' && action.decision !== 'rejected')) {
+      throw new Error('Ação de revisão inválida.')
+    }
+    const note = this.executionText(action.note, 2000, 'nota da revisão')
+    const next = nextStage(board, task)
+    if (action.decision === 'approved') {
+      if (delivery.testCommand && delivery.test?.state !== 'pass') throw new Error('O teste do commit entregue precisa passar antes da aprovação.')
+      if (!next) throw new Error('A próxima etapa não está disponível.')
+    } else if (!note) {
+      throw new Error('Informe o motivo da devolução.')
+    }
+    delivery.review = { decision: action.decision, note, at: Date.now(), reviewer: 'você' }
+    recordTaskEvent(task, 'você', (action.decision === 'approved' ? 'aprovou: ' : 'devolveu: ') + delivery.commit + (note ? ' · ' + note : ''))
+    if (action.decision === 'rejected') {
+      task.returned = { at: Date.now(), reason: note! }
+    } else {
+      moveTask(board, task, next!, 'você', delivery.summary || 'entrega Git ' + delivery.commit)
+      this.prepareAttempt(topology, board, task)
+    }
+    this.boardChanged(board)
+    this.notifyTaskFinished(topology, board, task)
   }
 
   private boardChanged(board: BoardInfo, actor?: string, summary?: string): void {
@@ -1038,7 +1190,8 @@ export class AgentBus {
 
   private prepareAttempt(topology: Topology, board: BoardInfo, task: BoardTask): void {
     const holder = holderOf(board, task)
-    if (!holder || isLastStage(board, task.stage) || task.execution?.mode === 'automatic' ||
+    if (!holder || isLastStage(board, task.stage) || task.execution?.mode === 'automatic' || pendingGitDelivery(task) ||
+        (task.delivery?.review?.decision === 'rejected' && task.returned) ||
         (task.execution && !task.execution.startedAt) ||
         (task.planStep && (task.returned || pendingDependencies(board, task).length))) {
       delete task.attempt
@@ -1077,7 +1230,7 @@ export class AgentBus {
       const attempt = task?.attempt
       const stage = board?.stages.find((s) => s.id === task?.stage)
       if (!board || !task || !attempt || !stage || attempt.id !== attemptId || attempt.stage !== stage.id ||
-        attempt.holder !== holderOf(board, task) || pendingDependencies(board, task).length) return
+        attempt.holder !== holderOf(board, task) || pendingGitDelivery(task) || pendingDependencies(board, task).length) return
       return { board, task, attempt, stage }
     }
     const item = current()
@@ -1107,6 +1260,9 @@ export class AgentBus {
       prerequisites.length ? 'Resultados das dependências: ' + prerequisites.join(' | ') : '',
       execution?.criteria ? 'Critérios de aceite da execução: ' + execution.criteria : '',
       report ?? '',
+      task.requiredDeliveryStage === task.stage
+        ? 'Esta etapa exige uma entrega Git. Acrescente --commit <hash completo> e, se necessário, --base <hash completo> ao comando pronta.'
+        : 'Para uma entrega de código, acrescente --commit <hash completo> e, se necessário, --base <hash completo> ao comando pronta.',
       `Confirme com spacepart tarefa assumir ${reference}.`,
       `Ao terminar: spacepart tarefa pronta ${reference} "<resumo curto>". Se não der: spacepart tarefa falhou ${reference} "<motivo>".`
     ].filter(Boolean).join(' ')

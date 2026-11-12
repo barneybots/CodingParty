@@ -674,6 +674,7 @@ export interface ExecutionPlanStep {
   detail?: string
   assignee: string
   dependsOn: string[]
+  requireGit?: boolean
 }
 
 export interface ExecutionRequest {
@@ -693,6 +694,44 @@ export interface ExecutionLocation {
   taskId: number
 }
 
+export interface GitDelivery {
+  id: string
+  stage: string
+  author: string
+  at: number
+  repo: string
+  base: string
+  commit: string
+  summary: string
+  testCommand?: string
+  test?: {
+    runId: string
+    at: number
+    state: 'running' | 'pass' | 'fail' | 'interrupted'
+    exitCode?: number | null
+    output?: string
+  }
+  review?: { decision: 'approved' | 'rejected'; note?: string; at: number; reviewer: string }
+}
+
+export interface DeliveryDiff {
+  stats: string
+  patch: string
+  truncated: boolean
+}
+
+export interface DeliveryTestResult {
+  state: 'pass' | 'fail'
+  exitCode: number | null
+  output: string
+}
+
+export type DeliveryAction =
+  | { type: 'submit'; terminalId: string; commit?: string; base?: string; summary: string }
+  | { type: 'diff'; deliveryId: string }
+  | { type: 'test'; deliveryId: string; command: string }
+  | { type: 'review'; deliveryId: string; decision: 'approved' | 'rejected'; note?: string }
+
 export interface BoardTask {
   id: number
   title: string
@@ -706,7 +745,14 @@ export interface BoardTask {
   attempt?: TaskAttempt
   returned?: { at: number; reason: string }
   execution?: BoardExecution
+  delivery?: GitDelivery
+  requiredDeliveryStage?: string
   planStep?: { executionId: string; dependsOn: number[] }
+}
+
+export function pendingGitDelivery(task: BoardTask): GitDelivery | undefined {
+  const delivery = task.delivery
+  return delivery && delivery.stage === task.stage && !delivery.review ? delivery : undefined
 }
 
 export interface BoardNodeData {
@@ -1171,7 +1217,7 @@ export interface AttentionItem {
   workspaceId: string
   nodeId: string
   taskId?: number
-  kind: 'waiting' | 'permission' | 'returned' | 'uncertain'
+  kind: 'waiting' | 'permission' | 'returned' | 'uncertain' | 'review'
   title: string
   detail: string
   since: number
@@ -1202,6 +1248,7 @@ export interface BandRequest {
 }
 
 export interface BoardUpdate {
+  restoreStages?: boolean
   workspaceId: string
   boardId: string
   data: BoardNodeData
@@ -1212,6 +1259,7 @@ export type BoardAction =
   | { type: 'create'; title: string; detail?: string; stage?: string }
   | { type: 'move'; taskId: number; stage: string }
   | { type: 'assign'; taskId: number; terminalId: string | null }
+  | { type: 'require-git'; taskId: number; required: boolean }
   | { type: 'retry'; taskId: number }
   | { type: 'remove'; taskId: number }
 
@@ -1293,6 +1341,7 @@ export const IPC = {
   boardAction: 'bus:board-action',
   executionCreate: 'bus:execution-create',
   executionStart: 'bus:execution-start',
+  taskDelivery: 'bus:task-delivery',
   bandRequest: 'bus:band-request',
   floorStatus: 'floor:status',
   floorTrust: 'floor:trust',
