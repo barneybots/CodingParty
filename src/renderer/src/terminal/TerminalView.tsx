@@ -284,7 +284,7 @@ export function TerminalView({
         model: latest.current.model,
         cols: term.cols,
         rows: term.rows
-      })
+      }, useWorkspace.getState().topology())
       .then(({ replay, offset }) => {
         if (disposed) return
         if (replay) term.write(replay)

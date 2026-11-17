@@ -49,6 +49,8 @@ export interface SpawnContext {
   remoteInstructions: string
   // Escreve a configuração MCP do terminal e devolve o caminho do arquivo
   mcpConfigFor(terminalId: string): string
+  codexLaunchFor(id: string, executable: string, cwd: string, instructions: string, prompt: string | undefined,
+    bypass: boolean, notify: string | undefined): { file: string; args: string[]; env: Record<string, string> }
   tokenFor(terminalId: string): string
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
@@ -99,6 +101,7 @@ interface Session {
   pendingBriefing?: string
   // Primeira tarefa, digitada quando o agente ficar pronto (a primeira parada depois de abrir)
   pendingPrompt?: string
+  promptWrites?: Promise<boolean>
   promptTimer?: ReturnType<typeof setTimeout>
   // Pasta e se roda no Windows (para achar a conversa do Claude Code e medir o consumo)
   cwd: string
@@ -409,11 +412,6 @@ function localAgentCommand(
     parts.push(...BYPASS_FLAGS[kind]!)
     if (kind === 'kilo') bypassEnv = { KILO_NO_DAEMON: '1' }
   }
-  // Codex: avisa o fim de cada turno (estado exato)
-  if (kind === 'codex') {
-    const notify = codexNotifyOverride(ctx.signalCmd)
-    if (notify) parts.push('-c', psQuote(notify))
-  }
   // Interface mínima do OpenCode (opção nas Configurações)
   if (kind === 'opencode' && ctx.getPrefs().openCodeMini) parts.push('--mini')
   if (kind === 'claude') {
@@ -521,6 +519,14 @@ function launchFor(
   const agent = AGENT_BINARIES[kind]
   switch (host.type) {
     case 'local': {
+      if (kind === 'codex') {
+        const executable = ctx.findExecutable('codex')
+        if (executable) return {
+          ...ctx.codexLaunchFor(id, executable, cwd || os.homedir(), agentBriefing(ctx.agentInstructions, role, ctx),
+            extra.prompt, extra.bypass === true, codexNotifyOverride(ctx.signalCmd)),
+          agentRunning: true, resumed: false, briefed: true, prompted: Boolean(extra.prompt)
+        }
+      }
       const local = localAgentCommand(id, kind, cwd, role, resume, model, ctx, extra)
       return {
         prompted: local.prompted,
@@ -842,10 +848,10 @@ export class PtyManager {
   }
 
   // Espera a pessoa parar de digitar e enviar (ou apagar) o que estava escrevendo
-  private async waitForDraft(id: string): Promise<boolean> {
+  private async waitForDraft(id: string, expiresAt?: number): Promise<boolean> {
     for (;;) {
       const s = this.sessions.get(id)
-      if (!s) return false
+      if (!s || (expiresAt !== undefined && Date.now() >= expiresAt)) return false
       const quiet = Date.now() - s.lastKeyAt
       if (quiet >= TYPING_PAUSE_MS && (s.draft === 0 || quiet >= DRAFT_GIVE_UP_MS)) return true
       await sleep(DRAFT_POLL_MS)
@@ -860,13 +866,13 @@ export class PtyManager {
   }
 
   // Entrada vinda do bus nunca usa o caminho que executa linhas num shell.
-  async submitAgent(id: string, text: string, beforeWrite?: () => boolean): Promise<boolean> {
+  async submitAgent(id: string, text: string, beforeWrite?: () => boolean, expiresAt?: number): Promise<boolean> {
     const s = this.sessions.get(id)
     if (!s?.agentRunning) return false
-    if (beforeWrite ? !this.canDispatchTask(id) : !(await this.waitForDraft(id))) return false
-    if (this.sessions.get(id) !== s || s.waiting || (beforeWrite && !beforeWrite())) return false
+    if (beforeWrite ? !this.canDispatchTask(id) : !(await this.waitForDraft(id, expiresAt))) return false
+    if (this.sessions.get(id) !== s || s.waiting) return false
     const clean = text.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, '')
-    return this.submitPrompt(id, s, clean)
+    return this.submitPrompt(id, s, clean, expiresAt, beforeWrite)
   }
 
   // Envia um texto como se a pessoa tivesse digitado e apertado Enter.
@@ -886,16 +892,30 @@ export class PtyManager {
     await this.submitPrompt(id, s, text)
   }
 
-  private async submitPrompt(id: string, s: Session, text: string): Promise<boolean> {
+  private submitPrompt(id: string, s: Session, text: string, expiresAt?: number, beforeWrite?: () => boolean): Promise<boolean> {
+    const pending = (s.promptWrites ?? Promise.resolve(true)).catch(() => false).then(() => {
+      if (this.sessions.get(id) !== s) return false
+      return this.writePrompt(id, s, text, expiresAt, beforeWrite)
+    })
+    s.promptWrites = pending
+    return pending
+  }
+
+  private async writePrompt(id: string, s: Session, text: string, expiresAt?: number, beforeWrite?: () => boolean): Promise<boolean> {
     // Primeira mensagem pelo CodingParty: leva junto as instruções (ver spawn)
     if (s.pendingBriefing) {
       text = `${s.pendingBriefing}\n\n---\n\n${text}`
-      s.pendingBriefing = undefined
     }
-    // Texto com várias linhas vai como colagem (bracketed paste) para não enviar no meio
-    const payload = text.includes('\n') ? `\x1b[200~${text.replace(/\r?\n/g, '\r')}\x1b[201~` : text
+    // O Codex recebe uma colagem completa, seguida de Enter em outra escrita.
+    const codex = s.kind === 'codex'
+    const pasted = codex ? text.replace(/\r\n/g, '\n') : text.replace(/\r?\n/g, '\r')
+    const payload = codex || text.includes('\n') ? `\x1b[200~${pasted}\x1b[201~` : text
+    const delay = codex ? Math.min(2000, 350 + Math.ceil(Buffer.byteLength(text, 'utf8') / 40)) : ENTER_DELAY_MS
+    if (expiresAt !== undefined && Date.now() + delay >= expiresAt) return false
+    if (beforeWrite && (!this.canDispatchTask(id) || !beforeWrite())) return false
     this.write(id, payload)
-    await sleep(ENTER_DELAY_MS)
+    s.pendingBriefing = undefined
+    await sleep(delay)
     if (this.sessions.get(id) !== s) return false
     this.write(id, '\r')
     return true

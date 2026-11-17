@@ -6,8 +6,8 @@ import { rolldown } from 'rolldown'
 
 const mocks = {
   electron: 'export const app={getPath:()=>process.env.CP_GIT_TEST_PROFILE,isPackaged:false}; export const shell={}; export const webContents={}; export const BrowserWindow=class {}',
-  'node-pty': 'export function spawn(){throw Error("PTY is not used in this test")}',
-  '@xterm/headless': 'export class Terminal {}'
+  'node-pty': 'export function spawn(...args){if(globalThis.cpMockPtySpawn)return globalThis.cpMockPtySpawn(...args);throw Error("PTY is not used in this test")}',
+  '@xterm/headless': 'export class Terminal { dispose(){} write(){} resize(){} }'
 }
 
 export async function runFixture(name) {

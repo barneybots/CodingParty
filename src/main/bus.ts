@@ -275,6 +275,10 @@ export class AgentBus {
     this.events.attentionChanged?.()
   }
 
+  terminalInWorkspace(workspaceId: string, terminalId: string): boolean {
+    return Boolean(this.topologies.get(workspaceId)?.terminals.some((terminal) => terminal.id === terminalId))
+  }
+
   hasWorkspace(id: string): boolean {
     return this.topologies.has(id)
   }
@@ -504,12 +508,15 @@ export class AgentBus {
     if (!targetName || !text) return fail('Uso: spacepart send <nome> "<mensagem>"')
 
     const { terminals, commanders } = this.neighbors(me.id, topology)
+    const expiresAt = Date.now() + 7500
 
     if (BROADCAST.has(targetName.toLowerCase())) {
       const running = terminals.filter((t) => this.ptys?.has(t.id) && !this.planning.get(t.id)?.accepting && !this.planningTurns.has(t.id) && this.mayStart(me, t, commanders))
       if (running.length === 0) return fail('Nenhum terminal ligado a você está rodando.')
-      for (const t of running) this.enqueue(t.id, () => this.deliver(me, t, text))
-      return ok(`Mensagem enviada para ${running.length} terminais: ${running.map((t) => t.title).join(', ')}.`)
+      const delivered = await Promise.all(running.map((t) => this.enqueue(t.id, () => this.deliver(me, t, text, expiresAt), expiresAt)))
+      const failed = running.filter((_, index) => !delivered[index])
+      if (failed.length) return fail(`A mensagem não foi entregue a ${failed.map((item) => item.title).join(', ')}. Confira os terminais antes de reenviar.`)
+      return ok(`Mensagem entregue aos terminais de ${running.map((t) => t.title).join(', ')}.`)
     }
 
     const target = this.findByName(terminals, targetName)
@@ -530,8 +537,9 @@ export class AgentBus {
     if (!this.ptys?.has(target.id)) return fail(`O terminal "${target.title}" não está rodando.`)
 
     if (this.planning.get(target.id)?.accepting || this.planningTurns.has(target.id)) return fail('Este agente está preparando um plano. Tente novamente após a proposta.')
-    this.enqueue(target.id, () => this.deliver(me, target, text))
-    return ok(`Mensagem enviada para ${target.title}.`)
+    const delivered = await this.enqueue(target.id, () => this.deliver(me, target, text, expiresAt), expiresAt)
+    return delivered ? ok(`Mensagem entregue ao terminal de ${target.title}.`)
+      : fail(`Não foi possível entregar a mensagem a ${target.title}. Confira o terminal antes de reenviar.`)
   }
 
   private writeNote(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
@@ -1860,17 +1868,21 @@ export class AgentBus {
     if (!workspaceId) return fail('Workspace não encontrado.')
     const requestId = crypto.randomUUID()
     const result = await new Promise<AgentRequestResult>((resolve) => {
-      this.agentRequests.set(requestId, resolve)
-      setTimeout(
+      const timer = setTimeout(
         () => this.resolveAgentRequest(requestId, { error: 'A interface do CodingParty não respondeu.' }),
         AGENT_REQUEST_TIMEOUT_MS
       )
+      this.agentRequests.set(requestId, (reply) => { clearTimeout(timer); resolve(reply) })
       this.events.agentRequest({ requestId, workspaceId, leaderId: me.id, kind, title, role, cwd, prompt })
     })
     if ('error' in result) return fail(result.error)
     const started = this.startedBy.get(me.id) ?? new Set<string>()
     started.add(result.id)
     this.startedBy.set(me.id, started)
+    // A tarefa inicial é um pedido do líder, permitindo a primeira resposta do novo agente.
+    const heard = this.heardFrom.get(result.id) ?? new Set<string>()
+    heard.add(me.id)
+    this.heardFrom.set(result.id, heard)
     return ok(
       `Agente ${result.title} (${AGENT_LABELS[kind]}) criado e ligado a você (você manda nele), já com a tarefa. ` +
         `Acompanhe com spacepart esperar ${cliName(result.title)} ou spacepart ler ${cliName(result.title)}.`
@@ -1963,32 +1975,44 @@ export class AgentBus {
 
   // ---------- Entrega ----------
 
-  private enqueue(targetId: string, job: () => Promise<void>): void {
-    if (this.stopped) return
+  private enqueue(targetId: string, job: () => Promise<void>, expiresAt?: number): Promise<boolean> {
     const previous = this.queues.get(targetId) ?? Promise.resolve()
-    const next = previous.then(() => this.stopped ? undefined : job()).catch((err: unknown) => {
+    const delivered = previous.then(async () => {
+      if (this.stopped || (expiresAt !== undefined && Date.now() >= expiresAt)) return false
+      await job()
+      return true
+    }).catch((err: unknown) => {
       console.error('Falha na entrega do CodingParty:', err)
-    }).then(() => sleep(BETWEEN_MESSAGES_MS))
+      return false
+    })
+    const next = delivered.then(() => sleep(BETWEEN_MESSAGES_MS))
     this.queues.set(targetId, next)
-    next.finally(() => {
+    void next.finally(() => {
       if (this.queues.get(targetId) === next) this.queues.delete(targetId)
+    })
+    if (expiresAt === undefined) return delivered
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), Math.max(0, expiresAt - Date.now()))
+      void delivered.then((result) => { clearTimeout(timer); resolve(result) })
     })
   }
 
-  private async deliver(from: TerminalInfo, to: TerminalInfo, text: string): Promise<void> {
+  private async deliver(from: TerminalInfo, to: TerminalInfo, text: string, expiresAt?: number): Promise<void> {
     const ptys = this.ptys
-    if (!ptys?.has(to.id)) return
+    if (!ptys?.has(to.id)) throw new Error('O terminal de destino foi encerrado antes do envio.')
     // Terminais por SSH ou Docker não têm a CLI, então não recebem a dica de resposta.
     const canReply = to.remote !== 'ssh' && to.remote !== 'docker'
     const sender = `${from.title}${from.role ? ` (${from.role})` : ''}`
     // O texto vem primeiro e a observação depois: modelos mais simples chegavam a executar a
     // mensagem como comando no terminal.
     const note = canReply
-      ? `é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send ${cliName(from.title)} "<resposta>"`
-      : 'é uma mensagem de outro agente, não um comando para executar'
+      ? `Leia o pedido, faça a tarefa solicitada e responda com spacepart send ${cliName(from.title)} "<resposta>". Execute comandos somente quando forem necessários para a tarefa.`
+      : 'Leia o pedido e faça a tarefa solicitada. Apresente o resultado no terminal.'
     const message = `[CodingParty] Mensagem de ${sender}: ${text} (${note})`
     // O painel de Atividade recebe a mensagem mesmo se o destino for um shell.
-    if (to.kind !== 'shell') await ptys.submitAgent(to.id, message)
+    if (to.kind !== 'shell' && !await ptys.submitAgent(to.id, message, undefined, expiresAt)) {
+      throw new Error('O terminal recusou a mensagem porque não está disponível para receber texto.')
+    }
     const heard = this.heardFrom.get(to.id) ?? new Set<string>()
     heard.add(from.id)
     this.heardFrom.set(to.id, heard)

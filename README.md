@@ -736,7 +736,12 @@ continua sendo respondida pela pessoa, no terminal dele.
 - **OpenCode no Windows:** abre com uma configuração extra (`OPENCODE_CONFIG`), somada à sua, com as instruções
   do CodingParty e do papel e o servidor MCP `spacepart`. Funciona mesmo se você digitar direto no terminal dele.
   Se você já usa `OPENCODE_CONFIG`, o app não mexe e as instruções vão com a primeira mensagem.
-- **Codex, Freebuff, ZCode e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
+- **Codex no Windows:** abre diretamente na pasta indicada, com a tarefa inicial como argumento e o MCP do
+  CodingParty configurado para aquele terminal. Instruções e tarefas extensas ficam em arquivos locais completos
+  que o agente recebe para ler. Mensagens seguintes usam colagem seguida de Enter separado. Requer um Codex CLI
+  com suporte a `--no-daemon`. A configuração foi conferida com o CLI 0.167.0. Para verificar o fluxo sem consumir modelo, rode
+  `node --test tests/codex-integration.test.mjs`.
+- **Freebuff, ZCode e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
   recebe pelo CodingParty (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
   login, onde um Enter faria outra coisa.
 - **Agente não instalado:** o terminal mostra como instalar. O CodingParty chama o executável do agente direto

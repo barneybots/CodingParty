@@ -548,7 +548,17 @@ function registerIpc(): void {
   })
 
   // Terminais
-  handleIpc(IPC.ptySpawn, (_e, opts: PtySpawnOptions) => ptys.spawn(opts))
+  handleIpc(IPC.ptySpawn, (_e, opts: PtySpawnOptions, topology?: Topology) => {
+    if (topology) {
+      if (!topology.terminals.some((terminal) => terminal.id === opts.id && terminal.kind === opts.kind)) {
+        throw new Error('O terminal precisa estar no canvas antes de iniciar.')
+      }
+      bus.setTopology(opts.workspaceId, topology)
+      savedAttention.delete(opts.workspaceId)
+    }
+    if (!bus.terminalInWorkspace(opts.workspaceId, opts.id)) throw new Error('O terminal ainda não foi registrado neste projeto.')
+    return ptys.spawn(opts)
+  })
   onIpc(IPC.ptyWrite, (_e, id: string, data: string) => ptys.userWrite(id, data))
   handleIpc(IPC.ptySubmit, (_e, id: string, text: string) => ptys.submit(id, text))
   onIpc(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))

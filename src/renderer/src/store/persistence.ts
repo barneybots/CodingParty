@@ -205,6 +205,7 @@ function createLedAgent(r: AgentRequest): AgentRequestResult {
   })
   const title = useWorkspace.getState().nodes.find((n) => n.id === id)?.data.title ?? r.title ?? AGENT_LABELS[r.kind]
   useWorkspace.getState().logActivity({ from: leader.id, to: id, kind: 'message', summary: `Novo agente: ${r.prompt}` })
+  pushTopology()
   return { id, title }
 }
 

@@ -109,6 +109,7 @@ function terminalBaseEnv(): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [name, value] of Object.entries(process.env)) {
     if (value === undefined) continue
+    if (/^(SPACEPART_|CODEX_THREAD_ID$|CODEX_INTERNAL_ORIGINATOR_OVERRIDE$)/i.test(name)) continue
     const inheritedSession = /^(CLAUDE|ANTHROPIC_|MCP_)/i.test(name) && !persistent.has(name.toUpperCase())
     if (!inheritedSession) env[name] = value
   }
@@ -276,6 +277,21 @@ export function setupCli(
     agentInstructions: AGENT_INSTRUCTIONS,
     remoteInstructions: REMOTE_INSTRUCTIONS,
     mcpConfigFor,
+    codexLaunchFor(id, executable, cwd, instructions, prompt, bypass, notify) {
+      const mcp = JSON.parse(readFileSync(mcpConfigFor(id), 'utf8')).mcpServers.spacepart
+      const taskFile = prompt ? join(briefingDir, id + '.task.md') : undefined
+      if (taskFile) writeFileSync(taskFile, prompt!, 'utf8')
+      const shellEnv = {
+        SPACEPART_EXE: process.execPath, SPACEPART_CLI: cliScript('spacepart.cjs'),
+        SPACEPART_BUS: bus.pipePath, SPACEPART_TOKEN: bus.tokenFor(id), SPACEPART_TERMINAL_ID: id,
+        SPACEPART_AGENT_KIND: 'codex', [pathKey]: terminalPath
+      }
+      const file = join(mcpDir, id + '.codex.json')
+      writeFileSync(file, JSON.stringify({
+        executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify
+      }), 'utf8')
+      return { file: process.execPath, args: [cliScript('codex-launch.cjs'), file], env: { ELECTRON_RUN_AS_NODE: '1' } }
+    },
     tokenFor: (id) => bus.tokenFor(id),
     openCodeConfigFor,
     briefingFileFor,

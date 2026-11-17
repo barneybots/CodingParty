@@ -69,7 +69,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 
 const api = {
   pty: {
-    spawn: (opts: PtySpawnOptions): Promise<PtySpawnResult> => ipcRenderer.invoke(IPC.ptySpawn, opts),
+    spawn: (opts: PtySpawnOptions, topology?: Topology): Promise<PtySpawnResult> => ipcRenderer.invoke(IPC.ptySpawn, opts, topology),
     write: (id: string, data: string): void => ipcRenderer.send(IPC.ptyWrite, id, data),
     // Digita o texto e aperta Enter (com colagem segura para textos de várias linhas)
     submit: (id: string, text: string): Promise<void> => ipcRenderer.invoke(IPC.ptySubmit, id, text),
