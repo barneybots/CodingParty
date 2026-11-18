@@ -7,6 +7,7 @@ import {
   type SetupCheck,
   type AgentRequest,
   type AgentRequestResult,
+  type WindowAsk,
   type AgentUpdate,
   type FloorStatusMap,
   type RaceRequest,
@@ -228,7 +229,10 @@ const api = {
   // Botões da janela (minimizar, maximizar, fechar), desenhados pela própria barra de título
   window: {
     control: (action: 'minimize' | 'maximize' | 'close' | 'state' | 'quit'): Promise<boolean> => ipcRenderer.invoke(IPC.windowControl, action),
-    onMaximized: (cb: (maximized: boolean) => void): (() => void) => subscribe(IPC.windowMaximized, cb)
+    onMaximized: (cb: (maximized: boolean) => void): (() => void) => subscribe(IPC.windowMaximized, cb),
+    // Pergunta de fechar: a interface mostra e devolve o índice do botão escolhido
+    onAsk: (cb: (ask: WindowAsk) => void): (() => void) => subscribe(IPC.windowAsk, cb),
+    askDone: (requestId: string, choice: number): void => ipcRenderer.send(IPC.windowAskDone, requestId, choice)
   },
 
   portal: {

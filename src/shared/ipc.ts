@@ -1317,6 +1317,17 @@ export interface AgentRequest {
 }
 
 
+// Pergunta do processo principal (fechar, sair) mostrada como diálogo do próprio app
+export interface WindowAsk {
+  requestId: string
+  title: string
+  message: string
+  detail?: string
+  buttons: string[]
+  defaultId: number
+  cancelId: number
+}
+
 export type AgentRequestResult = { id: string; title: string } | { error: string }
 
 // Um agente pediu uma banda (spacepart banda): a interface cria
@@ -1454,6 +1465,8 @@ export const IPC = {
   logError: 'log:error',
   appReady: 'app:ready',
   windowControl: 'window:control',
+  windowAsk: 'window:ask',
+  windowAskDone: 'window:ask-done',
   windowMaximized: 'window:maximized',
   secondBrainCheck: 'brain:check',
   brainRecent: 'brain:recent',

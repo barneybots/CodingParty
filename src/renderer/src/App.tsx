@@ -19,6 +19,7 @@ import { PromptsDialog } from './dialogs/PromptsDialog'
 import { RolesDialog } from './dialogs/RolesDialog'
 import { RoutinesDialog } from './dialogs/RoutinesDialog'
 import { SettingsDialog } from './dialogs/SettingsDialog'
+import { WindowAskDialog } from './dialogs/WindowAskDialog'
 import { useWorkspace } from './store/workspace'
 
 export function App(): React.JSX.Element {
@@ -120,6 +121,7 @@ export function App(): React.JSX.Element {
       <ImageSetupDialog />
       <OnboardingDialog />
       <SetupRunDialog />
+      <WindowAskDialog />
     </div>
   )
 }

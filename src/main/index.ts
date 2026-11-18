@@ -218,6 +218,24 @@ const background = new BackgroundWindow(() => mainWindow, showMainWindow, () => 
   return { agents: sessions.length - shells, shells, otherWork }
 }, () => app.quit(), openAttention)
 
+// A pergunta de fechar aparece como diálogo do app. Se a interface não confirmar que mostrou em
+// 3 s (travada ou carregando), volta para a caixa do Windows.
+const pendingAsks = new Map<string, { shown: boolean; resolve: (choice: number | undefined) => void }>()
+background.askInApp = (options) => new Promise((resolve) => {
+  const win = mainWindow
+  if (!win || win.isDestroyed() || win.webContents.isLoading() || win.webContents.isCrashed()) return resolve(undefined)
+  const requestId = crypto.randomUUID()
+  const entry = { shown: false, resolve }
+  pendingAsks.set(requestId, entry)
+  setTimeout(() => {
+    if (pendingAsks.get(requestId) === entry && !entry.shown) {
+      pendingAsks.delete(requestId)
+      resolve(undefined)
+    }
+  }, 3000)
+  send(IPC.windowAsk, { requestId, ...options })
+})
+
 function openAttention(): void {
   showMainWindow()
   send(IPC.attentionOpen)
@@ -523,6 +541,17 @@ function registerIpc(): void {
     if (typeof path === 'string' && existsSync(path) && statSync(path).isDirectory()) shell.openPath(path)
   })
   onIpc(IPC.appReady, () => revealMain?.())
+  // -1: a interface mostrou a pergunta; >= 0: botão escolhido
+  onIpc(IPC.windowAskDone, (_e, requestId: string, choice: number) => {
+    const entry = pendingAsks.get(requestId)
+    if (!entry || typeof choice !== 'number') return
+    if (choice < 0) {
+      entry.shown = true
+      return
+    }
+    pendingAsks.delete(requestId)
+    entry.resolve(choice)
+  })
   // Devolve se a janela ficou maximizada (o ícone do botão do meio muda)
   handleIpc(IPC.windowControl, (e, action: 'minimize' | 'maximize' | 'close' | 'state' | 'quit') => {
     const win = BrowserWindow.fromWebContents(e.sender)

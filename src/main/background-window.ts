@@ -13,6 +13,8 @@ export class BackgroundWindow {
   private tray?: Tray
   private attentionCount = 0
   private asking = false
+  // Mostra a pergunta no próprio app; undefined quando a interface não pode mostrar
+  askInApp?: (options: { title: string; message: string; detail?: string; buttons: string[]; defaultId: number; cancelId: number }) => Promise<number | undefined>
 
   constructor(
     private readonly getWindow: () => BrowserWindow | null,
@@ -128,6 +130,13 @@ export class BackgroundWindow {
     this.asking = true
     try {
       const win = this.getWindow()
+      if (win?.isVisible() && this.askInApp) {
+        const choice = await this.askInApp({
+          title: options.title ?? 'CodingParty', message: options.message, detail: options.detail,
+          buttons: options.buttons ?? ['OK'], defaultId: options.defaultId ?? 0, cancelId: options.cancelId ?? 0
+        })
+        if (choice !== undefined) return choice
+      }
       const result = win?.isVisible() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
       return result.response
     } catch (err) {
