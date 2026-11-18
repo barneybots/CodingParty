@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
@@ -286,11 +287,19 @@ export function setupCli(
         SPACEPART_BUS: bus.pipePath, SPACEPART_TOKEN: bus.tokenFor(id), SPACEPART_TERMINAL_ID: id,
         SPACEPART_AGENT_KIND: 'codex', [pathKey]: terminalPath
       }
-      const file = join(mcpDir, id + '.codex.json')
-      writeFileSync(file, JSON.stringify({
-        executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify
-      }), 'utf8')
-      return { file: process.execPath, args: [cliScript('codex-launch.cjs'), file], env: { ELECTRON_RUN_AS_NODE: '1' } }
+      const config = { executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify }
+      writeFileSync(join(mcpDir, id + '.codex.json'), JSON.stringify(config), 'utf8')
+      // O terminal abre o codex.exe direto. Passar por um script rodando no próprio app
+      // (ELECTRON_RUN_AS_NODE) deixava o Codex sem o terminal: ele fechava na hora, com código 1
+      // e sem mensagem.
+      try {
+        const launcher = cliScript('codex-launch.cjs')
+        const { nativeExecutable, launchArguments } = createRequire(launcher)(launcher)
+        return { file: nativeExecutable(executable), args: launchArguments(config), env: {} }
+      } catch (err) {
+        console.error('Codex: abrindo pelo PowerShell porque o executável nativo não foi encontrado:', err)
+        return undefined
+      }
     },
     tokenFor: (id) => bus.tokenFor(id),
     openCodeConfigFor,

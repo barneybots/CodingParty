@@ -25,8 +25,13 @@ function request(cmd, args, timeoutMs = TIMEOUT_MS) {
     socket.setEncoding('utf8')
     socket.on('connect', () => socket.write(JSON.stringify({ token, from, cmd, args }) + '\n'))
     socket.on('data', (chunk) => (response += chunk))
-    socket.on('error', () => {
+    socket.on('error', (err) => {
       clearTimeout(timer)
+      // A sandbox do Codex no Windows bloqueia a conexão com o app (EPERM); com o app fechado o erro é ENOENT.
+      if (err && (err.code === 'EPERM' || err.code === 'EACCES')) {
+        return reject(new BusError('a área protegida (sandbox) do agente bloqueou a conexão com o CodingParty. ' +
+          'Use as ferramentas MCP spacepart_* (por exemplo spacepart_send e spacepart_whoami), que funcionam fora dela.'))
+      }
       reject(new BusError('não foi possível falar com o CodingParty. O app está aberto?'))
     })
     socket.on('end', () => {

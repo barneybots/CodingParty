@@ -50,7 +50,7 @@ export interface SpawnContext {
   // Escreve a configuração MCP do terminal e devolve o caminho do arquivo
   mcpConfigFor(terminalId: string): string
   codexLaunchFor(id: string, executable: string, cwd: string, instructions: string, prompt: string | undefined,
-    bypass: boolean, notify: string | undefined): { file: string; args: string[]; env: Record<string, string> }
+    bypass: boolean, notify: string | undefined): { file: string; args: string[]; env: Record<string, string> } | undefined
   tokenFor(terminalId: string): string
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
@@ -521,11 +521,9 @@ function launchFor(
     case 'local': {
       if (kind === 'codex') {
         const executable = ctx.findExecutable('codex')
-        if (executable) return {
-          ...ctx.codexLaunchFor(id, executable, cwd || os.homedir(), agentBriefing(ctx.agentInstructions, role, ctx),
-            extra.prompt, extra.bypass === true, codexNotifyOverride(ctx.signalCmd)),
-          agentRunning: true, resumed: false, briefed: true, prompted: Boolean(extra.prompt)
-        }
+        const codex = executable && ctx.codexLaunchFor(id, executable, cwd || os.homedir(),
+          agentBriefing(ctx.agentInstructions, role, ctx), extra.prompt, extra.bypass === true, codexNotifyOverride(ctx.signalCmd))
+        if (codex) return { ...codex, agentRunning: true, resumed: false, briefed: true, prompted: Boolean(extra.prompt) }
       }
       const local = localAgentCommand(id, kind, cwd, role, resume, model, ctx, extra)
       return {
