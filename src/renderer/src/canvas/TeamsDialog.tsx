@@ -9,6 +9,7 @@ import { fitAll, viewportCenter } from './actions'
 import { buildTeam, savedTemplate, TEAMS, type MemberChoice, type TeamTemplate } from './teams'
 import { GALLERY } from './partituras'
 import { openPartituraFile } from './PartituraDialogs'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 const KINDS: AgentKind[] = AI_AGENTS
 
@@ -50,7 +51,7 @@ function TeamsForm(): React.JSX.Element {
     setChoices(initialChoices(t, defaultKind, roles))
   }
   const removeSaved = async (t: TeamTemplate): Promise<void> => {
-    if (!window.confirm(`Apagar a equipe salva "${t.name}"?`)) return
+    if (!(await askConfirm({ title: `Apagar a equipe salva "${t.name}"?`, confirm: 'Apagar equipe', danger: true, icon: 'team' }))) return
     setSaved(await window.spacepart.teams.remove(t.id))
     if (templateId === t.id) pickTemplate(TEAMS[1])
   }

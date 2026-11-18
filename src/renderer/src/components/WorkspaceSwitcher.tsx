@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../store/workspace'
 import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace, unloadWorkspace } from '../store/persistence'
 import { Icon } from './Icon'
+import { askConfirm, showAlert } from '../dialogs/ConfirmDialog'
 
 // Nome do workspace na barra de título; clicar abre a lista para trocar, criar, renomear ou apagar.
 export function WorkspaceSwitcher(): React.JSX.Element {
@@ -34,14 +35,14 @@ export function WorkspaceSwitcher(): React.JSX.Element {
   }
 
   const remove = async (id: string, wsName: string, isFloor: boolean): Promise<void> => {
-    if (!window.confirm(`Apagar o workspace "${wsName}"? Os terminais dele serão encerrados e o arquivo vai para a Lixeira.`)) return
+    if (!(await askConfirm({ title: `Apagar o workspace "${wsName}"?`, message: 'Os terminais dele serão encerrados e o arquivo vai para a Lixeira.', confirm: 'Apagar workspace', danger: true }))) return
     // Num andar, pergunta também pelas worktrees (as branches ficam, podem ter trabalho para juntar)
     const removeWorktrees =
       isFloor &&
-      window.confirm('Remover também as pastas das git worktrees deste andar? As branches continuam no repositório.')
+      (await askConfirm({ title: 'Remover também as pastas das worktrees?', message: 'As pastas das git worktrees deste andar serão apagadas. As branches continuam no repositório.', confirm: 'Remover pastas', cancel: 'Manter pastas', danger: true, icon: 'tree' }))
     const failures = await deleteWorkspace(id, removeWorktrees)
     if (failures.length) {
-      window.alert(`Algumas worktrees não foram removidas (talvez tenham mudanças não commitadas):\n\n${failures.join('\n')}`)
+      await showAlert('Algumas worktrees não foram removidas', `Talvez tenham mudanças não commitadas.\n\n${failures.join('\n')}`)
     }
   }
 

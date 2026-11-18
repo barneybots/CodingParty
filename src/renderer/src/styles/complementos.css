@@ -714,3 +714,39 @@
 .button--danger:hover {
   filter: brightness(1.1);
 }
+
+/* Confirmações e avisos do app (no lugar de window.confirm e window.alert) */
+.app-confirm {
+  animation: app-confirm-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+.app-confirm--danger .window-ask__icon {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.app-confirm .window-ask__message {
+  line-height: 1.5;
+}
+
+.app-confirm__list {
+  margin-top: 10px;
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@keyframes app-confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-confirm {
+    animation: none;
+  }
+}

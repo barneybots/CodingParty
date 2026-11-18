@@ -92,8 +92,8 @@ export function SelectionBar(): React.JSX.Element | null {
   const colorable = selected.filter((n) => n.type === 'frame' || n.type === 'note')
   const single = selected.length === 1 ? selected[0] : null
   const loose = selected.filter((n) => n.type !== 'frame')
-  const remove = (): void => {
-    if (confirmRemove(ids)) ws.removeNodes(ids)
+  const remove = async (): Promise<void> => {
+    if (await confirmRemove(ids)) ws.removeNodes(ids)
   }
   const label =
     selected.length === 1

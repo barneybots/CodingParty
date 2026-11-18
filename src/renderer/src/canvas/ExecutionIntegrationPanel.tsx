@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ExecutionIntegration, ExecutionIntegrationAction } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 export function ExecutionIntegrationPanel({ boardId, taskId, integration }: {
   boardId: string
@@ -17,7 +18,7 @@ export function ExecutionIntegrationPanel({ boardId, taskId, integration }: {
 
   async function update(action: ExecutionIntegrationAction): Promise<void> {
     if (running) return
-    if (action.type === 'land' && !window.confirm('Integrar o commit testado na branch ' + integration?.branch + '?')) return
+    if (action.type === 'land' && !(await askConfirm({ title: `Integrar na branch ${integration?.branch ?? ''}?`, message: 'O commit testado da combinação avança essa branch.', confirm: 'Integrar', icon: 'land' }))) return
     setBusy(true)
     setError('')
     try {

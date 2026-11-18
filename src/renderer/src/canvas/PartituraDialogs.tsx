@@ -9,6 +9,7 @@ import { fitAll, nodesInsideGroup, viewportCenter } from './actions'
 import { applyRolePlan, parsePartitura, planRoles, toPartitura } from './partituras'
 import { teamFromNodes } from './teamFromNodes'
 import { buildTeam, savedTemplate } from './teams'
+import { showAlert } from '../dialogs/ConfirmDialog'
 
 // ---------- Exportar ----------
 
@@ -249,7 +250,7 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
 // Abre o diálogo de importação a partir do texto de um arquivo (ou avisa o problema)
 export function startImport(text: string, path?: string): void {
   const r = parsePartitura(text)
-  if ('error' in r) window.alert(`Não deu para abrir a partitura: ${r.error}.`)
+  if ('error' in r) void showAlert('Não deu para abrir a partitura', `${r.error}.`)
   else useWorkspace.getState().setPartituraImport({ partitura: r.partitura, path })
 }
 

@@ -107,12 +107,23 @@ function step(from: Snapshot[], to: Snapshot[]): boolean {
   const snap = from.at(-1)
   if (!snap) return false
   const gone = goneIn(snap)
-  if (!confirmRemove(gone)) return false
-  from.pop()
-  const { nodes, edges } = useWorkspace.getState()
-  to.push({ nodes, edges })
-  apply(snap, gone)
-  return true
+  const go = (): void => {
+    from.pop()
+    const { nodes, edges } = useWorkspace.getState()
+    to.push({ nodes, edges })
+    apply(snap, gone)
+  }
+  const ok = confirmRemove(gone)
+  if (ok === true) {
+    go()
+    return true
+  }
+  if (ok === false) return false
+  // Fecharia terminais: aplica depois da confirmação, se nada mudou nesse meio-tempo
+  void ok.then((yes) => {
+    if (yes && from.at(-1) === snap) go()
+  })
+  return false
 }
 
 export const undo = (): boolean => step(past, future)

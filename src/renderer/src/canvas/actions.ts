@@ -1,6 +1,7 @@
 import type { ReactFlowInstance, XYPosition } from '@xyflow/react'
 import { bandOf, nodeSize, useWorkspace, type AppNode } from '../store/workspace'
 import { motionOn, travelDuration } from '../motion'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 const ZOOM_DURATION_MS = 300
 
@@ -110,14 +111,15 @@ export async function addTreeFromPicker(at: XYPosition): Promise<void> {
 }
 
 // Pede confirmação antes de fechar terminais (fechar encerra o agente que está rodando).
-export function confirmRemove(ids: string[]): boolean {
+// Sem terminais na lista responde na hora (true); com terminais, pergunta numa tela do app.
+export function confirmRemove(ids: string[]): boolean | Promise<boolean> {
   const terminals = useWorkspace.getState().nodes.filter((n) => ids.includes(n.id) && n.type === 'terminal')
   if (terminals.length === 0) return true
-  const names = terminals.map((t) => t.data.title).join(', ')
-  return window.confirm(
+  const names = terminals.map((t) => String(t.data.title))
+  return askConfirm(
     terminals.length === 1
-      ? `Fechar o terminal "${names}"? O processo que está rodando nele será encerrado.`
-      : `Fechar ${terminals.length} terminais (${names})? Os processos serão encerrados.`
+      ? { title: `Fechar o terminal "${names[0]}"?`, message: 'O processo que está rodando nele será encerrado.', confirm: 'Fechar terminal', danger: true, icon: 'terminal' }
+      : { title: `Fechar ${terminals.length} terminais?`, message: `Os processos que estão rodando neles serão encerrados.\n\n${names.join('\n')}`, confirm: 'Fechar terminais', danger: true, icon: 'terminal' }
   )
 }
 

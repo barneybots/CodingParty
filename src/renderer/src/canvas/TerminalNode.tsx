@@ -14,6 +14,7 @@ import { ModelChip } from './ModelChip'
 import { RoleChip } from './RoleChip'
 import { confirmRemove, focusNode, openFocus } from './actions'
 import { closeMesa } from './MesaView'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 const folderName = (cwd: string): string => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
 
@@ -88,8 +89,8 @@ export const TerminalNode = memo(function TerminalNode({
     setGeneration((g) => g + 1)
   }
 
-  const close = (): void => {
-    if (confirmRemove([id])) removeNodes([id])
+  const close = async (): Promise<void> => {
+    if (await confirmRemove([id])) removeNodes([id])
   }
 
   // Alarga o nó o bastante para as colunas que o agente pede (proporção da largura atual)
@@ -223,8 +224,8 @@ export const TerminalNode = memo(function TerminalNode({
                     {
                       label: data.bypass ? 'Voltar a pedir permissão (reinicia)' : 'Sem pedir permissão: bypass (reinicia)',
                       icon: 'shield' as const,
-                      onClick: () => {
-                        if (!data.bypass && !window.confirm(`Ligar o modo bypass em ${data.title}? Ele vai rodar comandos e editar arquivos sem perguntar.`)) return
+                      onClick: async () => {
+                        if (!data.bypass && !(await askConfirm({ title: `Ligar o modo bypass em ${data.title}?`, message: 'Ele vai rodar comandos e editar arquivos sem perguntar. O terminal reinicia.', confirm: 'Ligar bypass', danger: true, icon: 'shield' }))) return
                         useWorkspace.getState().setTerminalBypass(id, !data.bypass)
                         restart()
                       }

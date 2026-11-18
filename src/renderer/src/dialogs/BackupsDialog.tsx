@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { WorkspaceBackup } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 import { restoreBackup } from '../store/persistence'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 export function BackupsDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.backupsDialogOpen)
@@ -26,7 +27,7 @@ function BackupsList(): React.JSX.Element {
 
   const restore = async (b: WorkspaceBackup): Promise<void> => {
     const label = b.name === 'antes-de-voltar' ? 'o estado de antes da última volta' : `a cópia de ${when(b)}`
-    if (!window.confirm(`Voltar "${name}" para ${label}? Terminais que não estão na cópia serão encerrados.`)) return
+    if (!(await askConfirm({ title: `Voltar "${name}" para ${label}?`, message: 'Terminais que não estão na cópia serão encerrados.', confirm: 'Voltar para a cópia', icon: 'history' }))) return
     setBusy(true)
     setError(null)
     try {

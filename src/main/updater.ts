@@ -1,7 +1,8 @@
-import { app, dialog, shell, type BrowserWindow } from 'electron'
+import { app, shell, type BrowserWindow } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
 import { RELEASES_REPO, type UpdateCheck } from '@shared/ipc'
 import { writeLog } from './log'
+import { UpdateWindow, type UpdateSection } from './update-window'
 
 // Atualizações: o app instalado confere, antes de abrir a janela, se há uma versão nova no
 // repositório público de versões (só os instaladores; o código fica privado). Se houver, mostra o
@@ -32,6 +33,7 @@ function notesOf(info: UpdateInfo): string {
     : (info.releaseNotes ?? '')
   // As notas vêm em HTML (GitHub): vira texto simples para a caixa de diálogo
   return raw
+    .replace(/<h\d[^>]*>/gi, '\n## ')
     .replace(/<\/(p|li|h\d)>/gi, '\n')
     .replace(/<li>/gi, '• ')
     .replace(/<[^>]+>/g, '')
@@ -40,7 +42,28 @@ function notesOf(info: UpdateInfo): string {
     .replace(/&gt;/g, '>')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-    .slice(0, 1200)
+}
+
+// Separa as notas em seções pelos títulos (## Novidades, ## Correções…). Os itens são as linhas
+// com marcador; notas sem títulos ficam todas em "O que mudou".
+export function sectionsOf(notes: string | undefined): UpdateSection[] {
+  const sections: UpdateSection[] = []
+  let current: UpdateSection | undefined
+  const kindOf = (title: string): UpdateSection['kind'] =>
+    /corre|arrum|consert|bug|fix/i.test(title) ? 'fix' : /novidad|novo|melhor|chegou/i.test(title) ? 'new' : 'other'
+  for (const raw of (notes ?? '').split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const item = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line)
+    if (item) {
+      if (!current) sections.push((current = { kind: 'new', title: 'O que mudou', items: [] }))
+      current.items.push(item[1].trim())
+    } else {
+      const title = line.replace(/^#+\s*/, '').replace(/:$/, '')
+      sections.push((current = { kind: kindOf(title), title, items: [] }))
+    }
+  }
+  return sections.filter((section) => section.items.length)
 }
 
 function configure(): boolean {
@@ -98,45 +121,41 @@ export async function offerUpdate(
   if (check.state !== 'available') return false
   const portable = isPortable() && !testUrl()
   const answer = process.env.SPACEPART_UPDATE_ANSWER
-  const options = {
-    type: 'info' as const,
-    title: 'Atualização do CodingParty',
-    message: `O CodingParty ${check.version} está disponível (você tem o ${app.getVersion()}).`,
-    detail: portable
-      ? 'A versão portátil não se atualiza sozinha: baixe a nova na página de versões.'
-      : `${check.notes ? `O que mudou:\n${check.notes}\n\n` : ''}A atualização leva menos de um minuto e o app reabre sozinho.`,
-    buttons: portable ? ['Abrir a página', 'Depois'] : ['Atualizar agora', 'Depois'],
-    defaultId: 0,
-    cancelId: 1,
-    noLink: true
+  // Tela própria (ver update-window.ts); SPACEPART_UPDATE_ANSWER responde sem mostrar nada
+  const screen = answer
+    ? undefined
+    : new UpdateWindow({ version: check.version ?? '', current: app.getVersion(), sections: sectionsOf(check.notes), portable, parent })
+  const choice = screen ? await screen.next() : answer === 'agora' ? 'agora' : 'depois'
+  writeLog('INFO', `Atualização ${check.version} disponível: ${choice === 'agora' ? 'atualizar agora' : 'depois'}`)
+  if (choice !== 'agora') {
+    screen?.close()
+    return false
   }
-  const choice = answer
-    ? answer === 'agora'
-      ? 0
-      : 1
-    : (parent && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)).response
-  writeLog('INFO', `Atualização ${check.version} disponível: ${choice === 0 ? 'atualizar agora' : 'depois'}`)
-  if (choice !== 0) return false
   if (portable) {
+    screen?.close()
     if (check.url) void shell.openExternal(check.url)
     return false
   }
   try {
-    autoUpdater.on('download-progress', (p) => progress(`Baixando a atualização… ${Math.round(p.percent)}%`))
+    autoUpdater.on('download-progress', (p) => {
+      progress(`Baixando a atualização… ${Math.round(p.percent)}%`)
+      screen?.progress('Baixando a atualização…', p.percent)
+    })
     progress('Baixando a atualização…')
+    screen?.progress('Baixando a atualização…', 0)
     await autoUpdater.downloadUpdate()
     progress('Instalando a atualização…')
+    screen?.progress('Instalando… o CodingParty reabre sozinho em instantes.')
     // Instalador silencioso, e o app reabre no fim
     setImmediate(() => autoUpdater.quitAndInstall(true, true))
     return true
   } catch (err) {
     writeLog('AVISO', 'Falha ao baixar a atualização:', err)
-    await dialog.showMessageBox({
-      type: 'warning',
-      title: 'Atualização do CodingParty',
-      message: 'Não deu para baixar a atualização agora.',
-      detail: `${(err as Error).message}\n\nO CodingParty abre na versão atual; dá para tentar de novo em Configurações → Sobre.`
-    })
+    if (screen) {
+      screen.error(`Não deu para baixar a atualização agora (${(err as Error).message}). O CodingParty abre na versão atual; dá para tentar de novo em Configurações → Sobre.`)
+      await screen.next()
+      screen.close()
+    }
     return false
   }
 }

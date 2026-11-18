@@ -12,6 +12,7 @@ import {
 } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 import { ROLE_PRESETS, type RolePreset } from './rolePresets'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 const KINDS: AgentKind[] = AI_AGENTS
 
@@ -64,15 +65,15 @@ function RolesEditor(): React.JSX.Element {
     update({ permissions: Object.keys(next).length ? next : undefined })
   }
 
-  const remove = (): void => {
-    if (!selected || !window.confirm(`Apagar o papel "${selected.name}"? Terminais com esse papel ficam sem papel.`)) return
+  const remove = async (): Promise<void> => {
+    if (!selected || !(await askConfirm({ title: `Apagar o papel "${selected.name}"?`, message: 'Terminais com esse papel ficam sem papel.', confirm: 'Apagar papel', danger: true }))) return
     const rest = roles.filter((r) => r.id !== selectedId)
     setDraft(rest)
     setSelectedId(rest[0]?.id)
   }
 
   const restoreDefaults = async (): Promise<void> => {
-    if (!window.confirm('Restaurar os papéis padrão? Papéis criados por você continuam na lista.')) return
+    if (!(await askConfirm({ title: 'Restaurar os papéis padrão?', message: 'Papéis criados por você continuam na lista.', confirm: 'Restaurar', icon: 'restart' }))) return
     const defaults = await window.spacepart.roles.defaults()
     const custom = roles.filter((r) => !defaults.some((d) => d.id === r.id))
     setDraft([...defaults, ...custom])

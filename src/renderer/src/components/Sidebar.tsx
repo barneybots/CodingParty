@@ -11,6 +11,7 @@ import { terminalsInside, useWorkspace, type TerminalFlowNode } from '../store/w
 import { AgentGlyph } from './AgentGlyph'
 import { Icon } from './Icon'
 import { Logo } from './Logo'
+import { askConfirm, showAlert } from '../dialogs/ConfirmDialog'
 
 // Barra lateral: os workspaces (trocar, criar, renomear, apagar, andares e cópias) e, embaixo,
 // os agentes do workspace aberto por grupo, com o estado de cada um. Clicar num agente leva até
@@ -106,11 +107,11 @@ function Workspaces({ needle }: { needle: string }): React.JSX.Element {
   }
 
   const remove = async (id: string, name: string, isFloor: boolean): Promise<void> => {
-    if (!window.confirm(`Apagar o workspace "${name}"? Os terminais dele serão encerrados e o arquivo vai para a Lixeira.`)) return
+    if (!(await askConfirm({ title: `Apagar o workspace "${name}"?`, message: 'Os terminais dele serão encerrados e o arquivo vai para a Lixeira.', confirm: 'Apagar workspace', danger: true }))) return
     // Num andar, pergunta também pelas worktrees (as branches ficam, podem ter trabalho para juntar)
-    const removeWorktrees = isFloor && window.confirm('Remover também as pastas das git worktrees deste andar? As branches continuam no repositório.')
+    const removeWorktrees = isFloor && (await askConfirm({ title: 'Remover também as pastas das worktrees?', message: 'As pastas das git worktrees deste andar serão apagadas. As branches continuam no repositório.', confirm: 'Remover pastas', cancel: 'Manter pastas', danger: true, icon: 'tree' }))
     const failures = await deleteWorkspace(id, removeWorktrees)
-    if (failures.length) window.alert(`Algumas worktrees não foram removidas (talvez tenham mudanças não commitadas):\n\n${failures.join('\n')}`)
+    if (failures.length) await showAlert('Algumas worktrees não foram removidas', `Talvez tenham mudanças não commitadas.\n\n${failures.join('\n')}`)
   }
 
   const shown = workspaces.filter((w) => !needle || fold(w.name).includes(needle))

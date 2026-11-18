@@ -13,6 +13,7 @@ import {
 } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 import { resolveTheme } from '../components/theme'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 // Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
 function SecondBrainField({ path, onChange }: { path: string; onChange(path: string): void }): React.JSX.Element {
@@ -594,8 +595,8 @@ function PhoneField(): React.JSX.Element {
                       {label}
                     </label>
                   ))}
-                  <button type="button" className="button" onClick={() => {
-                    if (window.confirm('Revogar o acesso de ' + device.name + '?')) void run(() => window.spacepart.app.phone.device({ type: 'revoke', id: device.id }))
+                  <button type="button" className="button" onClick={async () => {
+                    if (await askConfirm({ title: `Revogar o acesso de ${device.name}?`, message: 'Este celular deixa de ver e controlar o CodingParty. Para voltar, adicione de novo pelo QR code.', confirm: 'Revogar acesso', danger: true, icon: 'shield' })) void run(() => window.spacepart.app.phone.device({ type: 'revoke', id: device.id }))
                   }}>Revogar acesso</button>
                 </fieldset>
               ))}

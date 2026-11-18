@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FloorRepoStatus, FloorStatusMap, FloorTest } from '@shared/ipc'
 import { startCrossReview } from '../store/persistence'
+import { showAlert } from '../dialogs/ConfirmDialog'
 
 // Números de um andar na barra lateral: o que mudou desde que ele nasceu, os arquivos que outro
 // andar também mexe (conflito à vista antes de aterrissar), o teste do projeto e a revisão cruzada.
@@ -80,7 +81,7 @@ export function FloorStats({ repos, current }: { repos?: FloorRepoStatus[]; curr
             setReviewing(true)
             const id = await startCrossReview(repos)
             setReviewing(false)
-            if (!id) window.alert('Não deu para começar a revisão: falta um agente instalado ou o commit base deste andar.')
+            if (!id) void showAlert('Não deu para começar a revisão', 'Falta um agente instalado ou o commit base deste andar.')
           }}
         >
           Revisar
@@ -116,7 +117,7 @@ function FloorTestDialog({ repo, test, close }: { repo: string; test: FloorTest;
               className="button button--left button--primary"
               onClick={async () => {
                 if (await window.spacepart.floor.trust(repo, test.command)) setTrusted(true)
-                else window.alert('O comando mudou no .codingparty.json. Feche e abra de novo para ver o atual.')
+                else void showAlert('O comando mudou', 'O .codingparty.json tem um comando diferente agora. Feche e abra de novo para ver o atual.')
               }}
             >
               Aprovar este comando

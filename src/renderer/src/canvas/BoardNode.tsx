@@ -16,6 +16,7 @@ import { TaskDeliveryPanel } from './TaskDeliveryPanel'
 import { useSeenCompletion } from '../store/useSeenCompletion'
 import { openTaskMesa } from './MesaView'
 import { goToAgent } from './actions'
+import { askConfirm } from '../dialogs/ConfirmDialog'
 
 // Tipo arrastado entre colunas (não se mistura com outros arrastos da página)
 const DRAG_TYPE = 'application/x-spacepart-task'
@@ -55,7 +56,7 @@ export const BoardNode = memo(function BoardNode({ id, data, selected }: NodePro
         <NodeMenu
           items={[
             ...(canEditFlow ? [{ label: 'Editar o fluxo', icon: 'flow' as const, onClick: () => setFlowEditor(id) }, null] : []),
-            { label: 'Apagar o quadro', icon: 'close', danger: true, onClick: () => window.confirm(`Apagar o quadro "${data.title}" e as tarefas dele?`) && removeNodes([id]) }
+            { label: 'Apagar o quadro', icon: 'close', danger: true, onClick: async () => (await askConfirm({ title: `Apagar o quadro "${data.title}"?`, message: 'As tarefas dele também serão apagadas.', confirm: 'Apagar quadro', danger: true })) && removeNodes([id]) }
           ]}
         />
       </header>
@@ -166,7 +167,7 @@ function TaskCard({
   }
   const control = async (action: ExecutionControlAction): Promise<void> => {
     if (controlling) return
-    if (action.type === 'cancel' && !window.confirm('Cancelar esta execução? O quadro vai bloquear novos envios e respostas. Para interromper trabalho já enviado, use o terminal do agente.')) return
+    if (action.type === 'cancel' && !(await askConfirm({ title: 'Cancelar esta execução?', message: 'O quadro vai bloquear novos envios e respostas. Para interromper trabalho já enviado, use o terminal do agente.', confirm: 'Cancelar execução', cancel: 'Voltar', danger: true, icon: 'close' }))) return
     setControlling(true)
     setControlError('')
     const workspaceId = useWorkspace.getState().workspaceId
