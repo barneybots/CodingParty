@@ -34,7 +34,7 @@ const freePort = () =>
     })
   })
 
-export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFile }) {
+export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFile, autoConfirm = true }) {
   port ??= await freePort()
   const file = exe ?? join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe')
   const args = exe ? [] : [appDir]
@@ -93,6 +93,21 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
     }
   })
   await send('Page.enable')
+  // Confirmações e avisos do próprio app (dialogs/ConfirmDialog.tsx): aceita e registra, como as
+  // do window.confirm. autoConfirm: false deixa a tela aberta para o teste responder.
+  let confirmTimer
+  if (autoConfirm) {
+    confirmTimer = setInterval(async () => {
+      const r = await send('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => { const d = document.querySelector('.app-confirm'); if (!d) return null
+          const text = d.querySelector('.dialog__title')?.textContent ?? ''
+          const buttons = d.querySelectorAll('.dialog__actions button'); buttons[buttons.length - 1]?.click(); return text })()`
+      })
+      const text = r.result?.result?.value
+      if (text) dialogs.push(text)
+    }, 150)
+  }
 
   const evaluate = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
@@ -176,6 +191,7 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
     writeFileSync(file, Buffer.from(shot.result.data, 'base64'))
   }
   const close = async () => {
+    clearInterval(confirmTimer)
     // Descarrega as sessões do perfil de teste para sair sem abrir a confirmação nativa.
     await Promise.race([
       evaluate(`(async () => {

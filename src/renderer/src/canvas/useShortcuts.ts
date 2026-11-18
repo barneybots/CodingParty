@@ -4,6 +4,7 @@ import { useWorkspace, type AppNode } from '../store/workspace'
 import { redo, undo } from '../store/history'
 import { cycleWorkspace } from '../store/persistence'
 import { currentTerminalId, fitAll, focusNode, focusTerminal, openFocus, viewportCenter } from './actions'
+import { toggleShortcuts } from '../dialogs/ShortcutsDialog'
 import { closeMesa, focusMesaPane, openMesaSmart } from './MesaView'
 
 const inTerminal = (): boolean => Boolean(document.activeElement?.closest('.xterm'))
@@ -22,6 +23,13 @@ export function useShortcuts(): void {
     const onKeyDown = (e: KeyboardEvent): void => {
       const ws = useWorkspace.getState()
 
+      // F1: atalhos e ajuda
+      if (e.key === 'F1' && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        e.stopPropagation()
+        toggleShortcuts()
+        return
+      }
       // Ctrl+K abre a paleta só fora dos terminais (lá ele apaga até o fim da linha)
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyK' && !inTerminal()) {
         e.preventDefault()

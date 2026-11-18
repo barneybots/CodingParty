@@ -165,8 +165,11 @@ const bus = new AgentBus({
     // A pessoa pode estar em outra janela: avisa
     if (!mainWindow || mainWindow.isFocused()) return
     mainWindow.flashFrame(true)
+    const { chime } = getPrefs()
+    if (chime) send(IPC.chime, 'waiting')
     if (!Notification.isSupported()) return
-    const n = new Notification({ title: `${r.title} pede permissão`, body: `${r.reason}. Clique para responder.`, silent: false })
+    // Com o som do app ligado, a notificação fica muda (senão tocam dois sons)
+    const n = new Notification({ title: `${r.title} pede permissão`, body: `${r.reason}. Clique para responder.`, silent: chime })
     n.on('click', openAttention)
     n.show()
   }
@@ -321,19 +324,23 @@ function floorOf(id: string): NonNullable<WorkspaceFile['floor']> {
   return floor
 }
 
-// Aviso do Windows quando um agente para de trabalhar e o app não está em foco.
+// Aviso quando um agente para de trabalhar e o app não está em foco: pisca a barra de tarefas,
+// toca o som do app (se ligado) e mostra a notificação do Windows (se ligada).
 function notifyIdle(ev: PtyStatusEvent): void {
-  if (!ev.notify || !mainWindow || mainWindow.isFocused() || !getPrefs().notifications) return
+  if (!ev.notify || !mainWindow || mainWindow.isFocused()) return
+  const { notifications, chime } = getPrefs()
+  if (!notifications && !chime) return
   const title = bus.titleOf(ev.id) ?? 'Um agente'
   mainWindow.flashFrame(true)
-  if (!Notification.isSupported()) return
+  if (chime) send(IPC.chime, ev.reason === 'waiting' ? 'waiting' : 'done')
+  if (!notifications || !Notification.isSupported()) return
   const text =
     ev.reason === 'waiting'
       ? { title: `${title} espera você`, body: 'Pediu uma permissão ou fez uma pergunta. Clique para responder.' }
       : ev.reason === 'done'
         ? { title: `${title} terminou`, body: 'Clique para ver o que ele fez.' }
         : { title: `${title} parou`, body: 'Terminou ou está esperando você. Clique para ver.' }
-  const n = new Notification({ ...text, silent: false })
+  const n = new Notification({ ...text, silent: chime })
   n.on('click', () => {
     if (ev.reason === 'waiting') {
       openAttention()

@@ -1,20 +1,61 @@
 # CodingParty
 
-<img src="build/icon.png" width="96" alt="Ícone do CodingParty: um computador sorridente de chapéu de festa">
+<img src="build/icon.png" width="96" alt="Ícone do CodingParty: um computador sorridente de chapéu de festa, em tons de grafite">
 
-Canvas infinito para orquestrar agentes de IA (Claude Code, Codex, OpenCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build,
-Antigravity, Freebuff, ZCode e shell), cada um no seu terminal.
-Antes se chamava SpacePart: o comando `spacepart` dos agentes, os arquivos `.spacepart` e a pasta de dados continuam com o nome antigo (o comando `codingparty` também funciona).
-Ligue os terminais no canvas e os agentes trocam mensagens entre si, pela CLI `spacepart` ou por ferramentas MCP.
+Sua equipe de agentes de IA, toda junta num canvas. Cada agente (Claude Code, Codex, OpenCode, Kilo, Qwen Code, Kimi Code,
+Pi, Grok Build, Antigravity, Freebuff, ZCode ou um shell) roda no seu terminal, num canvas infinito. Ligue os terminais e
+eles conversam entre si, dividem tarefas e entregam o trabalho para você revisar.
 
-## Rodar
+## O que tem de diferente
+
+- **Equipes de verdade:** escolha uma equipe pronta ou peça um plano ao Cérebro. As tarefas têm responsável, dependências
+  e critérios de aceite; as independentes rodam em paralelo e as dependentes recebem o resumo das anteriores.
+- **Entregas que você confere:** cada entrega de código fica ligada ao commit, com o diff, o teste do projeto rodado numa
+  cópia limpa e a sua aprovação. No fim, o app combina os commits aprovados, testa a combinação e integra na branch.
+- **Andares:** cada tarefa pode trabalhar numa git worktree própria, sem um agente pisar no código do outro.
+- **Central de trabalho:** o que espera você, o que travou e o que terminou, de todos os projetos, numa fila só.
+- **Estado exato dos agentes:** trabalhando, esperando você ou terminou, com aviso no Windows, som e a barra de tarefas piscando.
+- **Celular:** acompanhe a Central e responda os agentes pelo celular, na sua rede.
+
+## Instalar
+
+1. Baixe o `CodingParty-Setup-<versão>.exe` na [página de versões](https://github.com/barneybots/SpacePart-releases/releases/latest).
+   Funciona no Windows 10 e 11 (64 bits). Também há uma versão portátil (`CodingParty-Portable-<versão>.exe`), que não instala nada.
+2. **Aviso do Windows:** o instalador ainda não tem assinatura digital, então o Windows pode mostrar "O Windows protegeu o
+   computador". Clique em **Mais informações** e depois em **Executar assim mesmo**.
+3. Siga o instalador. O app abre sozinho no fim e, nas próximas versões, avisa e se atualiza com um clique.
+
+## Primeiros passos
+
+1. Na primeira abertura, **Primeiros passos** mostra quais agentes estão instalados. Instale pelo menos um (o botão
+   **Instalar** cuida disso) e entre com a sua conta nele; cada agente usa a conta da empresa dele.
+2. Crie um workspace no **+** da barra lateral e escolha a pasta do seu projeto ao criar o primeiro agente.
+3. Clique em **Agente** (ou `Ctrl+Shift+T`), escolha o tipo e escreva a tarefa. Para vários de uma vez, use **Equipe pronta**.
+4. Ligue dois terminais arrastando de um para o outro: eles passam a trocar mensagens.
+5. Aperte **F1** a qualquer momento para ver todos os atalhos.
+
+## Privacidade
+
+O CodingParty não coleta nada: não tem conta, telemetria nem análise de uso. Workspaces, notas, logs e relatórios de queda
+ficam no seu computador (`%APPDATA%CodingParty`). O app só usa a internet para procurar versões novas dele e dos agentes,
+e para o que você pedir: sites nos portais, instalar um agente ou baixar o gerador de imagens. Cada agente (Claude Code,
+Codex…) segue as regras de privacidade da empresa dele. O acesso pelo celular vem desligado e só funciona na rede local.
+
+---
+
+## Para desenvolver
+
+Antes se chamava SpacePart: o comando `spacepart` dos agentes, os arquivos `.spacepart` e a pasta de dados continuam com o
+nome antigo (o comando `codingparty` também funciona). Os agentes trocam mensagens pela CLI `spacepart` ou por ferramentas MCP.
+
+### Rodar
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Comandos de desenvolvimento
+### Comandos de desenvolvimento
 
 | Comando | O que faz |
 |---|---|
@@ -25,7 +66,7 @@ npm run dev
 | `npm run verificar` | Verificação de ponta a ponta (quase 80 itens) no app de desenvolvimento |
 | `node tests/e2e/prints.mjs` | Prints do visual (temas, cartões, configurações) num perfil separado, só com shells |
 
-### Verificação automática
+#### Verificação automática
 
 `npm run verificar` abre o app num perfil separado (sem tocar nos seus workspaces), usa os recursos como uma pessoa
 faria e confere o resultado: AgentBus e CLI, portals, MCP, Composer, paleta, atividade, copiar/colar, fonte, grupos,
@@ -657,7 +698,9 @@ pela porta 47821. Telas e mensagens usam HTTP, por isso use uma rede de confian�
 
 | Atalho | Ação |
 |---|---|
+| `F1` | Atalhos e ajuda (com busca) |
 | `Ctrl+Shift+P` (ou `Ctrl+K` fora dos terminais) | Paleta de comandos |
+| `Ctrl+F` (no terminal) | Buscar no terminal: `Enter` próxima, `Shift+Enter` anterior, `Esc` fecha |
 | `Ctrl+Shift+H` | Tela inicial (resumo dos workspaces e dos agentes) / voltar ao canvas |
 | `Ctrl +` / `Ctrl -` / `Ctrl+0` | Aumentar, diminuir e voltar ao normal o zoom da interface |
 | `Ctrl+Shift+T` | Novo agente |

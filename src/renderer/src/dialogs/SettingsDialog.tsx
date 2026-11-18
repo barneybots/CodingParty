@@ -1,3 +1,4 @@
+import { playChime } from '../chime'
 import { useEffect, useRef, useState } from 'react'
 import {
   ACCENTS,
@@ -178,6 +179,12 @@ function AboutField(): React.JSX.Element {
           Licenças de terceiros
         </button>
       </div>
+      <p className="about__privacy">
+        <strong>Privacidade.</strong> O CodingParty não coleta nada: não tem conta, telemetria nem análise de uso. Workspaces, notas,
+        logs e relatórios de queda ficam neste computador. O app só usa a internet para procurar versões novas dele e dos agentes, e
+        para o que você pedir (sites nos portais, instalar um agente ou o gerador de imagens). Cada agente (Claude Code, Codex…) segue
+        as regras de privacidade da empresa dele.
+      </p>
       {report && (
         <span className="field__hint">
           Relatório salvo em {report}. Confira o que tem dentro e mande para {CREATOR.name} ({CREATOR.site}) contando o que
@@ -409,6 +416,15 @@ function Settings(): React.JSX.Element {
           hint="Avisa quando um agente para de trabalhar e o CodingParty está em segundo plano."
           value={prefs.notifications}
           onChange={(notifications) => setPrefs({ notifications })}
+        />
+        <Toggle
+          label="Som de aviso"
+          hint="Toca um som curto e pisca a barra de tarefas quando um agente espera você ou termina, com o CodingParty em segundo plano."
+          value={prefs.chime}
+          onChange={(chime) => {
+            setPrefs({ chime })
+            if (chime) playChime('waiting')
+          }}
         />
         <Toggle
           label="Continuar as conversas ao reabrir"

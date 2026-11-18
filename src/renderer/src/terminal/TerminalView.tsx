@@ -1,11 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
+import { SearchAddon } from '@xterm/addon-search'
 import type { AgentKind, ClaudeModel, TerminalHost } from '@shared/ipc'
 import { Icon } from '../components/Icon'
-import { useThemeKey } from '../components/theme'
+import { token, useThemeKey } from '../components/theme'
 import { takePendingPrompt, takeReloading, useWorkspace } from '../store/workspace'
 import { terminalTheme } from './xterm-theme'
 
@@ -160,6 +161,10 @@ export function TerminalView({
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const searchRef = useRef<SearchAddon | null>(null)
+  // Busca no terminal (Ctrl+F)
+  const [finding, setFinding] = useState(false)
+  const openFind = useRef(() => setFinding(true))
   const unloaded = useWorkspace((s) => s.nodes.some((n) => n.id === id && n.type === 'terminal' && n.data.unloaded === true))
   const epoch = useWorkspace((s) => s.terminalEpochs[id])
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
@@ -192,6 +197,9 @@ export function TerminalView({
     // Na tabela padrão eles contam como uma, e interfaces como a do Freebuff entortam.
     term.loadAddon(new Unicode11Addon())
     term.unicode.activeVersion = '11'
+    const search = new SearchAddon()
+    term.loadAddon(search)
+    searchRef.current = search
     term.open(el)
     termRef.current = term
     fitRef.current = fit
@@ -227,6 +235,11 @@ export function TerminalView({
     }
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown' || !e.ctrlKey || e.altKey || e.metaKey) return true
+      if (e.code === 'KeyF' && !e.shiftKey) {
+        e.preventDefault()
+        openFind.current()
+        return false
+      }
       if (e.code === 'KeyC' && (e.shiftKey || term.hasSelection())) {
         e.preventDefault()
         copy()
@@ -324,6 +337,7 @@ export function TerminalView({
       term.dispose()
       termRef.current = null
       fitRef.current = null
+      searchRef.current = null
     }
   }, [id, workspaceId, kind, cwd, autoFocus, unloaded, epoch])
 
@@ -374,6 +388,101 @@ export function TerminalView({
       className="term-node__body nodrag nowheel nopan"
       data-terminal-id={id}
       style={hidden ? { display: 'none' } : undefined}
-    />
+    >
+      {finding && (
+        <TerminalFind
+          search={searchRef}
+          onClose={() => {
+            setFinding(false)
+            searchRef.current?.clearDecorations()
+            termRef.current?.clearSelection()
+            termRef.current?.focus()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+// Barra de busca no terminal: Enter vai para a próxima, Shift+Enter para a anterior, Esc fecha
+function TerminalFind({ search, onClose }: { search: React.RefObject<SearchAddon | null>; onClose(): void }): React.JSX.Element {
+  const [query, setQuery] = useState('')
+  const [caseSensitive, setCaseSensitive] = useState(false)
+  const [result, setResult] = useState<{ index: number; count: number }>({ index: -1, count: 0 })
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    inputRef.current?.focus()
+    inputRef.current?.select()
+    const off = search.current?.onDidChangeResults((r) => setResult({ index: r.resultIndex, count: r.resultCount }))
+    return () => off?.dispose()
+  }, [search])
+
+  const options = (): Parameters<SearchAddon['findNext']>[1] => {
+    const accent = token('--accent') || '#ffffff'
+    return {
+      caseSensitive,
+      decorations: {
+        matchBackground: '#a1a1aa55',
+        matchOverviewRuler: '#a1a1aa',
+        activeMatchBackground: accent + '88',
+        activeMatchColorOverviewRuler: accent
+      }
+    }
+  }
+  const go = (backward = false, text = query): void => {
+    if (!text) {
+      search.current?.clearDecorations()
+      setResult({ index: -1, count: 0 })
+      return
+    }
+    if (backward) search.current?.findPrevious(text, options())
+    else search.current?.findNext(text, { ...options(), incremental: text !== query })
+  }
+
+  return (
+    <div
+      className="term-find nodrag"
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Escape') onClose()
+        else if (e.key === 'Enter') go(e.shiftKey)
+      }}
+    >
+      <input
+        ref={inputRef}
+        className="term-find__input"
+        placeholder="Buscar no terminal"
+        aria-label="Buscar no terminal"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          go(false, e.target.value)
+        }}
+      />
+      <span className="term-find__count">{query ? (result.count ? `${result.index + 1} de ${result.count}` : 'nada') : ''}</span>
+      <button
+        type="button"
+        className={`term-find__btn${caseSensitive ? ' is-on' : ''}`}
+        title="Diferenciar maiúsculas"
+        aria-pressed={caseSensitive}
+        onClick={() => {
+          setCaseSensitive((v) => !v)
+          setTimeout(() => go(), 0)
+        }}
+      >
+        Aa
+      </button>
+      <button type="button" className="term-find__btn" title="Anterior (Shift+Enter)" onClick={() => go(true)}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 15l-6-6-6 6" /></svg>
+      </button>
+      <button type="button" className="term-find__btn" title="Próxima (Enter)" onClick={() => go()}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      <button type="button" className="term-find__btn" title="Fechar (Esc)" onClick={onClose}>
+        <Icon name="close" size={12} />
+      </button>
+    </div>
   )
 }

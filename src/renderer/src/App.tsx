@@ -21,7 +21,10 @@ import { RoutinesDialog } from './dialogs/RoutinesDialog'
 import { SettingsDialog } from './dialogs/SettingsDialog'
 import { WindowAskDialog } from './dialogs/WindowAskDialog'
 import { ConfirmDialog } from './dialogs/ConfirmDialog'
+import { ShortcutsDialog } from './dialogs/ShortcutsDialog'
 import { useWorkspace } from './store/workspace'
+// Som de aviso quando um agente espera você (registra o ouvinte ao carregar)
+import './chime'
 
 export function App(): React.JSX.Element {
   const loaded = useWorkspace((s) => s.loaded)
@@ -123,6 +126,7 @@ export function App(): React.JSX.Element {
       <OnboardingDialog />
       <SetupRunDialog />
       <WindowAskDialog />
+      <ShortcutsDialog />
       <ConfirmDialog />
     </div>
   )

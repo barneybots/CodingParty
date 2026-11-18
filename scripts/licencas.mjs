@@ -9,7 +9,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
 // Bibliotecas da interface: ficam em devDependencies, mas vão no pacote (o Vite junta no bundle)
-const RENDERER = ['react', 'react-dom', '@xyflow/react', '@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-unicode11', '@xterm/addon-webgl', 'zustand', 'marked', 'dompurify']
+const RENDERER = ['react', 'react-dom', '@xyflow/react', '@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-unicode11', '@xterm/addon-webgl', '@xterm/addon-search', 'zustand', 'marked', 'dompurify']
 
 // Procura o pacote como o Node: na pasta de quem pede e subindo até a raiz
 function locate(name, from) {
@@ -67,6 +67,9 @@ const out = [
   '  na pasta de instalação.',
   '- 7-Zip (7za.exe, do pacote 7zip-bin): GNU LGPL 2.1 com a restrição do unRAR. Código-fonte e',
   '  licença completa em https://www.7-zip.org. Usado só para extrair o pacote do ComfyUI.',
+  '- Logotipos dos agentes (Codex, OpenCode, Kilo, Qwen, Kimi, Pi, Grok, Antigravity, Z.ai): desenhos do',
+  '  pacote @lobehub/icons (https://github.com/lobehub/lobe-icons), MIT, © LobeHub. As marcas são dos',
+  '  seus donos e aparecem só para identificar cada agente.',
   '',
   ...packages.map((p) => `- ${p.name} ${p.version}: ${p.license}`),
   '',

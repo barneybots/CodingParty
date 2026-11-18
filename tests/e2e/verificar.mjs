@@ -281,6 +281,13 @@ const app = await launch({
   }
 })
 const shot = (name) => app.screenshot(P('prints', `${name}.png`))
+// Escolha de agente da Equipe pronta (components/AgentPicker.tsx): abre o menu e clica no tipo
+const pickAgent = async (label, name) => {
+  await app.evaluate(`document.querySelector('.agent-pick[aria-label="${label}"]').click()`)
+  await sleep(150)
+  await app.evaluate(`[...document.querySelectorAll('.agent-pick__option')].find(o => o.textContent.trim() === '${name}').click()`)
+  await sleep(150)
+}
 const store = (expr) => app.evaluate(`(() => { const s = window.__spacepart.store.getState(); return ${expr} })()`)
 
 try {
@@ -1012,15 +1019,11 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
   await check('equipe pronta cria grupo, agentes e ligações', async () => {
     await app.evaluate(`document.querySelector('.choice--primary').click()`)
     await sleep(400)
-    await app.evaluate(`[...document.querySelectorAll('.team-card')].find(c => c.textContent.startsWith('Dupla')).click()`)
+    await app.evaluate(`[...document.querySelectorAll('.teams2__card')].find(c => c.textContent.startsWith('Dupla')).click()`)
     // Todos como Codex, depois só o Programador como OpenCode
-    await app.evaluate(`[...document.querySelectorAll('.dialog .segmented__option')].find(b => b.textContent.includes('Codex')).click()`)
+    await pickAgent('Mesmo agente para todos', 'Codex')
     await sleep(200)
-    await app.evaluate(`(() => {
-      const s = document.querySelector('select[aria-label="Tipo de Programador"]')
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'opencode')
-      s.dispatchEvent(new Event('change', { bubbles: true }))
-    })()`)
+    await pickAgent('Tipo de Programador', 'OpenCode')
     await sleep(200)
     await shot('equipe-por-agente')
     await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
@@ -1071,7 +1074,7 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
   })
 
   // ---------- Partituras ----------
-  const setSelect = (selector, value) =>
+    const setSelect = (selector, value) =>
     app.evaluate(`(() => {
       const s = document.querySelector(${JSON.stringify(selector)})
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(value)})
@@ -1085,10 +1088,10 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
   await check('galeria: partitura cria equipe com quadro, responsáveis e comando', async () => {
     await store(`s.setTeamsDialogOpen(true)`)
     await sleep(500)
-    await app.evaluate(`[...document.querySelectorAll('.team-card')].find(c => c.textContent.includes('Cérebro econômico')).click()`)
+    await app.evaluate(`[...document.querySelectorAll('.teams2__card')].find(c => c.textContent.includes('Cérebro econômico')).click()`)
     await sleep(300)
     // Shells no lugar dos agentes: nada é aberto nem gasta tokens
-    for (const name of ['Cérebro', 'Programador', 'Testador']) await setSelect(`select[aria-label="Tipo de ${name}"]`, 'shell')
+    for (const name of ['Cérebro', 'Programador', 'Testador']) await pickAgent(`Tipo de ${name}`, 'Shell')
     await sleep(200)
     await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
     await sleep(1500)
@@ -1247,7 +1250,7 @@ foreach ($k in $keys) { [K]::keybd_event([byte]$k, 0, 2, [UIntPtr]::Zero); Start
     await sleep(1500)
     await store(`s.setTeamsDialogOpen(true)`)
     await sleep(600)
-    await app.evaluate(`[...document.querySelectorAll('.team-card')].find(c => c.textContent.includes('Equipe do teste')).click()`)
+    await app.evaluate(`[...document.querySelectorAll('.teams2__card')].find(c => c.textContent.includes('Equipe do teste')).click()`)
     await sleep(300)
     await app.evaluate(`document.querySelector('.dialog button[type=submit]').click()`)
     await sleep(1500)

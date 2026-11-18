@@ -305,6 +305,8 @@ export const CLAUDE_MODELS: { id: ClaudeModel | undefined; label: string; hint: 
 export interface Prefs {
   terminalFontSize: number
   notifications: boolean
+  // Som curto quando um agente espera você ou termina (com o app em segundo plano)
+  chime: boolean
   resumeConversations: boolean
   // Claude Code usa as ferramentas do CodingParty sem pedir permissão a cada vez
   autoAllowSpacepartTools: boolean
@@ -391,6 +393,7 @@ export const VISUAL_VERSION = 2
 export const DEFAULT_PREFS: Prefs = {
   terminalFontSize: 13,
   notifications: true,
+  chime: true,
   resumeConversations: true,
   autoAllowSpacepartTools: true,
   secondBrainPath: '',
@@ -1451,6 +1454,7 @@ export const IPC = {
   teamsRemove: 'teams:remove',
 
   focusNode: 'app:focus-node',
+  chime: 'app:chime',
   attentionList: 'app:attention-list',
   attentionSeen: 'app:attention-seen',
   attentionChanged: 'app:attention-changed',

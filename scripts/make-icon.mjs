@@ -2,29 +2,32 @@
 // pixel a pixel, sem dependências. Mesma geometria de src/renderer/src/components/Logo.tsx
 // (coordenadas num quadro de 64 unidades). Uso: npm run icon
 //
-// O logo: um computador sorridente de chapéu de festa, com confetes em volta. A tela é o
+// O logo: um computador sorridente (desde a 1.0 em tons de grafite, sem cor) de chapéu de festa, com confetes em volta. A tela é o
 // terminal onde os agentes trabalham; a festa é a equipe toda junta.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { deflateSync, crc32 } from 'node:zlib'
 
-const BG_TOP = [0x2b, 0x17, 0x52]
-const BG_BOTTOM = [0x10, 0x0a, 0x22]
-const BODY = [0xf1, 0xee, 0xfa]
-const BODY_SHADE = [0xc9, 0xc3, 0xe0]
-const SCREEN_TOP = [0x1d, 0x16, 0x3a]
-const SCREEN_BOTTOM = [0x0e, 0x0b, 0x1f]
-const FACE = [0x5c, 0xe8, 0xff]
-const CHEEK = [0xff, 0x6f, 0xb5]
-const HAT_A = [0xff, 0x4f, 0xa3]
-const HAT_B = [0xff, 0xd2, 0x3f]
-const POM = [0xff, 0xf6, 0xc8]
+// Versão monocromática (1.0): grafite e tons de cinza, no visual do app
+const BG_TOP = [0x1f, 0x1f, 0x23]
+const BG_BOTTOM = [0x13, 0x13, 0x15]
+const EDGE = [0x2e, 0x2e, 0x33]
+const BODY = [0xe4, 0xe4, 0xe7]
+const BODY_SHADE = [0xa1, 0xa1, 0xaa]
+const SCREEN_TOP = [0x0f, 0x0f, 0x11]
+const SCREEN_BOTTOM = [0x09, 0x09, 0x0b]
+const FACE = [0xfa, 0xfa, 0xfa]
+const HAT_A = [0xd4, 0xd4, 0xd8]
+const HAT_B = [0x71, 0x71, 0x7a]
+const POM = [0xfa, 0xfa, 0xfa]
+const DOT = [0x46, 0x46, 0x4d]
 const CONFETTI = [
-  { x: 8, y: 14, r: 1.9, c: [0xff, 0xd2, 0x3f] },
-  { x: 57, y: 18, r: 1.6, c: [0x5c, 0xe8, 0xff] },
-  { x: 6, y: 37, r: 1.4, c: [0xff, 0x6f, 0xb5] },
-  { x: 58.5, y: 43, r: 1.9, c: [0xff, 0xd2, 0x3f] },
-  { x: 15, y: 6.5, r: 1.3, c: [0x9b, 0x8a, 0xfb] }
+  { x: 8, y: 14, r: 1.9, c: DOT },
+  { x: 57, y: 18, r: 1.6, c: DOT },
+  { x: 6, y: 37, r: 1.4, c: DOT },
+  { x: 58.5, y: 43, r: 1.9, c: DOT }
 ]
+// Nos tamanhos pequenos os confetes viram borrão
+let withConfetti = true
 
 const lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t)
 const clamp01 = (t) => Math.min(1, Math.max(0, t))
@@ -66,7 +69,7 @@ const SMILE = { x: 32, y: 38.4, r: 4.6 }
 // Cor do logo num ponto (ou null se não houver forma ali), respeitando a ordem das camadas.
 function logoColor(x, y) {
   // Confetes
-  for (const c of CONFETTI) if (Math.hypot(x - c.x, y - c.y) < c.r) return c.c
+  if (withConfetti) for (const c of CONFETTI) if (Math.hypot(x - c.x, y - c.y) < c.r) return c.c
 
   // Chapéu de festa (na frente do monitor): listras e o pompom
   if (Math.hypot(x - HAT_APEX[0], y - HAT_APEX[1]) < 3.4) return POM
@@ -96,35 +99,33 @@ function logoColor(x, y) {
     if (eyes < 1.35) return FACE
     const fromSmile = Math.hypot(x - SMILE.x, y - SMILE.y)
     if (y > SMILE.y && Math.abs(fromSmile - SMILE.r) < 1.35) return FACE
-    if (Math.hypot(x - 18.5, y - 41) < 2 || Math.hypot(x - 45.5, y - 41) < 2) return lerp(SCREEN_BOTTOM, CHEEK, 0.7)
     return lerp(SCREEN_TOP, SCREEN_BOTTOM, clamp01((y - SCREEN[1]) / (SCREEN[3] - SCREEN[1])))
   }
   return null
 }
 
-// Brilho suave da tela e do chapéu.
+// Brilho bem leve em volta do monitor
 function glow(x, y) {
-  const dScreen = Math.max(0, roundBox(x, y, ...SCREEN, 3.5))
-  const dHat = Math.max(0, Math.hypot(x - 41, y - 15) - 7)
-  const screenGlow = FACE.map((c) => c * 0.12 * Math.exp(-dScreen / 5))
-  const hatGlow = HAT_A.map((c) => c * 0.22 * Math.exp(-dHat / 4))
-  return screenGlow.map((c, i) => c + hatGlow[i])
+  const d = Math.max(0, roundBox(x, y, ...MONITOR, 6))
+  return FACE.map((c) => c * 0.035 * Math.exp(-d / 6))
 }
 
-// Fundo do ícone: degradê violeta, mais claro no alto
+// Fundo do ícone: grafite, um pouco mais claro no alto
 function background(x, y) {
-  const base = lerp(BG_TOP, BG_BOTTOM, clamp01(y / 64))
-  const light = 1 + 0.35 * Math.exp(-Math.hypot(x - 32, y - 12) / 22)
-  return base.map((c) => c * light)
+  return lerp(BG_TOP, BG_BOTTOM, clamp01(y / 64))
 }
 
-function insideRoundedSquare(px, py, size, radius) {
-  const cx = Math.min(Math.max(px, radius), size - radius)
-  const cy = Math.min(Math.max(py, radius), size - radius)
-  return Math.hypot(px - cx, py - cy) <= radius
+// inset: encolhe o quadrado (para desenhar a borda fina por dentro)
+function insideRoundedSquare(px, py, size, radius, inset = 0) {
+  const lo = radius
+  const hi = size - radius
+  const cx = Math.min(Math.max(px, lo), hi)
+  const cy = Math.min(Math.max(py, lo), hi)
+  return Math.hypot(px - cx, py - cy) <= radius - inset
 }
 
 function render(size) {
+  withConfetti = size >= 64
   const SS = size <= 64 ? 6 : 4 // amostras por eixo (anti-aliasing)
   const radius = size * 0.22
   const logoBox = size * 0.84
@@ -145,7 +146,8 @@ function render(size) {
           const spx = px + (sx + 0.5) / SS
           const spy = py + (sy + 0.5) / SS
           if (!insideRoundedSquare(spx, spy, size, radius)) continue
-          const c = logoColor(toLogo(spx), toLogo(spy)) ?? base
+          const nearEdge = !insideRoundedSquare(spx, spy, size, radius, Math.max(1, size / 96))
+          const c = logoColor(toLogo(spx), toLogo(spy)) ?? (nearEdge ? EDGE : base)
           r += c[0]
           g += c[1]
           b += c[2]

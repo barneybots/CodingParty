@@ -217,6 +217,8 @@ const api = {
     reportProblem: (): Promise<string> => ipcRenderer.invoke(IPC.reportProblem),
     openLicenses: (): void => ipcRenderer.send(IPC.openLicenses),
     onFocusNode: (cb: (id: string) => void): (() => void) => subscribe(IPC.focusNode, cb),
+    // Som de aviso: a interface toca ("waiting" quando espera você, "done" quando termina)
+    onChime: (cb: (kind: 'waiting' | 'done') => void): (() => void) => subscribe(IPC.chime, cb),
     attentionList: (): Promise<AttentionItem[]> => ipcRenderer.invoke(IPC.attentionList),
     markCompletionSeen: (workspaceId: string, boardId: string, taskId: number, at: number): Promise<void> =>
       ipcRenderer.invoke(IPC.attentionSeen, workspaceId, boardId, taskId, at),

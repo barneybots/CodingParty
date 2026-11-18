@@ -29,6 +29,15 @@
 :root[data-theme='claro'] {
   color-scheme: light;
 
+  --logo-body: #27272a;
+  --logo-stand: #52525b;
+  --logo-screen: #09090b;
+  --logo-face: #fafafa;
+  --logo-hat: #3f3f46;
+  --logo-stripe: #a1a1aa;
+  --logo-pom: #18181b;
+  --logo-dot: #d4d4d8;
+
   --bg: #f4f4f5;
   --bg-elevated: #ffffff;
   --panel: #ffffff;

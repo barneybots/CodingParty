@@ -8,6 +8,7 @@ import { openPartituraFile } from './PartituraDialogs'
 import { fold } from '../composer/mentions'
 import { addTreeFromPicker, currentTerminalId, fitAll, focusNode, focusTerminal, viewportCenter } from './actions'
 import { closeMesa, openMesaForGroup, openMesaSmart } from './MesaView'
+import { openShortcuts } from '../dialogs/ShortcutsDialog'
 
 interface Command {
   id: string
@@ -65,6 +66,7 @@ function Palette(): React.JSX.Element {
         hint: 'Ctrl+Shift+B',
         run: () => ws.createBand(useWorkspace.getState().nodes.filter((n) => n.selected && n.type === 'terminal').map((n) => n.id))
       },
+      { id: 'shortcuts', group: 'App', label: 'Atalhos do teclado e ajuda', hint: 'F1', run: () => openShortcuts() },
       { id: 'undo', group: 'Canvas', label: 'Desfazer a última mudança no canvas', hint: 'Ctrl+Z', run: () => undo() },
       { id: 'redo', group: 'Canvas', label: 'Refazer', hint: 'Ctrl+Y', run: () => redo() },
       { id: 'backups', group: 'Workspace', label: 'Voltar a uma cópia deste workspace…', run: () => ws.setBackupsDialogOpen(true) },

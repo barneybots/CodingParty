@@ -1,6 +1,8 @@
 import { app, BrowserWindow } from 'electron'
+import { getPrefs } from './app-settings'
+import { mascotSvg, paletteCss, windowPalette, type WindowPalette } from './window-theme'
 
-// Tela de atualização: janela própria, sem moldura, no visual da tela de carregamento. Mostra a
+// Tela de atualização: janela própria, sem moldura, nas cores do tema escolhido (window-theme.ts). Mostra a
 // versão nova separada em "Novidades" e "Correções", pergunta se quer atualizar agora e, se sim,
 // mostra o download e a instalação na própria janela. A página não tem acesso ao Node: as escolhas
 // voltam pelo console ("cp-update:agora" / "cp-update:depois").
@@ -28,7 +30,7 @@ const ICONS = {
   other: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16h.01"/></svg>'
 }
 
-function pageHtml(o: { version: string; current: string; sections: UpdateSection[]; portable: boolean }): string {
+function pageHtml(o: { version: string; current: string; sections: UpdateSection[]; portable: boolean }, p: WindowPalette): string {
   const sections = o.sections.length
     ? o.sections
         .map(
@@ -44,80 +46,74 @@ function pageHtml(o: { version: string; current: string; sections: UpdateSection
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Atualização do CodingParty</title>
 <style>
+  ${paletteCss(p)}
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-  body { display: grid; place-items: center; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: #ededef; }
+  body { display: grid; place-items: center; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: var(--text); }
   .card {
-    position: relative; width: 560px; height: 620px; box-sizing: border-box; border-radius: 16px; overflow: hidden;
+    position: relative; width: 560px; height: 620px; box-sizing: border-box; border-radius: 14px; overflow: hidden;
     display: flex; flex-direction: column;
-    background: radial-gradient(120% 60% at 50% 0%, #2b1752 0%, #170e2d 50%, #100a22 100%);
-    border: 1px solid #3a2a5e; box-shadow: 0 24px 64px rgba(0,0,0,.6);
-    animation: in 380ms cubic-bezier(.2,.9,.3,1.2);
+    background: var(--card); border: 1px solid var(--border);
+    box-shadow: 0 24px 64px rgba(0,0,0,${p.light ? '.16' : '.5'});
+    animation: in 300ms cubic-bezier(.2,.9,.3,1.1);
   }
-  header { position: relative; padding: 26px 28px 20px; -webkit-app-region: drag; }
-  header::after { content: ''; position: absolute; left: 28px; right: 28px; bottom: 0; height: 1px; background: linear-gradient(90deg, #ff4fa3aa, #ffd23f66, transparent); }
-  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
-    color: #ffd23f; background: #ffd23f14; border: 1px solid #ffd23f40; }
-  .pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #ffd23f; box-shadow: 0 0 8px #ffd23f; animation: pulse 1.6s ease-in-out infinite; }
-  h1 { margin: 12px 0 4px; font: 600 26px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; letter-spacing: .005em; }
-  h1 span { background: linear-gradient(90deg, #ff6fb5, #ffd23f); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .from { color: #a99fc4; font-size: 13px; }
-  .from code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; color: #c9c3e0; background: #ffffff0d; padding: 1px 6px; border-radius: 5px; }
-  .hat { position: absolute; right: 26px; top: 22px; width: 64px; height: 64px; animation: bob 3.4s ease-in-out infinite; }
-  main { flex: 1; overflow-y: auto; padding: 18px 28px 8px; scrollbar-width: thin; scrollbar-color: #3a2a5e transparent; }
-  main::-webkit-scrollbar { width: 8px; } main::-webkit-scrollbar-thumb { background: #3a2a5e; border-radius: 8px; }
-  section { margin-bottom: 20px; animation: rise 420ms cubic-bezier(.16,1,.3,1) backwards; }
-  section:nth-child(2) { animation-delay: 90ms; } section:nth-child(3) { animation-delay: 180ms; }
-  h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 14px; font-weight: 600; }
-  h2 i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
-  h2 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  h2 em { font-style: normal; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: #ffffff0f; color: #a99fc4; }
-  .new h2 i { color: #ff6fb5; background: #ff4fa31f; } .new li::before { background: #ff6fb5; }
-  .fix h2 i { color: #5ce8ff; background: #5ce8ff1a; } .fix li::before { background: #5ce8ff; }
-  .other h2 i { color: #9b8afb; background: #9b8afb1f; } .other li::before { background: #9b8afb; }
+  header { position: relative; display: flex; gap: 16px; align-items: center; padding: 24px 28px 20px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+  .mascot { flex: none; width: 56px; height: 56px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 600;
+    color: var(--muted); background: var(--raised); border: 1px solid var(--border); }
+  .pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
+  h1 { margin: 8px 0 2px; font: 600 22px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
+  .from { color: var(--muted); font-size: 13px; }
+  .from code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; color: var(--text); background: var(--raised); padding: 1px 6px; border-radius: 5px; }
+  main { flex: 1; overflow-y: auto; padding: 18px 28px 8px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  main::-webkit-scrollbar { width: 8px; } main::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+  section { margin-bottom: 20px; animation: rise 360ms cubic-bezier(.16,1,.3,1) backwards; }
+  section:nth-child(2) { animation-delay: 80ms; } section:nth-child(3) { animation-delay: 160ms; }
+  h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 13.5px; font-weight: 600; }
+  h2 i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: var(--muted); background: var(--raised); }
+  h2 svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  h2 em { font-style: normal; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--raised); color: var(--muted); }
+  .new h2 i { color: var(--accent); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  li { position: relative; padding: 10px 12px 10px 26px; border-radius: 10px; background: #ffffff08; border: 1px solid #ffffff0d; font-size: 13px; line-height: 1.45; color: #c4bcd9; }
-  li::before { content: ''; position: absolute; left: 12px; top: 17px; width: 6px; height: 6px; border-radius: 50%; }
-  li b { display: block; color: #ededef; font-weight: 600; margin-bottom: 1px; }
-  li .solo { color: #dcd6ea; }
-  .empty { color: #a99fc4; font-size: 13px; }
-  footer { padding: 16px 28px 20px; border-top: 1px solid #ffffff10; background: #0d081c99; }
-  .note { color: #8f87a8; font-size: 12px; margin-bottom: 12px; }
+  li { position: relative; padding: 10px 12px 10px 26px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; line-height: 1.45; color: var(--muted); }
+  li::before { content: ''; position: absolute; left: 12px; top: 17px; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }
+  .new li::before { background: var(--accent); }
+  li b { display: block; color: var(--text); font-weight: 600; margin-bottom: 1px; }
+  li .solo { color: var(--text); }
+  .empty { color: var(--muted); font-size: 13px; }
+  footer { padding: 16px 28px 20px; border-top: 1px solid var(--border); }
+  .note { color: var(--dim); font-size: 12px; margin-bottom: 12px; }
   .actions { display: flex; justify-content: flex-end; gap: 10px; }
-  button { font: 600 13px 'Segoe UI', sans-serif; border-radius: 9px; padding: 9px 18px; cursor: pointer; border: 1px solid transparent; transition: transform 120ms ease, filter 120ms ease, background 120ms ease; }
+  button { font: 600 13px 'Segoe UI', sans-serif; border-radius: 8px; padding: 8px 18px; cursor: pointer; border: 1px solid transparent; transition: transform 120ms ease, filter 120ms ease, background 120ms ease; }
   button:active { transform: scale(.97); }
-  button:focus-visible { outline: 2px solid #ffd23f; outline-offset: 2px; }
-  .later { background: transparent; color: #c4bcd9; border-color: #ffffff1f; } .later:hover { background: #ffffff0d; }
-  .now { color: #1a0f2e; background: linear-gradient(90deg, #ff6fb5, #ffd23f); box-shadow: 0 6px 20px #ff4fa340; } .now:hover { filter: brightness(1.08); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .later { background: transparent; color: var(--text); border-color: var(--border); } .later:hover { background: var(--raised); }
+  .now { color: var(--accent-contrast); background: var(--accent); } .now:hover { filter: brightness(1.08); }
   .progress { display: none; }
   body.baixando footer > .actions, body.baixando .note, body.erro footer > .actions, body.erro .note { display: none; }
   body.baixando .progress { display: block; }
-  .ptext { display: flex; justify-content: space-between; font-size: 12.5px; color: #c4bcd9; margin-bottom: 8px; }
-  .ptext b { font-family: 'Cascadia Mono', Consolas, monospace; color: #ffd23f; font-weight: 600; }
-  .bar { height: 6px; border-radius: 6px; background: #2a1f44; overflow: hidden; }
-  .bar div { height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #ff4fa3, #ffd23f); transition: width 240ms ease; }
+  .ptext { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+  .ptext b { font-family: 'Cascadia Mono', Consolas, monospace; color: var(--text); font-weight: 600; }
+  .bar { height: 5px; border-radius: 5px; background: var(--raised); overflow: hidden; }
+  .bar div { height: 100%; width: 0; border-radius: 5px; background: var(--accent); transition: width 240ms ease; }
   body.indeterminado .bar div { width: 40%; animation: sweep 1.15s ease-in-out infinite; }
   body.erro .progress { display: none; }
   .error { display: none; } body.erro .error { display: block; }
-  .error p { margin: 0 0 12px; font-size: 12.5px; color: #ffb4b4; line-height: 1.45; }
-  @keyframes in { from { opacity: 0; transform: scale(.95); } }
-  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .error p { margin: 0 0 12px; font-size: 12.5px; color: var(--danger); line-height: 1.45; }
+  @keyframes in { from { opacity: 0; transform: scale(.96); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   @keyframes pulse { 50% { opacity: .35; } }
-  @keyframes bob { 50% { transform: translateY(-4px) rotate(-3deg); } }
   @keyframes sweep { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style></head>
 <body>
   <div class="card" role="dialog" aria-labelledby="t">
     <header>
-      <div class="pill">Nova versão</div>
-      <h1 id="t">CodingParty <span>${esc(o.version)}</span></h1>
-      <div class="from">Você está na <code>${esc(o.current)}</code>. Veja o que muda:</div>
-      <svg class="hat" viewBox="0 0 64 64" aria-hidden="true">
-        <circle cx="8" cy="20" r="2" fill="#ffd23f"/><circle cx="58" cy="44" r="1.8" fill="#5ce8ff"/><circle cx="12" cy="50" r="1.5" fill="#ff6fb5"/>
-        <path d="M34 6L18 50l34-6z" fill="#ff4fa3"/>
-        <path d="M30.4 16l8.7-1.4 1.6 5.6-12.6 2zM25.8 28.6l13.8-2.2 1.7 5.7-17.9 2.9z" fill="#ffd23f"/>
-        <circle cx="34" cy="6" r="4.4" fill="#fff6c8"/>
-      </svg>
+      ${mascotSvg('mascot')}
+      <div>
+        <div class="pill">Nova versão</div>
+        <h1 id="t">CodingParty ${esc(o.version)}</h1>
+        <div class="from">Você está na <code>${esc(o.current)}</code>. Veja o que muda:</div>
+      </div>
     </header>
     <main>${sections}</main>
     <footer>
@@ -180,7 +176,7 @@ export class UpdateWindow {
       for (const fn of this.listeners) fn('depois')
     })
     this.win.once('ready-to-show', () => this.win.show())
-    this.win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(pageHtml(o))}`)
+    this.win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(pageHtml(o, windowPalette(getPrefs())))}`)
   }
 
   // Espera um dos botões

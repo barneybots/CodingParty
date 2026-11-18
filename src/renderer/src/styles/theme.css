@@ -6,6 +6,16 @@
 
   /* Fundo preto de verdade; superfícies em cinza muito escuro, um degrau por camada */
   --bg: #000000;
+
+  /* Logo (mascote em tons de cinza; o Claro inverte) */
+  --logo-body: #e4e4e7;
+  --logo-stand: #a1a1aa;
+  --logo-screen: #0a0a0b;
+  --logo-face: #fafafa;
+  --logo-hat: #d4d4d8;
+  --logo-stripe: #71717a;
+  --logo-pom: #fafafa;
+  --logo-dot: #3f3f46;
   --bg-elevated: #0c0c0d;
   --panel: #0e0e0f;
   --panel-header: #131314;
