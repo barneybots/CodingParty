@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { AGENT_LABELS, AI_AGENTS, CLAUDE_MODELS, type AgentKind, type ClaudeModel, type Role, type SavedTeam, cloudSyncFolder, cloudSyncWarning } from '@shared/ipc'
-import { AGENT_STYLE, terminalSizeFor } from '../agents'
-import { AgentGlyph } from '../components/AgentGlyph'
+import { terminalSizeFor } from '../agents'
+import { AgentPicker } from '../components/AgentPicker'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { ensureRole } from '../store/persistence'
 import { fitAll, viewportCenter } from './actions'
@@ -79,10 +79,12 @@ function TeamsForm(): React.JSX.Element {
 
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <form className="dialog dialog--wide dialog--scroll" onSubmit={create} onKeyDown={(e) => e.key === 'Escape' && close()}>
-        <h2 className="dialog__title">Equipe pronta</h2>
-        <div className="teams__top">
-          <p className="dialog__subtitle">Agentes com papéis, já ligados e dentro de um grupo. As partituras vêm com quadro de tarefas e fluxo.</p>
+      <form className="dialog dialog--wide dialog--scroll teams2" onSubmit={create} onKeyDown={(e) => e.key === 'Escape' && close()}>
+        <div className="teams2__head">
+          <div>
+            <h2 className="dialog__title">Equipe pronta</h2>
+            <p className="teams2__lead">Agentes com papéis, já ligados e dentro de um grupo.</p>
+          </div>
           <button
             type="button"
             className="button"
@@ -95,86 +97,77 @@ function TeamsForm(): React.JSX.Element {
           </button>
         </div>
 
-        <div className="team-grid">
-          {templates.map((t) => (
-            <div key={t.id} className="team-card-wrap">
-            <button
-              type="button"
-              className={`team-card${t.id === templateId ? ' is-active' : ''}`}
-              onClick={() => pickTemplate(t)}
-            >
-              <span className="team-card__name">
-                {t.name}
-                {t.tag && <span className={`team-card__mine team-card__mine--${t.tag}`}>{t.tag}</span>}
-              </span>
-              <span className="team-card__desc">{t.description}</span>
-              <span className="team-card__members">
-                {t.members.map((m) => {
-                  const role = roles.find((r) => r.id === m.roleId)
-                  return (
-                    <span key={m.title} className="team-card__member" style={{ '--role-color': role?.color } as React.CSSProperties}>
-                      {m.title}
+        <section className="teams2__step">
+          <h3 className="teams2__title">
+            <span className="teams2__num">1</span>Escolha a equipe
+          </h3>
+          <div className="teams2__grid">
+            {templates.map((t) => {
+              const extras = [
+                ...(t.note ? ['nota'] : []),
+                ...(t.portal ? ['portal'] : []),
+                ...(t.saved?.extras.map((x) => (x.type === 'board' ? 'quadro' : 'nota')) ?? [])
+              ]
+              return (
+                <div key={t.id} className="team-card-wrap">
+                  <button
+                    type="button"
+                    className={`teams2__card${t.id === templateId ? ' is-active' : ''}`}
+                    aria-pressed={t.id === templateId}
+                    onClick={() => pickTemplate(t)}
+                  >
+                    <span className="teams2__card-top">
+                      <span className="teams2__card-name">{t.name}</span>
+                      {t.tag && <span className={`teams2__tag teams2__tag--${t.tag}`}>{t.tag === 'sua' ? 'salva' : t.tag}</span>}
                     </span>
-                  )
-                })}
-                {t.note && <span className="team-card__extra">+ nota</span>}
-                {t.portal && <span className="team-card__extra">+ portal</span>}
-                {t.saved?.extras.map((x) => (
-                  <span key={x.key} className="team-card__extra">
-                    + {x.type === 'board' ? 'quadro' : 'nota'}
-                  </span>
-                ))}
-              </span>
-            </button>
-            {t.tag === 'sua' && (
-              <button type="button" className="icon-button icon-button--danger team-card__remove" title="Apagar esta equipe salva" onClick={() => removeSaved(t)}>
-                ×
-              </button>
-            )}
-            </div>
-          ))}
-        </div>
-
-        <div className="field">
-          <span className="field__label">Agentes</span>
-          <div className="segmented">
-            {KINDS.map((k) => (
-              <button
-                type="button"
-                key={k}
-                className={`segmented__option${allSame === k ? ' is-active' : ''}`}
-                title={`Todos como ${AGENT_LABELS[k]}`}
-                onClick={() => setAll(k)}
-              >
-                <AgentGlyph kind={k} size={13} /> {AGENT_LABELS[k]}
-              </button>
-            ))}
+                    <span className="teams2__card-desc">{t.description}</span>
+                    <span className="teams2__card-foot">
+                      <span className="teams2__dots" aria-hidden="true">
+                        {t.members.map((m) => (
+                          <i key={m.title} style={{ background: roles.find((r) => r.id === m.roleId)?.color ?? 'var(--text-dim)' }} />
+                        ))}
+                      </span>
+                      {t.members.length} {t.members.length === 1 ? 'agente' : 'agentes'}
+                      {extras.length > 0 && <span className="teams2__extras">+ {[...new Set(extras)].join(', ')}</span>}
+                    </span>
+                  </button>
+                  {t.tag === 'sua' && (
+                    <button type="button" className="icon-button icon-button--danger team-card__remove" title="Apagar esta equipe salva" onClick={() => removeSaved(t)}>
+                      ×
+                    </button>
+                  )}
+                </div>
+              )
+            })}
           </div>
-          <span className="field__hint">Escolha um tipo para todos, ou ajuste cada agente abaixo.</span>
-        </div>
+        </section>
 
-        <div className="team-members">
+        <section className="teams2__step">
+          <div className="teams2__title-row">
+            <h3 className="teams2__title">
+              <span className="teams2__num">2</span>Quem faz cada papel
+            </h3>
+            <span className="teams2__all">
+              Todos como
+              <AgentPicker label="Mesmo agente para todos" kinds={KINDS} value={allSame} placeholder="Misturado" onChange={setAll} />
+            </span>
+          </div>
+        <div className="teams2__members">
           {template.members.map((m, i) => {
             const role = roles.find((r) => r.id === m.roleId)
             const choice = choices[i]
             const lockLost = role?.coordinatorOnly && choice.kind !== 'claude'
             return (
-              <div key={m.title} className="team-member">
+              <div key={m.title} className="team-member teams2__member">
                 <span className="team-member__name" style={{ '--role-color': role?.color } as React.CSSProperties}>
                   {m.title}
                 </span>
-                <select
-                  className="input team-member__select"
-                  aria-label={`Tipo de ${m.title}`}
+                <AgentPicker
+                  label={`Tipo de ${m.title}`}
+                  kinds={[...KINDS, 'shell' as AgentKind]}
                   value={choice.kind}
-                  onChange={(e) => setChoice(i, { kind: e.target.value as AgentKind })}
-                >
-                  {[...KINDS, 'shell' as AgentKind].map((k) => (
-                    <option key={k} value={k}>
-                      {AGENT_STYLE[k].glyph} {AGENT_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(kind) => setChoice(i, { kind })}
+                />
                 {choice.kind === 'claude' ? (
                   <select
                     className="input team-member__select"
@@ -200,9 +193,12 @@ function TeamsForm(): React.JSX.Element {
             )
           })}
         </div>
+        </section>
 
-        <label className="field">
-          <span className="field__label">Pasta do projeto</span>
+        <label className="field teams2__step">
+          <span className="teams2__title">
+            <span className="teams2__num">3</span>Pasta do projeto
+          </span>
           <div className="input-row">
             <input className="input" value={cwd} placeholder="Pasta pessoal do usuário" onChange={(e) => setCwd(e.target.value)} />
             <button type="button" className="button" onClick={pickFolder}>
