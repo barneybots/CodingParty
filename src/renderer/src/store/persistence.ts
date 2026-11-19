@@ -14,6 +14,7 @@ import { applyTheme } from '../components/theme'
 import { travel, type TravelKind } from '../motion'
 import { clearHistory, initHistory } from './history'
 import { setPendingPrompt, useWorkspace, type TerminalFlowNode } from './workspace'
+import { startToolsSetup } from '../dialogs/SetupRunDialog'
 
 // Liga o estado do canvas ao disco e ao AgentBus:
 // - carrega o último workspace aberto e os papéis
@@ -154,6 +155,8 @@ export async function initWorkspace(): Promise<void> {
   api().generator.onSetupProgress((p) => useWorkspace.getState().setImageSetupProgress(p))
   const pending = await api().generator.setupPending()
   if (pending) api().generator.setupStart(pending)
+  // O instalador pediu o Node.js e o Git: confere e instala só o que faltar
+  if (await api().app.toolsPending()) void startToolsSetup()
   // Primeira vez: Primeiros passos (que mostra também o andamento das imagens). Se já viu, e o
   // instalador pediu modelos, abre a janela das imagens com o andamento.
   if (!prefs.onboardingDone) {

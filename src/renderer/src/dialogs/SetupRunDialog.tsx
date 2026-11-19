@@ -46,6 +46,17 @@ export async function startSetupRun(id: SetupItemId, action: 'install' | 'update
   else useSetupRun.setState({ runId: result.runId, command: result.command })
 }
 
+// Node.js e Git pedidos no instalador: a janela só abre se faltar algum dos dois
+export async function startToolsSetup(): Promise<void> {
+  listen()
+  if (useSetupRun.getState().open && !useSetupRun.getState().done) return
+  const result = await window.spacepart.app.setupTools()
+  if ('nothing' in result) return
+  useSetupRun.setState({ open: true, label: 'Ferramentas dos agentes', log: '', done: false, code: undefined, error: undefined, command: undefined, runId: undefined })
+  if ('error' in result) useSetupRun.setState({ error: result.error, done: true })
+  else useSetupRun.setState({ runId: result.runId, command: result.command })
+}
+
 export function SetupRunDialog(): React.JSX.Element | null {
   const { open, label, command, log, done, code, error } = useSetupRun()
   const logRef = useRef<HTMLPreElement>(null)

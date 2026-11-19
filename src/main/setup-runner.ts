@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { SETUP_AGENTS, SETUP_TOOLS, type SetupItemId, type SetupRunEvent } from '@shared/ipc'
 import { stopChildTree } from './stop-child'
 
@@ -30,7 +30,18 @@ export function runSetup(
   if (current) return { error: 'Já tem uma instalação em andamento. Espere ela terminar.' }
   const command = commandFor(id, action)
   if (!command) return { error: 'Nada para rodar neste item.' }
-  const runId = `${id}-${Date.now()}`
+  return start(`${id}-${Date.now()}`, command, command, env, emit)
+}
+
+// Roda um comando do PowerShell e manda a saída para a janela de instalação. shown é o que a
+// janela mostra como comando (o script das ferramentas é longo; mostra só o resumo).
+function start(
+  runId: string,
+  command: string,
+  shown: string,
+  env: Record<string, string>,
+  emit: (ev: SetupRunEvent) => void
+): { runId: string; command: string } {
   const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command], {
     env: { ...process.env, ...env, NO_COLOR: '1', npm_config_color: 'false' },
     windowsHide: true
@@ -46,7 +57,90 @@ export function runSetup(
     if (current?.runId === runId) current = undefined
     emit({ runId, done: true, code: code ?? 1 })
   })
-  return { runId, command }
+  return { runId, command: shown }
+}
+
+// ---------- Node.js e Git no primeiro início ----------
+// O instalador do CodingParty tem uma página "Ferramentas dos agentes": marcada, grava
+// FerramentasAgentes=1 no registro. No primeiro início o app lê (e apaga) a marca, confere o que já
+// existe e instala só o que falta, nesta ordem: pelo winget e, sem ele ou se ele falhar, pelo
+// instalador oficial (nodejs.org e o GitHub do Git para Windows). O Windows pede permissão de
+// administrador para cada um.
+
+const REG_KEY = 'HKCU\\Software\\SpacePart'
+const REG_VALUE = 'FerramentasAgentes'
+
+export function takeToolsPending(): boolean {
+  const out = spawnSync('reg', ['query', REG_KEY, '/v', REG_VALUE], { windowsHide: true, encoding: 'utf8' }).stdout ?? ''
+  const pending = new RegExp(`^\\s+${REG_VALUE}\\s+REG_SZ\\s+1\\s*$`, 'mi').test(out)
+  if (pending) spawnSync('reg', ['delete', REG_KEY, '/v', REG_VALUE, '/f'], { windowsHide: true })
+  return pending
+}
+
+export type AgentTool = 'node' | 'git'
+const TOOL_LABEL: Record<AgentTool, string> = { node: 'Node.js LTS', git: 'Git para Windows' }
+
+// Cada ferramenta: tenta o winget; sem ele (ou se falhar), baixa o instalador oficial e roda
+// sem perguntas, pedindo administrador ao Windows. $falhou marca o que não deu certo.
+const TOOL_SCRIPT: Record<AgentTool, string> = {
+  node: `
+Write-Host ''
+Write-Host '== Node.js LTS =='
+$ok = $false
+if (Get-Command winget -ErrorAction SilentlyContinue) {
+  winget install -e --id OpenJS.NodeJS.LTS --silent --accept-source-agreements --accept-package-agreements
+  $ok = ($LASTEXITCODE -eq 0)
+}
+if (-not $ok) {
+  try {
+    Write-Host 'Baixando o instalador oficial do nodejs.org...'
+    $lts = (Invoke-RestMethod 'https://nodejs.org/dist/index.json') | Where-Object { $_.lts } | Select-Object -First 1
+    $msi = Join-Path $env:TEMP ('node-' + $lts.version + '-x64.msi')
+    Invoke-WebRequest ('https://nodejs.org/dist/' + $lts.version + '/node-' + $lts.version + '-x64.msi') -OutFile $msi -UseBasicParsing
+    $p = Start-Process msiexec.exe -ArgumentList ('/i "' + $msi + '" /passive /norestart') -Verb RunAs -Wait -PassThru
+    $ok = ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010)
+  } catch { Write-Host $_.Exception.Message }
+}
+if ($ok) { Write-Host 'Node.js instalado.' } else { Write-Host 'Nao deu para instalar o Node.js. Tente de novo nos Primeiros passos.'; $falhou = $true }
+`,
+  git: `
+Write-Host ''
+Write-Host '== Git para Windows =='
+$ok = $false
+if (Get-Command winget -ErrorAction SilentlyContinue) {
+  winget install -e --id Git.Git --silent --accept-source-agreements --accept-package-agreements
+  $ok = ($LASTEXITCODE -eq 0)
+}
+if (-not $ok) {
+  try {
+    Write-Host 'Baixando o instalador oficial do Git para Windows (GitHub)...'
+    $rel = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'CodingParty' }
+    $asset = $rel.assets | Where-Object { $_.name -match '^Git-.*-64-bit\\.exe$' } | Select-Object -First 1
+    $exe = Join-Path $env:TEMP $asset.name
+    Invoke-WebRequest $asset.browser_download_url -OutFile $exe -UseBasicParsing
+    $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-' -Verb RunAs -Wait -PassThru
+    $ok = ($p.ExitCode -eq 0)
+  } catch { Write-Host $_.Exception.Message }
+}
+if ($ok) { Write-Host 'Git instalado.' } else { Write-Host 'Nao deu para instalar o Git. Tente de novo nos Primeiros passos.'; $falhou = $true }
+`
+}
+
+export function runToolsSetup(
+  missing: AgentTool[],
+  env: Record<string, string>,
+  emit: (ev: SetupRunEvent) => void
+): { runId: string; command: string } | { error: string } {
+  if (current) return { error: 'Já tem uma instalação em andamento. Espere ela terminar.' }
+  const script = [
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+    "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    '$falhou = $false',
+    ...missing.map((t) => TOOL_SCRIPT[t]),
+    'if ($falhou) { exit 1 }'
+  ].join('\n')
+  return start(`ferramentas-${Date.now()}`, script, `Instalar ${missing.map((t) => TOOL_LABEL[t]).join(' e ')} (winget ou o instalador oficial)`, env, emit)
 }
 
 export function cancelSetup(): void {

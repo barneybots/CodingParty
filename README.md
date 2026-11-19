@@ -28,7 +28,9 @@ entregam o trabalho para você revisar.
    (Windows 10 e 11, 64 bits). A versão portátil (`CodingParty-Portable-<versão>.exe`) roda sem instalar.
 2. **Aviso do Windows:** o instalador ainda não tem assinatura digital, então o Windows pode mostrar "O Windows protegeu o
    computador". Clique em **Mais informações** e depois em **Executar assim mesmo**.
-3. Siga o instalador. Nas próximas versões, o app avisa e se atualiza com um clique.
+3. Siga o instalador. Deixe marcada a página **Ferramentas dos agentes**: na primeira vez que o app abrir, ele confere se o
+   Node.js e o Git já estão no computador e instala só o que faltar (o Windows pede permissão de administrador).
+   Nas próximas versões, o app avisa e se atualiza com um clique.
 
 ## Primeiros passos
 

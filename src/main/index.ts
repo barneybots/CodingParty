@@ -71,7 +71,7 @@ import { PortalManager } from './portals'
 import { PtyManager, type SpawnContext } from './pty-manager'
 import { openLicenses, reportProblem, setupCheck } from './support'
 import { agentUpdates } from './agent-updates'
-import { cancelSetup, isSetupRunning, runSetup } from './setup-runner'
+import { cancelSetup, isSetupRunning, runSetup, runToolsSetup, takeToolsPending, type AgentTool } from './setup-runner'
 import { listSkills } from './skills'
 import { PhoneBridge } from './phone'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
@@ -843,6 +843,14 @@ function registerIpc(): void {
   handleIpc(IPC.setupCheck, () => setupCheck(spawnContext.findExecutable))
   onIpc(IPC.agentRequestDone, (_e, requestId: string, result: AgentRequestResult) => bus.resolveAgentRequest(requestId, result))
   // Instalar e atualizar agentes fora do canvas (janela de instalação)
+  handleIpc(IPC.toolsPending, () => takeToolsPending())
+  // Só o que falta: com os dois instalados, nada roda
+  handleIpc(IPC.setupTools, () => {
+    const { installed } = setupCheck(spawnContext.findExecutable)
+    const missing = (['node', 'git'] as AgentTool[]).filter((t) => !installed[t])
+    if (!missing.length) return { nothing: true as const }
+    return runToolsSetup(missing, spawnContext.env, (ev) => send(IPC.setupRunEvent, ev))
+  })
   handleIpc(IPC.setupRun, (_e, id: SetupItemId, action: 'install' | 'update') =>
     runSetup(id, action === 'update' ? 'update' : 'install', spawnContext.env, (ev) => send(IPC.setupRunEvent, ev))
   )

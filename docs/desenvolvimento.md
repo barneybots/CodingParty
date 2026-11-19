@@ -67,6 +67,11 @@ carregamento, no instalador e em *Configurações → Sobre*.
   `gh release edit v<versão> --repo barneybots/SpacePart-releases --draft=false --latest`.
 - **Testar sem publicar:** `SPACEPART_UPDATE_URL=<pasta com um latest.yml>` faz o app conferir ali (vale também no
   `npm run dev`), e `SPACEPART_UPDATE_ANSWER=depois|agora` responde a pergunta sozinho.
+- **Node.js e Git pelo instalador:** a página *Ferramentas dos agentes* do instalador (`build/installer.nsh`) grava
+  `FerramentasAgentes=1` em `HKCUSoftwareSpacePart`. No primeiro início o app lê e apaga a marca
+  (`takeToolsPending` em `src/main/setup-runner.ts`), confere o que já existe e instala só o que falta: pelo winget e,
+  sem ele ou se falhar, pelo instalador oficial (nodejs.org e o GitHub do Git para Windows), com a saída na janela de
+  instalação. Com os dois instalados, nada roda.
 - **Primeiros passos:** na primeira vez, uma janela mostra quais agentes estão instalados (Claude Code, OpenCode,
   Codex, Freebuff, ZCode) e o que eles precisam (Node.js para os de npm, Git para o Claude Code), com **Instalar**: abre um
   terminal no canvas com o comando de instalação, para a pessoa acompanhar e responder. A Z.ai ainda não publica

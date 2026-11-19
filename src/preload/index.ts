@@ -203,6 +203,10 @@ const api = {
     // Instala ou atualiza um item dos Primeiros passos fora do canvas; a saída chega por onSetupRun
     setupRun: (id: SetupItemId, action: 'install' | 'update'): Promise<{ runId: string; command: string } | { error: string }> =>
       ipcRenderer.invoke(IPC.setupRun, id, action),
+    // O instalador pediu o Node.js e o Git? (lê e apaga a marca)
+    toolsPending: (): Promise<boolean> => ipcRenderer.invoke(IPC.toolsPending),
+    // Instala o Node.js e o Git que faltarem; { nothing } quando os dois já estão aqui
+    setupTools: (): Promise<{ runId: string; command: string } | { error: string } | { nothing: true }> => ipcRenderer.invoke(IPC.setupTools),
     setupCancel: (): void => ipcRenderer.send(IPC.setupCancel),
     // Celular na rede local: estado (com o QR), ligar/desligar e código novo
     phone: {

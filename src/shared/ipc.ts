@@ -1482,6 +1482,9 @@ export const IPC = {
   setupCheck: 'app:setup-check',
   agentUpdates: 'app:agent-updates',
   setupRun: 'app:setup-run',
+  // Node.js e Git pedidos pelo instalador: confere e instala só o que falta
+  toolsPending: 'app:tools-pending',
+  setupTools: 'app:setup-tools',
   skillsList: 'skills:list',
   phoneStatus: 'phone:status',
   phoneSet: 'phone:set',
