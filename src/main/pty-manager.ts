@@ -239,12 +239,31 @@ function restrictionsText(perms: Required<RolePermissions>): string {
   return blocked.length ? `Restrições do seu papel: você não pode ${blocked.join(', ')}. Peça a outro agente quando precisar.` : ''
 }
 
-function agentBriefing(base: string, role: Role | undefined, ctx: SpawnContext): string {
+// Sem as ferramentas MCP spacepart_* (todos menos Claude Code, OpenCode e Codex no Windows), o agente
+// conversa e delega pelo comando spacepart. "Só coordena" então libera esse comando e nenhum outro.
+const MCP_EQUIVALENTS =
+  'Você não tem as ferramentas spacepart_*: onde o seu papel falar delas, use o comando equivalente no terminal ' +
+  '(spacepart_list → spacepart list, spacepart_send → spacepart send NOME \'mensagem\', spacepart_task_create → ' +
+  'spacepart tarefa nova "título" --detalhe "...", spacepart_plan_propose → grave o array JSON das tarefas num arquivo e rode ' +
+  'spacepart plano ID --arquivo plano.json).'
+
+function cliOnlyRestrictions(perms: Required<RolePermissions>): string {
+  const extra = [!perms.edit && 'não crie nem edite arquivos', !perms.web && 'não acesse a internet'].filter(Boolean)
+  return (
+    'Restrições do seu papel: no terminal, rode só o comando spacepart (é como você conversa, delega e cria tarefas), ' +
+    `nenhum outro comando${extra.length ? `; ${extra.join('; ')}` : ''}. Peça a outro agente quando precisar.`
+  )
+}
+
+function agentBriefing(base: string, role: Role | undefined, ctx: SpawnContext, mcp = true): string {
   if (!role) return base
   const brain = brainFor(role, ctx)
   const parts = [base, `Seu papel nesta equipe: ${role.name}. ${role.instructions}`]
-  const restrictions = restrictionsText(effectivePermissions(role, ctx))
+  const perms = effectivePermissions(role, ctx)
+  // Sem MCP, bloquear comandos tiraria o único jeito de coordenar: fica só o spacepart
+  const restrictions = !mcp && !perms.commands ? cliOnlyRestrictions(perms) : restrictionsText(perms)
   if (restrictions) parts.push(restrictions)
+  if (!mcp && /spacepart_/.test(role.instructions)) parts.push(MCP_EQUIVALENTS)
   if (brain) parts.push(secondBrainBriefing(brain.dir, brain.entry, Boolean(role.coordinatorOnly)))
   return parts.join(' ')
 }
@@ -640,7 +659,10 @@ export class PtyManager {
     if (prompt && kind !== 'shell' && launch.agentRunning && !launch.prompted) s.pendingPrompt = prompt
     if (needsBriefing) {
       const base = where.type === 'ssh' || where.type === 'docker' ? this.ctx.remoteInstructions : this.ctx.agentInstructions
-      s.pendingBriefing = agentBriefing(base, role, this.ctx)
+      // Briefing digitado: o agente não tem MCP. Local, coordena pelo comando spacepart; remoto (SSH, Docker)
+      // não tem nem a CLI, então fica o texto de sempre
+      const remote = where.type === 'ssh' || where.type === 'docker'
+      s.pendingBriefing = agentBriefing(base, role, this.ctx, remote)
     }
     return { replay: '', offset: 0 }
   }

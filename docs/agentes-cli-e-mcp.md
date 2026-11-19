@@ -70,6 +70,11 @@ continua sendo respondida pela pessoa, no terminal dele.
 - **Freebuff, ZCode e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
   recebe pelo CodingParty (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
   login, onde um Enter faria outra coisa.
+- **Papéis em agentes sem as ferramentas `spacepart_*`** (Freebuff, ZCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build e
+  Antigravity): eles conversam, delegam e criam tarefas pelo comando `spacepart`. Num papel que "só coordena" (como o
+  Cérebro), as instruções liberam só esse comando e trazem o equivalente de cada ferramenta; o plano pedido pelo app vai com
+  `spacepart plano <id> --arquivo plano.json`. O bloqueio de verdade (comandos e edição) só existe no Claude Code e no
+  OpenCode; no Codex e nos outros, o papel vale como instrução, e a tela avisa ao escolher.
 - **Agente não instalado:** o terminal mostra como instalar. O CodingParty chama o executável do agente direto
   (não o atalho `.ps1` do npm, que o PowerShell bloqueia) e procura também em `%USERPROFILE%\.local\bin` e
   `%APPDATA%\npm`.

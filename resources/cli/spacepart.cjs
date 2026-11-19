@@ -25,7 +25,9 @@ Uso:
   spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>]
                                         Cria uma tarefa; ela vai sozinha para o responsável
   spacepart tarefa assumir <nº> --tentativa <id>  Confirma a etapa recebida
-  spacepart plano <id-do-pedido> "<array JSON de tarefas>"
+  spacepart plano <id-do-pedido> --arquivo <plano.json>
+                                        Propõe o plano pedido (array JSON de tarefas num arquivo;
+                                        também aceita o JSON direto como um argumento)
   spacepart tarefa pronta <nº> "<resumo>" [--commit <hash>] [--base <hash>]
                                         Terminou sua etapa: a tarefa segue para a próxima
   spacepart tarefa falhou <nº> "<motivo>"
@@ -133,6 +135,15 @@ async function main() {
     return
   }
   try {
+    // Plano num arquivo: no PowerShell 5.1 as aspas de dentro de um JSON passado como argumento somem
+    if ((cmd === 'plano' || cmd === 'plan') && (args.includes('--arquivo') || args.includes('--file'))) {
+      const at = Math.max(args.indexOf('--arquivo'), args.indexOf('--file'))
+      const file = args[at + 1]
+      if (!file) throw new Error('informe o caminho do arquivo depois de --arquivo.')
+      const text = require('node:fs').readFileSync(file, 'utf8').replace(/^﻿/, '')
+      args.splice(at, 2)
+      args[1] = text
+    }
     process.stdout.write((await request(cmd, args, timeoutFor(cmd, args))) + '\n')
   } catch (err) {
     process.stderr.write('spacepart: ' + err.message + '\n')

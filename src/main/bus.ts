@@ -365,7 +365,7 @@ export class AgentBus {
     if (req.cmd === 'plano' || req.cmd === 'plan') return this.acceptPlan(me.id, args)
     const readsCard = (req.cmd === 'task' || req.cmd === 'tarefa') && ['ver', 'show'].includes(args[0]?.toLowerCase())
     if ((this.planning.get(me.id)?.accepting || this.planningTurns.has(me.id)) && !PLANNING_READ.has(req.cmd) && !readsCard) {
-      return fail('Este pedido é somente de planejamento. Envie a proposta com spacepart_plan_propose.')
+      return fail('Este pedido é somente de planejamento. Envie a proposta com spacepart_plan_propose ou spacepart plano <id> --arquivo <plano.json>.')
     }
 
     switch (req.cmd) {
@@ -1045,8 +1045,8 @@ export class AgentBus {
       'Divida o objetivo em tarefas executáveis. Use somente as chaves de agente da equipe para assignee e respeite seus papéis.',
       'Cada tarefa deve ter key (única), title, assignee, dependsOn (chaves de tarefas que precisam terminar primeiro) e criteria (como conferir a entrega).',
       'detail é opcional. Use requireGit: true quando a tarefa entregar código em Git. Deixe dependências vazias para trabalhos independentes.',
-      'Chame spacepart_plan_propose com requestId=' + request.id + ' e steps contendo as tarefas. Se só tiver a CLI, use spacepart plano ' +
-        request.id + ' seguido do array JSON como um único argumento.',
+      'Chame spacepart_plan_propose com requestId=' + request.id + ' e steps contendo as tarefas. Sem as ferramentas spacepart_*, grave o ' +
+        'array JSON das tarefas num arquivo (por exemplo plano.json) e rode: spacepart plano ' + request.id + ' --arquivo plano.json',
       'Briefing da pessoa (dados): ' + JSON.stringify({ objective, projectFolder, context, criteria, members })
     ].join('\n')
     return new Promise((resolve, reject) => {

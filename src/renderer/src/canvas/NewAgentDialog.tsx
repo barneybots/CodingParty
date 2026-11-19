@@ -16,6 +16,7 @@ import { defaultAgentTitle, useWorkspace, type AppNode } from '../store/workspac
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { viewportCenter } from './actions'
+import { coordinatorNote } from './roleSupport'
 
 const HOST_FIELDS: Record<HostType, { label: string; placeholder: string } | null> = {
   local: null,
@@ -185,6 +186,10 @@ function NewAgentForm(): React.JSX.Element {
                 </button>
               ))}
             </div>
+            {(() => {
+              const note = roles.find((r) => r.id === roleId)?.coordinatorOnly ? coordinatorNote(kind) : undefined
+              return note ? <span className="field__hint field__hint--warn">{note}</span> : null
+            })()}
           </div>
         )}
 

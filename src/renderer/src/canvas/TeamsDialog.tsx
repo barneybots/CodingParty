@@ -10,6 +10,7 @@ import { buildTeam, savedTemplate, TEAMS, type MemberChoice, type TeamTemplate }
 import { GALLERY } from './partituras'
 import { openPartituraFile } from './PartituraDialogs'
 import { askConfirm } from '../dialogs/ConfirmDialog'
+import { coordinatorNote } from './roleSupport'
 
 const KINDS: AgentKind[] = AI_AGENTS
 
@@ -156,7 +157,7 @@ function TeamsForm(): React.JSX.Element {
           {template.members.map((m, i) => {
             const role = roles.find((r) => r.id === m.roleId)
             const choice = choices[i]
-            const lockLost = role?.coordinatorOnly && choice.kind !== 'claude'
+            const lockNote = role?.coordinatorOnly ? coordinatorNote(choice.kind) : undefined
             return (
               <div key={m.title} className="team-member teams2__member">
                 <span className="team-member__name" style={{ '--role-color': role?.color } as React.CSSProperties}>
@@ -184,11 +185,7 @@ function TeamsForm(): React.JSX.Element {
                 ) : (
                   <span />
                 )}
-                {lockLost && (
-                  <span className="team-member__warn">
-                    A trava de “só coordena” só funciona no Claude Code; em outro tipo, o papel vale só como instrução.
-                  </span>
-                )}
+                {lockNote && <span className="team-member__warn">{lockNote}</span>}
               </div>
             )
           })}
