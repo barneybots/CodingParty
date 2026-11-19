@@ -7,6 +7,8 @@ import { currentTerminalId } from './actions'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
+import { useT } from '../i18n'
+import { t as agentText } from '@shared/i18n'
 
 // Cita um caminho no Composer: num agente ligado à árvore, no atual ou no primeiro que houver
 function cite(treeId: string, path: string): void {
@@ -18,13 +20,14 @@ function cite(treeId: string, path: string): void {
     ws.nodes.find((n) => n.type === 'terminal')?.id
   if (!target) return
   const draft = ws.drafts[target] ?? ''
-  ws.setDraft(target, `${draft}${draft && !draft.endsWith('\n') ? '\n' : ''}Arquivo: "${path}"\n`)
+  ws.setDraft(target, `${draft}${draft && !draft.endsWith('\n') ? '\n' : ''}${agentText('agenttext.cite.file', { path })}\n`)
   ws.openComposer(target)
 }
 
 // Árvore de arquivos: uma pasta navegável no canvas. Ligada a um agente, a pasta aparece no
 // "spacepart list" dele. Abrir nunca executa programas nem scripts (ver main/files.ts).
 export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps<TreeFlowNode>): React.JSX.Element {
+  const { t } = useT()
   const { renameNode, removeNodes } = useWorkspace.getState()
   // Muda ao atualizar, para as pastas abertas lerem de novo
   const [revision, setRevision] = useState(0)
@@ -50,17 +53,17 @@ export const TreeNode = memo(function TreeNode({ id, data, selected }: NodeProps
       <NodeHandles />
       <header className="node-header node-drag">
         <Icon name="tree" size={15} className="file-node__icon" />
-        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <EditableTitle className="node-title" value={data.title} onChange={(title) => renameNode(id, title)} />
         <span className="node-spacer" />
-        <button className="icon-button nodrag" title="Atualizar" onClick={refresh}>
+        <button className="icon-button nodrag" title={t('canvas.tree.refresh')} onClick={refresh}>
           <Icon name="restart" size={14} />
         </button>
         <NodeMenu
           items={[
-            { label: 'Abrir a pasta', icon: 'folder', onClick: () => window.spacepart.openFolder(data.root) },
-            { label: 'Copiar o caminho', icon: 'copy', onClick: () => window.spacepart.clipboard.writeText(data.root) },
+            { label: t('canvas.openFolder'), icon: 'folder', onClick: () => window.spacepart.openFolder(data.root) },
+            { label: t('canvas.copyPath'), icon: 'copy', onClick: () => window.spacepart.clipboard.writeText(data.root) },
             null,
-            { label: 'Tirar do canvas', icon: 'close', danger: true, onClick: () => removeNodes([id]) }
+            { label: t('canvas.removeFromCanvas'), icon: 'close', danger: true, onClick: () => removeNodes([id]) }
           ]}
         />
       </header>
@@ -87,6 +90,7 @@ function Folder({
   treeId: string
   onPlace(path: string): void
 }): React.JSX.Element {
+  const { t } = useT()
   const [listing, setListing] = useState<DirListing | null>(null)
   useEffect(() => {
     let alive = true
@@ -96,15 +100,15 @@ function Folder({
     }
   }, [path, revision])
 
-  if (!listing) return <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>Lendo…</div>
-  if (!listing.exists) return <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>Esta pasta não está mais nesse lugar.</div>
-  if (!listing.entries.length) return <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>Pasta vazia</div>
+  if (!listing) return <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>{t('canvas.tree.reading')}</div>
+  if (!listing.exists) return <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>{t('canvas.tree.missing')}</div>
+  if (!listing.entries.length) return <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>{t('canvas.tree.empty')}</div>
   return (
     <>
       {listing.entries.map((entry) => (
         <Row key={entry.path} entry={entry} depth={depth} revision={revision} treeId={treeId} onPlace={onPlace} />
       ))}
-      {listing.truncated && <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>Pasta muito grande: mostrando só o começo.</div>}
+      {listing.truncated && <div className="tree-node__note" style={{ paddingLeft: 12 + depth * 14 }}>{t('canvas.tree.truncated')}</div>}
     </>
   )
 }
@@ -122,13 +126,14 @@ function Row({
   treeId: string
   onPlace(path: string): void
 }): React.JSX.Element {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   return (
     <>
       <div className="tree-row" style={{ paddingLeft: 6 + depth * 14 }}>
         <button
           className="tree-row__main"
-          title={entry.folder ? entry.path : `${entry.path}\nDuplo clique abre`}
+          title={entry.folder ? entry.path : t('canvas.tree.fileHint', { path: entry.path })}
           onClick={() => entry.folder && setOpen((o) => !o)}
           onDoubleClick={() => !entry.folder && window.spacepart.files.open(entry.path)}
         >
@@ -137,13 +142,13 @@ function Row({
           <span className="tree-row__name">{entry.name}</span>
         </button>
         <span className="tree-row__actions">
-          <button className="icon-button" title="Citar no Composer" onClick={() => cite(treeId, entry.path)}>
+          <button className="icon-button" title={t('canvas.citeInComposer')} onClick={() => cite(treeId, entry.path)}>
             <Icon name="pencil" size={13} />
           </button>
-          <button className="icon-button" title="Pôr no canvas" onClick={() => onPlace(entry.path)}>
+          <button className="icon-button" title={t('canvas.tree.place')} onClick={() => onPlace(entry.path)}>
             <Icon name="plus" size={13} />
           </button>
-          <button className="icon-button" title="Mostrar na pasta" onClick={() => window.spacepart.files.reveal(entry.path)}>
+          <button className="icon-button" title={t('canvas.showInFolder')} onClick={() => window.spacepart.files.reveal(entry.path)}>
             <Icon name="folder" size={13} />
           </button>
         </span>

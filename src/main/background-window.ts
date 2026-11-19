@@ -1,7 +1,9 @@
 import { dialog, Menu, nativeImage, Tray, type BrowserWindow, type MessageBoxOptions } from 'electron'
+import { t, tn } from '@shared/i18n'
 import { getCloseChoiceSeen, setCloseChoiceSeen } from './app-settings'
 
-const QUIT = 'Parar tudo e sair'
+// Lido na hora: o idioma pode mudar com o app aberto
+const quitLabel = (): string => t('main.tray.quit')
 
 interface OpenWork {
   agents: number
@@ -53,16 +55,16 @@ export class BackgroundWindow {
     this.updateMenu()
   }
 
-  private updateMenu(): void {
+  // Também chamado quando o idioma muda, para o menu da bandeja trocar sem reiniciar
+  updateMenu(): void {
     if (!this.tray) return
     const count = this.attentionCount
-    const label = count === 1 ? '1 pendência' : `${count} pendências`
-    this.tray.setToolTip(count ? `CodingParty · ${label}` : 'CodingParty')
+    this.tray.setToolTip(count ? `CodingParty · ${tn('main.tray.pending', count)}` : 'CodingParty')
     this.tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Abrir CodingParty', click: this.showWindow },
-      { label: count ? `Ver pendências (${count})` : 'Ver pendências', click: this.openAttention ?? this.showWindow },
+      { label: t('main.tray.open'), click: this.showWindow },
+      { label: count ? t('main.tray.showPendingCount', { n: count }) : t('main.tray.showPending'), click: this.openAttention ?? this.showWindow },
       { type: 'separator' },
-      { label: QUIT, click: () => void this.requestQuit() }
+      { label: quitLabel(), click: () => void this.requestQuit() }
     ]))
   }
 
@@ -77,10 +79,10 @@ export class BackgroundWindow {
     if (this.hasWork(work) && !getCloseChoiceSeen()) {
       const choice = await this.ask({
         type: 'question',
-        title: 'Fechar o CodingParty',
-        message: 'Como você quer fechar o CodingParty?',
-        detail: `${this.describeWork(work)}\n\nVocê pode manter o trabalho em segundo plano e reabrir a janela pelo ícone perto do relógio.`,
-        buttons: ['Manter em segundo plano', QUIT, 'Voltar'],
+        title: t('main.close.title'),
+        message: t('main.close.message'),
+        detail: t('main.close.detail', { work: this.describeWork(work) }),
+        buttons: [t('main.close.keep'), quitLabel(), t('common.back')],
         defaultId: 0,
         cancelId: 2
       })
@@ -105,10 +107,10 @@ export class BackgroundWindow {
     if (this.hasWork(work)) {
       const choice = await this.ask({
         type: 'question',
-        title: QUIT,
-        message: 'Encerrar o CodingParty e o trabalho em andamento?',
-        detail: `${this.describeWork(work)}\n\nAs sessões serão encerradas. Ao voltar, você pode escolher quais recarregar.`,
-        buttons: ['Voltar', QUIT],
+        title: quitLabel(),
+        message: t('main.quit.message'),
+        detail: t('main.quit.detail', { work: this.describeWork(work) }),
+        buttons: [t('common.back'), quitLabel()],
         defaultId: 0,
         cancelId: 0
       })
@@ -122,8 +124,8 @@ export class BackgroundWindow {
   }
 
   private describeWork({ agents, shells, otherWork }: OpenWork): string {
-    const count = `${agents} ${agents === 1 ? 'agente' : 'agentes'} e ${shells} ${shells === 1 ? 'terminal' : 'terminais'} de shell abertos.`
-    return otherWork ? `${count} Há operações em segundo plano.` : count
+    const count = t('main.work.open', { agents: tn('common.agentCount', agents), shells: tn('main.work.shells', shells) })
+    return otherWork ? t('main.work.background', { count }) : count
   }
 
   private async ask(options: MessageBoxOptions): Promise<number> {

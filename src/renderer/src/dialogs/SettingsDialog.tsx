@@ -15,9 +15,12 @@ import {
 import { useWorkspace } from '../store/workspace'
 import { resolveTheme } from '../components/theme'
 import { askConfirm } from '../dialogs/ConfirmDialog'
+import { LANGUAGES } from '@shared/i18n'
+import { useT } from '../i18n'
 
 // Pasta de notas (cofre do Obsidian) que os papéis com "usa o segundo cérebro" leem e atualizam.
 function SecondBrainField({ path, onChange }: { path: string; onChange(path: string): void }): React.JSX.Element {
+  const { t, tn } = useT()
   const [info, setInfo] = useState<SecondBrainInfo | null>(null)
 
   useEffect(() => {
@@ -36,26 +39,29 @@ function SecondBrainField({ path, onChange }: { path: string; onChange(path: str
 
   return (
     <div className="field">
-      <span className="field__label">Segundo cérebro (Obsidian)</span>
+      <span className="field__label">{t('settings.brain.label')}</span>
       <div className="input-row">
-        <input className="input" value={path} placeholder="Pasta das suas notas" readOnly />
+        <input className="input" value={path} placeholder={t('settings.brain.placeholder')} readOnly />
         <button className="button" onClick={pick}>
-          Escolher…
+          {t('common.choose')}
         </button>
         {path && (
-          <button className="button" title="Desligar o segundo cérebro" onClick={() => onChange('')}>
-            Limpar
+          <button className="button" title={t('settings.brain.clearTitle')} onClick={() => onChange('')}>
+            {t('common.clear')}
           </button>
         )}
       </div>
       <span className={`field__hint${info && !info.exists ? ' field__hint--error' : ''}`}>
         {!path
-          ? 'Agentes com papel que usa o segundo cérebro (como o Cérebro) leem essas notas antes de planejar e registram nelas o que foi feito.'
+          ? t('settings.brain.hint')
           : !info
-            ? 'Conferindo a pasta…'
+            ? t('settings.brain.checking')
             : !info.exists
-              ? 'Essa pasta não existe mais. Escolha outra.'
-              : `${info.notes} notas${info.entry ? ` · começa por ${info.entry}` : ' · sem nota de entrada (Início.md, README.md…)'}. Vale para agentes iniciados depois da mudança.`}
+              ? t('settings.brain.missing')
+              : t('settings.brain.summary', {
+                  notes: tn('settings.brain.notes', info.notes),
+                  entry: info.entry ? t('settings.brain.entry', { entry: info.entry }) : t('settings.brain.noEntry')
+                })}
       </span>
     </div>
   )
@@ -64,6 +70,7 @@ function SecondBrainField({ path, onChange }: { path: string; onChange(path: str
 // Endereço do ComfyUI que os geradores de imagem usam, com o estado da conexão.
 // O endereço é salvo ao sair do campo (ou com Enter), e aí o app confere de novo.
 function ComfyField({ url, onChange }: { url: string; onChange(url: string): void }): React.JSX.Element {
+  const { t, tn } = useT()
   const comfy = useWorkspace((s) => s.comfy)
   const [draft, setDraft] = useState(url)
   const [checking, setChecking] = useState(false)
@@ -86,7 +93,7 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
 
   return (
     <div className="field">
-      <span className="field__label">ComfyUI (geradores de imagem)</span>
+      <span className="field__label">{t('settings.comfy.label')}</span>
       <div className="input-row">
         <input
           className="input"
@@ -98,33 +105,31 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
           onKeyDown={(e) => e.key === 'Enter' && save()}
         />
         <button className="button" disabled={checking} onClick={save}>
-          {checking ? 'Conferindo…' : 'Conferir'}
+          {checking ? t('settings.comfy.checkingShort') : t('settings.comfy.check')}
         </button>
         {comfy?.ok && (
-          <button className="button" title="Abre a interface do ComfyUI no navegador" onClick={() => window.open(comfy.url)}>
-            Abrir
+          <button className="button" title={t('settings.comfy.openTitle')} onClick={() => window.open(comfy.url)}>
+            {t('common.open')}
           </button>
         )}
       </div>
       <span className={`comfy-status${comfy ? (comfy.ok ? ' comfy-status--ok' : ' comfy-status--off') : ''}`}>
         {!comfy
-          ? 'Conferindo o ComfyUI…'
+          ? t('settings.comfy.checking')
           : comfy.ok
-            ? `Conectado${comfy.managed ? ' (ligado pelo CodingParty)' : ''}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.vramMB ? ` · ${(comfy.vramMB / 1024).toFixed(1)} GB` : ''} · ${
-                comfy.checkpoints.length === 1 ? '1 modelo' : `${comfy.checkpoints.length} modelos`
-              }`
+            ? `${t('settings.comfy.connected')}${comfy.managed ? t('settings.comfy.managed') : ''}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.vramMB ? ` · ${(comfy.vramMB / 1024).toFixed(1)} GB` : ''} · ${tn('settings.comfy.models', comfy.checkpoints.length)}`
             : comfy.starting
-              ? 'Ligando o ComfyUI…'
-              : 'Não conectado'}
+              ? t('settings.comfy.starting')
+              : t('settings.comfy.notConnected')}
       </span>
       <span className="field__hint">
         {comfy && !comfy.ok && !comfy.starting
-          ? comfy.error?.includes('fechou sozinho')
+          ? comfy.crashed
             ? comfy.error
-            : 'Sem um ComfyUI aberto nem a versão portátil numa das pastas abaixo. Os modelos (.safetensors) vão na pasta ComfyUI/models/checkpoints.'
+            : t('settings.comfy.missing')
           : comfy?.ok && comfy.checkpoints.length === 0
-            ? 'O ComfyUI está aberto, mas sem modelos: coloque um arquivo .safetensors na pasta ComfyUI/models/checkpoints e confira de novo.'
-            : 'As imagens geradas vão para Imagens\\CodingParty. Em placas de vídeo com 6 GB ou menos, modelos SD 1.5 em 512 × 512 são os mais rápidos.'}
+            ? t('settings.comfy.noModels')
+            : t('settings.comfy.hint')}
       </span>
     </div>
   )
@@ -132,6 +137,7 @@ function ComfyField({ url, onChange }: { url: string; onChange(url: string): voi
 
 // Versão, quem fez e atualizações
 function AboutField(): React.JSX.Element {
+  const { t } = useT()
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [check, setCheck] = useState<UpdateCheck | 'checking' | null>(null)
   const [report, setReport] = useState<string | null>(null)
@@ -146,60 +152,56 @@ function AboutField(): React.JSX.Element {
     <div className="field about">
       <div className="about__head">
         <span className="about__name">CodingParty</span>
-        <span className="about__version">{info ? `v${info.version}${info.portable ? ' · portátil' : ''}${info.dev ? ' · desenvolvimento' : ''}` : ''}</span>
+        <span className="about__version">{info ? `v${info.version}${info.portable ? ` · ${t('settings.about.portable')}` : ''}${info.dev ? ` · ${t('settings.about.dev')}` : ''}` : ''}</span>
       </div>
       <span className="about__creator">
-        Criado por <strong>{CREATOR.name}</strong> ·{' '}
+        {t('settings.about.createdBy')} <strong>{CREATOR.name}</strong> ·{' '}
         <a href={CREATOR.url} target="_blank" rel="noreferrer">
           {CREATOR.site}
         </a>
       </span>
       <div className="input-row">
         <button className="button" disabled={check === 'checking'} onClick={look}>
-          {check === 'checking' ? 'Procurando…' : 'Procurar atualizações'}
+          {check === 'checking' ? t('settings.about.searching') : t('settings.about.checkUpdates')}
         </button>
         {check && check !== 'checking' && check.state === 'available' && (
           <button className="button button--primary" onClick={() => void window.spacepart.app.installUpdate()}>
-            {info?.portable ? `Baixar a ${check.version}` : `Atualizar para a ${check.version}`}
+            {info?.portable ? t('settings.about.download', { version: check.version }) : t('settings.about.update', { version: check.version })}
           </button>
         )}
       </div>
       <div className="input-row">
         <button className="button" onClick={() => useWorkspace.getState().setOnboardingOpen(true)}>
-          Primeiros passos
+          {t('settings.about.onboarding')}
         </button>
         <button
           className="button"
-          title="Gera um relatório na Área de Trabalho (versão, sistema e o fim dos logs) para você mandar"
+          title={t('settings.about.reportTitle')}
           onClick={async () => setReport(await window.spacepart.app.reportProblem())}
         >
-          Reportar problema
+          {t('settings.about.report')}
         </button>
         <button className="button" onClick={() => window.spacepart.app.openLicenses()}>
-          Licenças de terceiros
+          {t('settings.about.licenses')}
         </button>
       </div>
       <p className="about__privacy">
-        <strong>Privacidade.</strong> O CodingParty não coleta nada: não tem conta, telemetria nem análise de uso. Workspaces, notas,
-        logs e relatórios de queda ficam neste computador. O app só usa a internet para procurar versões novas dele e dos agentes, e
-        para o que você pedir (sites nos portais, instalar um agente ou o gerador de imagens). Cada agente (Claude Code, Codex…) segue
-        as regras de privacidade da empresa dele.
+        <strong>{t('settings.about.privacyTitle')}</strong> {t('settings.about.privacy')}
       </p>
       {report && (
         <span className="field__hint">
-          Relatório salvo em {report}. Confira o que tem dentro e mande para {CREATOR.name} ({CREATOR.site}) contando o que
-          aconteceu.
+          {t('settings.about.reportSaved', { report, name: CREATOR.name, site: CREATOR.site })}
         </span>
       )}
       {check && check !== 'checking' && (
         <span className={`field__hint${check.state === 'error' ? ' field__hint--error' : ''}`}>
           {check.state === 'available'
-            ? `A versão ${check.version} está disponível.`
+            ? t('settings.about.available', { version: check.version })
             : check.state === 'current'
-              ? 'Você está na versão mais nova.'
+              ? t('settings.about.current')
               : check.state === 'disabled'
-                ? 'Rodando do código (desenvolvimento): as atualizações valem só para o app instalado.'
-                : `Não deu para procurar agora: ${check.error ?? 'sem resposta'}.`}
+                ? t('settings.about.disabled')
+                : t('settings.about.error', { error: check.error ?? t('settings.about.noAnswer') })}
         </span>
       )}
     </div>
@@ -208,6 +210,7 @@ function AboutField(): React.JSX.Element {
 
 // Pasta do ComfyUI portátil que o app liga sozinho. Vazia: procura nas pastas de costume.
 function ComfyFolderField({ path, onChange }: { path: string; onChange(path: string): void }): React.JSX.Element {
+  const { t } = useT()
   const install = useWorkspace((s) => s.comfy?.install)
   const pick = async (): Promise<void> => {
     const folder = await window.spacepart.dialog.pickFolder(path || install)
@@ -217,29 +220,29 @@ function ComfyFolderField({ path, onChange }: { path: string; onChange(path: str
   }
   return (
     <div className="field">
-      <span className="field__label">Pasta do ComfyUI</span>
+      <span className="field__label">{t('settings.comfyFolder.label')}</span>
       <div className="input-row">
-        <input className="input" value={path} placeholder={install ? `Achei sozinho: ${install}` : 'Procurar nas pastas de costume'} readOnly />
+        <input className="input" value={path} placeholder={install ? t('settings.comfyFolder.found', { install }) : t('settings.comfyFolder.auto')} readOnly />
         <button className="button" onClick={pick}>
-          Escolher…
+          {t('common.choose')}
         </button>
         {path && (
           <button
             className="button"
-            title="Voltar a procurar sozinho"
+            title={t('settings.comfyFolder.clearTitle')}
             onClick={() => {
               onChange('')
               void useWorkspace.getState().refreshComfy(true)
             }}
           >
-            Limpar
+            {t('common.clear')}
           </button>
         )}
       </div>
       <span className={`field__hint${path && !install ? ' field__hint--error' : ''}`}>
         {path && !install
-          ? 'Essa pasta não tem o ComfyUI portátil (precisa ter python_embeded e ComfyUI\\main.py).'
-          : 'A versão portátil para Windows: a pasta que tem python_embeded e ComfyUI.'}
+          ? t('settings.comfyFolder.invalid')
+          : t('settings.comfyFolder.hint')}
       </span>
     </div>
   )
@@ -259,10 +262,10 @@ function fontInstalled(name: string): boolean {
   })
 }
 
-const SIZES: { id: TerminalSizePref; label: string }[] = [
-  { id: 'compacto', label: 'Compacto' },
-  { id: 'normal', label: 'Normal' },
-  { id: 'grande', label: 'Grande' }
+const SIZES: { id: TerminalSizePref; label: 'settings.size.compact' | 'settings.size.normal' | 'settings.size.large' }[] = [
+  { id: 'compacto', label: 'settings.size.compact' },
+  { id: 'normal', label: 'settings.size.normal' },
+  { id: 'grande', label: 'settings.size.large' }
 ]
 
 export function SettingsDialog(): React.JSX.Element | null {
@@ -272,6 +275,7 @@ export function SettingsDialog(): React.JSX.Element | null {
 
 // Preferências aplicadas na hora (cada mudança é salva sozinha).
 function Settings(): React.JSX.Element {
+  const { t } = useT()
   const prefs = useWorkspace((s) => s.prefs)
   const { setPrefs, setSettingsOpen } = useWorkspace.getState()
   const close = (): void => setSettingsOpen(false)
@@ -279,7 +283,7 @@ function Settings(): React.JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null)
   useEffect(() => dialogRef.current?.focus(), [])
   const [fonts] = useState(() => TERMINAL_FONTS.map((name) => ({ name, installed: fontInstalled(name) })))
-  const theme = THEMES.find((t) => t.id === prefs.theme) ?? THEMES[0]
+  const theme = THEMES.find((th) => th.id === prefs.theme) ?? THEMES[0]
   const accent = ACCENTS.find((a) => a.id === prefs.accent) ?? ACCENTS[0]
 
   return (
@@ -290,26 +294,45 @@ function Settings(): React.JSX.Element {
         onKeyDown={(e) => e.key === 'Escape' && close()}
         tabIndex={-1}
       >
-        <h2 className="dialog__title">Configurações</h2>
+        <h2 className="dialog__title">{t('settings.title')}</h2>
 
-        <h3 className="settings__section">Aparência</h3>
+        <h3 className="settings__section">{t('settings.section.language')}</h3>
         <div className="field">
-          <span className="field__label">Tema</span>
-          <div className="theme-picker">
-            {THEMES.map((t) => (
+          <span className="field__label">{t('settings.language.label')}</span>
+          <div className="segmented">
+            {LANGUAGES.map((l) => (
               <button
-                key={t.id}
-                data-theme-id={t.id}
-                className={`theme-option theme-option--${t.id}${prefs.theme === t.id ? ' is-active' : ''}`}
-                style={{ '--preview-accent': t.id === 'claro' ? accent.onLight : accent.color } as React.CSSProperties}
-                onClick={() => setPrefs({ theme: t.id })}
+                key={l.id}
+                data-language={l.id}
+                lang={l.id === 'en' ? 'en' : 'pt-BR'}
+                className={`segmented__option${prefs.language === l.id ? ' is-active' : ''}`}
+                onClick={() => setPrefs({ language: l.id })}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+          <span className="field__hint">{t('settings.language.hint')}</span>
+        </div>
+
+        <h3 className="settings__section">{t('settings.section.appearance')}</h3>
+        <div className="field">
+          <span className="field__label">{t('settings.theme')}</span>
+          <div className="theme-picker">
+            {THEMES.map((th) => (
+              <button
+                key={th.id}
+                data-theme-id={th.id}
+                className={`theme-option theme-option--${th.id}${prefs.theme === th.id ? ' is-active' : ''}`}
+                style={{ '--preview-accent': th.id === 'claro' ? accent.onLight : accent.color } as React.CSSProperties}
+                onClick={() => setPrefs({ theme: th.id })}
               >
                 <span className="theme-option__preview" aria-hidden="true">
                   <span />
                   <span />
                   <i />
                 </span>
-                <span className="theme-option__label">{t.label}</span>
+                <span className="theme-option__label">{th.label}</span>
               </button>
             ))}
           </div>
@@ -317,7 +340,7 @@ function Settings(): React.JSX.Element {
         </div>
 
         <div className="field">
-          <span className="field__label">Cor de destaque</span>
+          <span className="field__label">{t('settings.accent')}</span>
           <div className="accent-picker">
             {ACCENTS.map((a) => (
               <button
@@ -334,11 +357,11 @@ function Settings(): React.JSX.Element {
               </button>
             ))}
           </div>
-          <span className="field__hint">Bordas em foco, botões, ligações, etiquetas e o ponto de estado dos agentes.</span>
+          <span className="field__hint">{t('settings.accentHint')}</span>
         </div>
 
         <div className="field">
-          <span className="field__label">Fonte dos terminais</span>
+          <span className="field__label">{t('settings.font')}</span>
           <select
             className="input"
             value={prefs.terminalFont}
@@ -348,14 +371,14 @@ function Settings(): React.JSX.Element {
             {fonts.map((f) => (
               <option key={f.name} value={f.name} disabled={!f.installed}>
                 {f.name}
-                {f.installed ? '' : ' (não instalada)'}
+                {f.installed ? '' : t('settings.fontMissing')}
               </option>
             ))}
           </select>
         </div>
 
         <div className="field">
-          <span className="field__label">Tamanho de um terminal novo</span>
+          <span className="field__label">{t('settings.size')}</span>
           <div className="segmented">
             {SIZES.map((s) => (
               <button
@@ -363,15 +386,15 @@ function Settings(): React.JSX.Element {
                 className={`segmented__option${prefs.terminalSize === s.id ? ' is-active' : ''}`}
                 onClick={() => setPrefs({ terminalSize: s.id })}
               >
-                {s.label}
+                {t(s.label)}
               </button>
             ))}
           </div>
-          <span className="field__hint">OpenCode e Freebuff abrem um pouco mais largos se precisarem, para a tela deles não embaralhar.</span>
+          <span className="field__hint">{t('settings.sizeHint')}</span>
         </div>
 
         <div className="field">
-          <span className="field__label">Tamanho da fonte dos terminais</span>
+          <span className="field__label">{t('settings.fontSize')}</span>
           <div className="stepper">
             <button
               className="button"
@@ -392,34 +415,34 @@ function Settings(): React.JSX.Element {
         </div>
 
         <Toggle
-          label="Copiar ao selecionar"
-          hint="Selecionar texto num terminal já copia, sem precisar de Ctrl+C."
+          label={t('settings.toggle.copyOnSelect')}
+          hint={t('settings.toggle.copyOnSelectHint')}
           value={prefs.copyOnSelect}
           onChange={(copyOnSelect) => setPrefs({ copyOnSelect })}
         />
         <Toggle
-          label="Animações"
-          hint="Painéis, câmera, Mesa, cabos e estados dos agentes se movem com suavidade. Com os efeitos de animação do Windows desligados, ficam desligadas também."
+          label={t('settings.toggle.animations')}
+          hint={t('settings.toggle.animationsHint')}
           value={prefs.animations}
           onChange={(animations) => setPrefs({ animations })}
         />
         <Toggle
-          label="Abrir na tela inicial"
-          hint="Ao abrir o app, mostra o resumo dos workspaces e dos agentes, sem ligar nenhum agente até você entrar num workspace. Desligado, abre direto no canvas do último workspace."
+          label={t('settings.toggle.dashboardOnStart')}
+          hint={t('settings.toggle.dashboardOnStartHint')}
           value={prefs.dashboardOnStart}
           onChange={(dashboardOnStart) => setPrefs({ dashboardOnStart })}
         />
 
-        <h3 className="settings__section">Agentes</h3>
+        <h3 className="settings__section">{t('settings.section.agents')}</h3>
         <Toggle
-          label="Notificações do Windows"
-          hint="Avisa quando um agente para de trabalhar e o CodingParty está em segundo plano."
+          label={t('settings.toggle.notifications')}
+          hint={t('settings.toggle.notificationsHint')}
           value={prefs.notifications}
           onChange={(notifications) => setPrefs({ notifications })}
         />
         <Toggle
-          label="Som de aviso"
-          hint="Toca um som curto e pisca a barra de tarefas quando um agente espera você ou termina, com o CodingParty em segundo plano."
+          label={t('settings.toggle.chime')}
+          hint={t('settings.toggle.chimeHint')}
           value={prefs.chime}
           onChange={(chime) => {
             setPrefs({ chime })
@@ -427,60 +450,60 @@ function Settings(): React.JSX.Element {
           }}
         />
         <Toggle
-          label="Continuar as conversas ao reabrir"
-          hint="Ao abrir o app, Claude Code, OpenCode, Freebuff e ZCode continuam a última conversa na pasta deles."
+          label={t('settings.toggle.resumeConversations')}
+          hint={t('settings.toggle.resumeConversationsHint')}
           value={prefs.resumeConversations}
           onChange={(resumeConversations) => setPrefs({ resumeConversations })}
         />
         <Toggle
-          label="Liberar as ferramentas do CodingParty no Claude Code"
-          hint="O Claude Code usa spacepart e as ferramentas spacepart_* sem pedir permissão a cada vez. Vale para agentes iniciados depois da mudança."
+          label={t('settings.toggle.autoAllowSpacepartTools')}
+          hint={t('settings.toggle.autoAllowSpacepartToolsHint')}
           value={prefs.autoAllowSpacepartTools}
           onChange={(autoAllowSpacepartTools) => setPrefs({ autoAllowSpacepartTools })}
         />
 
         <Toggle
-          label="Medir os limites do plano do Claude Code"
-          hint="Mostra a porcentagem no painel de uso. Usa a barra de status do Claude Code, que passa a mostrar contexto e limites no rodapé dele, no lugar da maioria das dicas de teclado. Vale para agentes iniciados depois da mudança."
+          label={t('settings.toggle.claudeLimitMeter')}
+          hint={t('settings.toggle.claudeLimitMeterHint')}
           value={prefs.claudeLimitMeter}
           onChange={(claudeLimitMeter) => setPrefs({ claudeLimitMeter })}
         />
 
         <Toggle
-          label="OpenCode na interface mínima"
-          hint="Abre o OpenCode com --mini: sem a tela grande com o logo, ocupando menos espaço no cartão. O contador de contexto pode não aparecer nesse modo. Vale para agentes iniciados depois da mudança."
+          label={t('settings.toggle.openCodeMini')}
+          hint={t('settings.toggle.openCodeMiniHint')}
           value={prefs.openCodeMini}
           onChange={(openCodeMini) => setPrefs({ openCodeMini })}
         />
 
         <Toggle
-          label="Trava de segurança"
-          hint="Antes de um agente rodar algo como administrador, mexer no registro do Windows ou apagar fora da pasta do projeto, o CodingParty pede sua aprovação (no OpenCode, a pergunta aparece no terminal dele). Vale para agentes iniciados depois da mudança."
+          label={t('settings.toggle.securityGuard')}
+          hint={t('settings.toggle.securityGuardHint')}
           value={prefs.securityGuard}
           onChange={(securityGuard) => setPrefs({ securityGuard })}
         />
 
-        <h3 className="settings__section">Celular</h3>
+        <h3 className="settings__section">{t('settings.section.phone')}</h3>
         <PhoneField />
 
-        <h3 className="settings__section">Notas</h3>
+        <h3 className="settings__section">{t('settings.section.notes')}</h3>
         <SecondBrainField path={prefs.secondBrainPath} onChange={(secondBrainPath) => setPrefs({ secondBrainPath })} />
 
-        <h3 className="settings__section">Imagens</h3>
+        <h3 className="settings__section">{t('settings.section.images')}</h3>
         <ComfyField url={prefs.comfyUrl} onChange={(comfyUrl) => setPrefs({ comfyUrl })} />
         <ComfyFolderField path={prefs.comfyPath} onChange={(comfyPath) => setPrefs({ comfyPath })} />
         <div className="field">
-          <span className="field__label">Modelos e instalação</span>
+          <span className="field__label">{t('settings.images.label')}</span>
           <div className="input-row">
             <button className="button" onClick={() => useWorkspace.getState().openImageSetup()}>
-              Instalar a geração de imagens ou mais modelos…
+              {t('settings.images.install')}
             </button>
           </div>
-          <span className="field__hint">Baixa o ComfyUI (se ainda não houver) e os modelos anime e realista.</span>
+          <span className="field__hint">{t('settings.images.hint')}</span>
         </div>
         <Toggle
-          label="Ligar o ComfyUI sozinho"
-          hint="Quando um gerador precisa e o ComfyUI está desligado, o CodingParty liga a versão portátil (sem janela) e desliga ao fechar o app."
+          label={t('settings.toggle.comfyAutoStart')}
+          hint={t('settings.toggle.comfyAutoStartHint')}
           value={prefs.comfyAutoStart}
           onChange={(comfyAutoStart) => {
             setPrefs({ comfyAutoStart })
@@ -488,15 +511,15 @@ function Settings(): React.JSX.Element {
           }}
         />
 
-        <h3 className="settings__section">Sobre</h3>
+        <h3 className="settings__section">{t('settings.section.about')}</h3>
         <AboutField />
 
         <div className="dialog__actions">
           <button className="button button--left" onClick={() => window.spacepart.log.openFolder()}>
-            Abrir pasta de logs
+            {t('settings.openLogs')}
           </button>
           <button className="button button--primary" onClick={close}>
-            Fechar
+            {t('common.close')}
           </button>
         </div>
       </div>
@@ -529,6 +552,7 @@ function Toggle({
 
 // Celular na rede local: liga a página que o celular abre pelo QR code (ver phone.ts no main)
 function PhoneField(): React.JSX.Element {
+  const { t } = useT()
   const [status, setStatus] = useState<PhoneStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
@@ -573,8 +597,8 @@ function PhoneField(): React.JSX.Element {
   return (
     <>
       <Toggle
-        label="Acesso pelo celular"
-        hint="Abre a Central e os agentes na rede local. Cada celular começa com acesso de leitura."
+        label={t('settings.toggle.phone')}
+        hint={t('settings.toggle.phoneHint')}
         value={status?.enabled ?? false}
         onChange={(enabled) => void run(() => window.spacepart.app.phone.set(enabled))}
       />
@@ -584,36 +608,36 @@ function PhoneField(): React.JSX.Element {
           {status.error ? <p className="dialog__error">{status.error}</p> : (
             <>
               <div className="input-row">
-                <input className="input" placeholder="Nome do celular" aria-label="Nome do celular" maxLength={80}
+                <input className="input" placeholder={t('settings.phone.name')} aria-label={t('settings.phone.name')} maxLength={80}
                   value={name} onChange={(event) => setName(event.target.value)}
                   onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void add() } }} />
-                <button type="button" className="button" disabled={busy || !name.trim()} onClick={() => void add()}>Adicionar celular</button>
+                <button type="button" className="button" disabled={busy || !name.trim()} onClick={() => void add()}>{t('settings.phone.add')}</button>
               </div>
               {status.qr && (
                 <div className="phone-pair">
-                  <img className="phone-pair__qr" src={status.qr} alt="QR code para abrir no celular" />
+                  <img className="phone-pair__qr" src={status.qr} alt={t('settings.phone.qrAlt')} />
                   <div className="phone-pair__text">
-                    <span className="field__label">Parear {status.devices.find((device) => device.id === status.pairing)?.name}</span>
-                    <span className="field__hint">Abra a câmera do celular no mesmo Wi-Fi.</span>
-                    <button type="button" className="button" onClick={() => status.url && void navigator.clipboard.writeText(status.url)}>Copiar link</button>
+                    <span className="field__label">{t('settings.phone.pair', { name: status.devices.find((device) => device.id === status.pairing)?.name ?? '' })}</span>
+                    <span className="field__hint">{t('settings.phone.camera')}</span>
+                    <button type="button" className="button" onClick={() => status.url && void navigator.clipboard.writeText(status.url)}>{t('settings.phone.copyLink')}</button>
                   </div>
                 </div>
               )}
-              <p className="field__hint">As telas e mensagens usam HTTP na rede local. Use em uma rede de confiança.</p>
+              <p className="field__hint">{t('settings.phone.http')}</p>
               {status.devices.map((device) => (
                 <fieldset className="phone-device" key={device.id} disabled={busy}>
-                  <legend>{device.name} · {device.connected ? 'Conectado' : 'Offline'}</legend>
-                  {([['send', 'Enviar mensagem'], ['approve', 'Aprovar entrega Git'], ['interrupt', 'Interromper agente']] as const).map(([key, label]) => (
+                  <legend>{device.name} · {device.connected ? t('settings.phone.connected') : t('settings.phone.offline')}</legend>
+                  {([['send', 'settings.phone.send'], ['approve', 'settings.phone.approve'], ['interrupt', 'settings.phone.interrupt']] as const).map(([key, label]) => (
                     <label key={key}>
                       <input type="checkbox" checked={device.permissions[key]} onChange={(event) => void run(() =>
                         window.spacepart.app.phone.device({ type: 'permissions', id: device.id,
                           permissions: { ...device.permissions, [key]: event.target.checked } }))} />
-                      {label}
+                      {t(label)}
                     </label>
                   ))}
                   <button type="button" className="button" onClick={async () => {
-                    if (await askConfirm({ title: `Revogar o acesso de ${device.name}?`, message: 'Este celular deixa de ver e controlar o CodingParty. Para voltar, adicione de novo pelo QR code.', confirm: 'Revogar acesso', danger: true, icon: 'shield' })) void run(() => window.spacepart.app.phone.device({ type: 'revoke', id: device.id }))
-                  }}>Revogar acesso</button>
+                    if (await askConfirm({ title: t('settings.phone.revokeTitle', { name: device.name }), message: t('settings.phone.revokeMessage'), confirm: t('settings.phone.revoke'), danger: true, icon: 'shield' })) void run(() => window.spacepart.app.phone.device({ type: 'revoke', id: device.id }))
+                  }}>{t('settings.phone.revoke')}</button>
                 </fieldset>
               ))}
             </>

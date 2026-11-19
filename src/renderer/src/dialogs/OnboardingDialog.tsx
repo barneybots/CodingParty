@@ -3,6 +3,7 @@ import { CREATOR, SETUP_AGENTS, SETUP_TOOLS, type AgentUpdate, type SetupCheck, 
 import { Logo } from '../components/Logo'
 import { startSetupRun, useSetupRun } from './SetupRunDialog'
 import { useWorkspace } from '../store/workspace'
+import { useT } from '../i18n'
 
 export function OnboardingDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.onboardingOpen)
@@ -13,6 +14,7 @@ export function OnboardingDialog(): React.JSX.Element | null {
 // Node.js e o Git, de que eles precisam), instala o que faltar numa janela de instalação (fora do canvas) e leva à
 // instalação da geração de imagens.
 function Onboarding(): React.JSX.Element {
+  const { t, tn } = useT()
   const { setOnboardingOpen, openImageSetup, refreshComfy } = useWorkspace.getState()
   const comfy = useWorkspace((s) => s.comfy)
   const imageProgress = useWorkspace((s) => s.imageSetup.progress)
@@ -41,13 +43,13 @@ function Onboarding(): React.JSX.Element {
   // Roda numa janela própria, fora do canvas: não precisa de workspace aberto
   const install = (item: SetupItem): void => {
     if (!item.command) return
-    void startSetupRun(item.id, 'install', `Instalar ${item.label}`)
+    void startSetupRun(item.id, 'install', t('home.onboarding.installItem', { name: item.label }))
   }
 
   const row = (item: SetupItem): React.JSX.Element => {
     const ok = check?.installed[item.id]
     const missing = (item.needs ?? []).filter((n) => check && !check.installed[n])
-    const label = (id: string): string => [...SETUP_AGENTS, ...SETUP_TOOLS].find((t) => t.id === id)?.label ?? id
+    const label = (id: string): string => [...SETUP_AGENTS, ...SETUP_TOOLS].find((tool) => tool.id === id)?.label ?? id
     const canInstall = check && !ok && missing.length === 0 && (!item.winget || check.winget)
     const update = ok ? updates.find((u) => u.id === item.id) : undefined
     return (
@@ -57,13 +59,13 @@ function Onboarding(): React.JSX.Element {
           <span className="setup-row__name">{item.label}</span>
           <span className="setup-row__hint">
             {update
-              ? `Versão nova: ${update.latest} (você tem ${update.current}). Feche os agentes ${item.label} abertos antes de atualizar.`
+              ? t('home.onboarding.newVersion', { latest: update.latest, current: update.current, name: item.label })
               : !check || ok
               ? item.hint
               : missing.length
-                ? `Precisa de ${missing.map(label).join(' e ')} antes.`
+                ? t('home.onboarding.needs', { items: missing.map(label).join(t('home.onboarding.and')) })
                 : item.winget && !check.winget
-                  ? 'Baixe pelo site (o instalador de apps do Windows não está disponível).'
+                  ? t('home.onboarding.noWinget')
                   : item.hint}
           </span>
         </div>
@@ -72,20 +74,20 @@ function Onboarding(): React.JSX.Element {
             <button
               className="button button--primary"
               title={update.command}
-              onClick={() => void startSetupRun(item.id, 'update', `Atualizar ${item.label}`)}
+              onClick={() => void startSetupRun(item.id, 'update', t('home.onboarding.updateItem', { name: item.label }))}
             >
-              Atualizar
+              {t('home.onboarding.update')}
             </button>
           </div>
         )}
         {check && !ok && (
           <div className="setup-row__actions">
             <a className="button" href={item.url} target="_blank" rel="noreferrer">
-              Site
+              {t('home.onboarding.site')}
             </a>
             {item.command && (
               <button className="button button--primary" disabled={!canInstall} onClick={() => install(item)} title={item.command}>
-                Instalar
+                {t('home.onboarding.install')}
               </button>
             )}
           </div>
@@ -96,10 +98,10 @@ function Onboarding(): React.JSX.Element {
 
   const anyAgent = check && SETUP_AGENTS.some((a) => check.installed[a.id])
   const images = imageProgress?.state === 'running'
-    ? `Instalando: ${imageProgress.label}${imageProgress.percent !== undefined ? ` ${imageProgress.percent}%` : ''}`
+    ? t('home.onboarding.imagesInstalling', { label: imageProgress.label }) + (imageProgress.percent !== undefined ? ` ${imageProgress.percent}%` : '')
     : comfy?.install
-      ? `Instalada (${comfy.checkpoints.length === 1 ? '1 modelo' : `${comfy.checkpoints.length} modelos`}).`
-      : 'Opcional: o ComfyUI e os modelos anime e realista, para os agentes gerarem imagens.'
+      ? t('home.onboarding.imagesInstalled', { models: tn('home.onboarding.modelCount', comfy.checkpoints.length) })
+      : t('home.onboarding.imagesOptional')
 
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -107,9 +109,9 @@ function Onboarding(): React.JSX.Element {
         <div className="onboarding__head">
           <Logo className="onboarding__logo" />
           <div>
-            <h2 className="dialog__title">Primeiros passos</h2>
+            <h2 className="dialog__title">{t('home.onboarding.title')}</h2>
             <span className="onboarding__by">
-              CodingParty · criado por {CREATOR.name} ·{' '}
+              {t('home.onboarding.by', { name: CREATOR.name })}{' '}
               <a href={CREATOR.url} target="_blank" rel="noreferrer">
                 {CREATOR.site}
               </a>
@@ -117,21 +119,19 @@ function Onboarding(): React.JSX.Element {
           </div>
         </div>
         <p className="onboarding__text">
-          Cada terminal do canvas roda um agente de IA. Instale pelo menos um; cada um usa a sua própria conta, e na primeira
-          vez que abrir ele pede para você entrar. O botão Instalar abre um terminal com o comando: acompanhe e responda o
-          que ele perguntar.
+          {t('home.onboarding.intro')}
         </p>
 
-        <h3 className="settings__section">Agentes</h3>
+        <h3 className="settings__section">{t('home.onboarding.agents')}</h3>
         {SETUP_AGENTS.map(row)}
-        <h3 className="settings__section">O que eles precisam</h3>
+        <h3 className="settings__section">{t('home.onboarding.tools')}</h3>
         {SETUP_TOOLS.map(row)}
 
-        <h3 className="settings__section">Geração de imagens</h3>
+        <h3 className="settings__section">{t('home.onboarding.images')}</h3>
         <div className={`setup-row${comfy?.install ? ' is-ok' : ''}`}>
           <span className={`setup-row__mark${comfy ? (comfy.install ? ' is-ok' : ' is-missing') : ''}`}>{comfy?.install ? '✓' : '–'}</span>
           <div className="setup-row__text">
-            <span className="setup-row__name">ComfyUI e modelos</span>
+            <span className="setup-row__name">{t('home.onboarding.comfy')}</span>
             <span className="setup-row__hint">{images}</span>
           </div>
           <div className="setup-row__actions">
@@ -142,17 +142,17 @@ function Onboarding(): React.JSX.Element {
                 openImageSetup()
               }}
             >
-              {comfy?.install ? 'Mais modelos' : 'Escolher'}
+              {comfy?.install ? t('home.onboarding.moreModels') : t('home.onboarding.choose')}
             </button>
           </div>
         </div>
 
         <div className="dialog__actions">
           <button className="button button--left" disabled={checking} onClick={() => void recheck(true)}>
-            {checking ? 'Conferindo…' : 'Conferir de novo'}
+            {checking ? t('home.onboarding.checking') : t('home.onboarding.recheck')}
           </button>
           <button className="button button--primary" onClick={close}>
-            {anyAgent ? 'Começar' : 'Fechar'}
+            {anyAgent ? t('home.onboarding.start') : t('common.close')}
           </button>
         </div>
       </div>

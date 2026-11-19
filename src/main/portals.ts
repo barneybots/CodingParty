@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, webContents, type WebContents } from 'electron'
+import { t } from '@shared/i18n'
 
 // Portals são <webview>s dentro do canvas. Este módulo deixa os agentes ligados a um portal
 // ler a página e agir nela como uma pessoa faria: cliques de mouse reais, texto digitado,
@@ -16,11 +17,22 @@ const MAX_ITEMS = 150
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 // Roda dentro da página: numera os elementos interativos visíveis e devolve um retrato em texto.
-const SNAPSHOT_JS = `(() => {
+// Os nomes dos tipos de elemento vão no idioma atual do app.
+const SNAPSHOT_JS = (): string => `(() => {
+  const L = ${JSON.stringify({
+    link: t('agentsetup.portal.role.link'),
+    button: t('agentsetup.portal.role.button'),
+    field: t('agentsetup.portal.role.field'),
+    textarea: t('agentsetup.portal.role.textarea'),
+    select: t('agentsetup.portal.role.select'),
+    element: t('agentsetup.portal.role.element'),
+    checked: t('agentsetup.portal.checked'),
+    disabled: t('agentsetup.portal.disabled')
+  })}
   const SELECTOR = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=checkbox],' +
     '[role=tab],[role=menuitem],[role=option],[role=switch],[role=textbox],[contenteditable=""],' +
     '[contenteditable=true],[onclick],[tabindex]:not([tabindex="-1"])'
-  const ROLES = { A: 'link', BUTTON: 'botão', INPUT: 'campo', TEXTAREA: 'campo de texto', SELECT: 'lista', SUMMARY: 'botão' }
+  const ROLES = { A: L.link, BUTTON: L.button, INPUT: L.field, TEXTAREA: L.textarea, SELECT: L.select, SUMMARY: L.button }
   const visible = (el) => {
     const r = el.getBoundingClientRect()
     const s = getComputedStyle(el)
@@ -38,15 +50,15 @@ const SNAPSHOT_JS = `(() => {
   for (const el of document.querySelectorAll(SELECTOR)) {
     if (!visible(el)) continue
     el.setAttribute('data-spacepart-ref', String(++n))
-    let line = '[' + n + '] ' + (el.getAttribute('role') || ROLES[el.tagName] || 'elemento')
+    let line = '[' + n + '] ' + (el.getAttribute('role') || ROLES[el.tagName] || L.element)
     if (el.tagName === 'INPUT') line += ' (' + el.type + ')'
     const name = nameOf(el)
     if (name) line += ' "' + name + '"'
     if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value && el.type !== 'password') {
       line += ' = "' + el.value.slice(0, 60) + '"'
     }
-    if (el.checked) line += ' [marcado]'
-    if (el.disabled) line += ' [desativado]'
+    if (el.checked) line += ' ' + L.checked
+    if (el.disabled) line += ' ' + L.disabled
     items.push(line)
     if (items.length >= ${MAX_ITEMS}) break
   }
@@ -120,29 +132,29 @@ export class PortalManager {
     const id = this.byNode.get(nodeId)
     const wc = id === undefined ? undefined : webContents.fromId(id)
     if (!wc || wc.isDestroyed()) {
-      throw new PortalError('o portal não está carregado. Abra o workspace dele no CodingParty.')
+      throw new PortalError(t('agentsetup.portal.notLoaded'))
     }
     return wc
   }
 
   async read(nodeId: string): Promise<string> {
     const wc = this.contents(nodeId)
-    const snap = (await wc.executeJavaScript(SNAPSHOT_JS)) as {
+    const snap = (await wc.executeJavaScript(SNAPSHOT_JS())) as {
       title: string
       url: string
       text: string
       items: string[]
     }
-    const text = snap.text.length > MAX_TEXT ? `${snap.text.slice(0, MAX_TEXT)}\n…(texto cortado)` : snap.text
+    const text = snap.text.length > MAX_TEXT ? `${snap.text.slice(0, MAX_TEXT)}\n${t('agentsetup.portal.textCut')}` : snap.text
     return [
-      `Página: ${snap.title || '(sem título)'}`,
-      `Endereço: ${snap.url}`,
+      t('agentsetup.portal.page', { title: snap.title || `(${t('agentsetup.portal.untitled')})` }),
+      t('agentsetup.portal.address', { url: snap.url }),
       '',
-      'Elementos interativos (use o número para clicar ou digitar):',
-      ...(snap.items.length ? snap.items : ['(nenhum)']),
+      t('agentsetup.portal.items'),
+      ...(snap.items.length ? snap.items : [t('agentsetup.portal.none')]),
       '',
-      'Texto da página:',
-      text || '(vazio)'
+      t('agentsetup.portal.text'),
+      text || t('agentsetup.portal.empty')
     ].join('\n')
   }
 
@@ -153,7 +165,7 @@ export class PortalManager {
       wc.sendInputEvent({ type, x: point.x, y: point.y, button: 'left', clickCount: 1 })
     }
     await sleep(SETTLE_MS)
-    return `Cliquei em "${target}". Agora em: ${wc.getURL()}`
+    return t('agentsetup.portal.clicked', { target, url: wc.getURL() })
   }
 
   async type(nodeId: string, target: string, text: string): Promise<string> {
@@ -167,7 +179,7 @@ export class PortalManager {
     )
     await wc.insertText(text)
     await sleep(SETTLE_MS / 2)
-    return `Digitei em "${target}".`
+    return t('agentsetup.portal.typed', { target })
   }
 
   async key(nodeId: string, name: string): Promise<string> {
@@ -178,14 +190,14 @@ export class PortalManager {
     else if (keyCode.length === 1) wc.sendInputEvent({ type: 'char', keyCode })
     wc.sendInputEvent({ type: 'keyUp', keyCode })
     await sleep(SETTLE_MS)
-    return `Tecla ${keyCode} enviada. Agora em: ${wc.getURL()}`
+    return t('agentsetup.portal.keySent', { key: keyCode, url: wc.getURL() })
   }
 
   async open(nodeId: string, url: string): Promise<string> {
     const wc = this.contents(nodeId)
     const target = normalizeUrl(url)
     await Promise.race([wc.loadURL(target).catch(() => undefined), sleep(LOAD_TIMEOUT_MS)])
-    return `Abri ${wc.getURL()} (${wc.getTitle() || 'sem título'}).`
+    return t('agentsetup.portal.opened', { url: wc.getURL(), title: wc.getTitle() || t('agentsetup.portal.untitled') })
   }
 
   async screenshot(nodeId: string): Promise<string> {
@@ -196,13 +208,13 @@ export class PortalManager {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     const file = join(folder, `portal-${stamp}-${crypto.randomBytes(2).toString('hex')}.png`)
     await writeFile(file, image.toPNG())
-    return `Print salvo em: ${file}`
+    return t('agentsetup.portal.saved', { file })
   }
 
   private async locate(wc: WebContents, target: string): Promise<{ x: number; y: number }> {
     const point = (await wc.executeJavaScript(LOCATE_JS(target))) as { x: number; y: number } | null
     if (!point) {
-      throw new PortalError(`não encontrei "${target}" na página. Use "ler" para ver os elementos numerados.`)
+      throw new PortalError(t('agentsetup.portal.notFound', { target }))
     }
     // Espera a rolagem até o elemento terminar
     await sleep(150)

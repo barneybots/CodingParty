@@ -1,11 +1,13 @@
+import { getLanguage, translate, type Lang } from './i18n'
 import { pendingGitDelivery, type BoardExecution, type BoardNodeData, type BoardTask, type ExecutionPlanStep } from './ipc'
 
 export const MAX_EXECUTION_STEPS = 20
 
 // A validação é a mesma no formulário, no arquivo de partitura e no processo principal.
-export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<string>): ExecutionPlanStep[] {
+// As mensagens saem no idioma atual; quem responde a um agente pode pedir outro idioma em lang.
+export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<string>, lang: Lang = getLanguage()): ExecutionPlanStep[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_EXECUTION_STEPS) {
-    throw new Error('O plano precisa ter de 1 a ' + MAX_EXECUTION_STEPS + ' tarefas.')
+    throw new Error(translate(lang, 'execution.plan.stepCount', { max: MAX_EXECUTION_STEPS }))
   }
   const steps: ExecutionPlanStep[] = raw.map((step) => {
     if (!step || typeof step !== 'object' || typeof step.key !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(step.key) ||
@@ -15,10 +17,10 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
         (step.requireGit !== undefined && typeof step.requireGit !== 'boolean') ||
         !Array.isArray(step.dependsOn) || step.dependsOn.length >= MAX_EXECUTION_STEPS ||
         !step.dependsOn.every((dependency: unknown) => typeof dependency === 'string')) {
-      throw new Error('Preencha o nome e confira os dados de cada tarefa.')
+      throw new Error(translate(lang, 'execution.plan.checkTask'))
     }
     if (typeof step.assignee !== 'string' || !assignees.has(step.assignee)) {
-      throw new Error('Escolha um agente da equipe para cada tarefa.')
+      throw new Error(translate(lang, 'execution.plan.pickAgent'))
     }
     return { key: step.key, title: step.title.trim(), detail: step.detail?.trim() || undefined,
       assignee: step.assignee, dependsOn: [...new Set<string>(step.dependsOn)],
@@ -27,14 +29,14 @@ export function validateExecutionPlan(raw: unknown, assignees: ReadonlySet<strin
   })
 
   const byKey = new Map(steps.map((step) => [step.key, step]))
-  if (byKey.size !== steps.length) throw new Error('Há tarefas com identificadores duplicados.')
+  if (byKey.size !== steps.length) throw new Error(translate(lang, 'execution.plan.duplicateKeys'))
   const visiting = new Set<string>()
   const visited = new Set<string>()
   const visit = (key: string): void => {
     if (visited.has(key)) return
-    if (visiting.has(key)) throw new Error('Há um ciclo nas dependências. Revise quais tarefas precisam terminar primeiro.')
+    if (visiting.has(key)) throw new Error(translate(lang, 'execution.plan.cycle'))
     const step = byKey.get(key)
-    if (!step) throw new Error('Uma dependência aponta para uma tarefa que não existe no plano.')
+    if (!step) throw new Error(translate(lang, 'execution.plan.missingDependency'))
     visiting.add(key)
     for (const dependency of step.dependsOn) visit(dependency)
     visiting.delete(key)

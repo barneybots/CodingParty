@@ -3,6 +3,7 @@ import { NodeResizer, type NodeProps } from '@xyflow/react'
 import { NODE_COLORS } from '@shared/ipc'
 import { useWorkspace, type ShapeFlowNode } from '../store/workspace'
 import { Icon } from '../components/Icon'
+import { useT } from '../i18n'
 
 const STROKE = 2.5
 const PAD = STROKE
@@ -10,6 +11,7 @@ const PAD = STROKE
 // Desenho livre no canvas: retângulo, elipse, seta, traço de caneta ou texto.
 // Retângulo e elipse também aceitam um texto no meio (duplo clique).
 export const ShapeNode = memo(function ShapeNode({ id, data, selected, width, height }: NodeProps<ShapeFlowNode>): React.JSX.Element {
+  const { t } = useT()
   const { updateShape, removeNodes } = useWorkspace.getState()
   const [editing, setEditing] = useState(data.shape === 'text' && !data.text)
   const w = width ?? 100
@@ -44,11 +46,11 @@ export const ShapeNode = memo(function ShapeNode({ id, data, selected, width, he
               key={c}
               className={`group-node__swatch${c === data.color ? ' is-active' : ''}`}
               style={{ background: c }}
-              title="Cor"
+              title={t('canvas.shape.color')}
               onClick={() => updateShape(id, { color: c })}
             />
           ))}
-          <button className="icon-button icon-button--danger" title="Apagar desenho" onClick={() => removeNodes([id])}>
+          <button className="icon-button icon-button--danger" title={t('canvas.shape.delete')} onClick={() => removeNodes([id])}>
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -95,7 +97,7 @@ export const ShapeNode = memo(function ShapeNode({ id, data, selected, width, he
             defaultValue={data.text ?? ''}
             autoFocus
             spellCheck={false}
-            placeholder={data.shape === 'text' ? 'Texto' : ''}
+            placeholder={data.shape === 'text' ? t('canvas.shape.textPlaceholder') : ''}
             onFocus={(e) => e.currentTarget.select()}
             onBlur={(e) => finishEditing(e.currentTarget.value)}
             onKeyDown={(e) => {

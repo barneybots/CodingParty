@@ -1,5 +1,8 @@
 // Contrato entre o processo main e o renderer.
 
+// Rótulos e dicas abaixo são getters: leem o idioma atual a cada acesso
+import { isLang, t, type Lang } from './i18n'
+
 // Quem fez o CodingParty (tela Sobre, carregamento e instalador)
 export const CREATOR = { name: "Barney'Dev", url: 'https://lowrender.xyz', site: 'lowrender.xyz' }
 
@@ -52,7 +55,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'claude',
     label: 'Claude Code',
-    hint: 'Recomendado: o mais completo, com a visão de conversa e o modelo escolhido por agente.',
+    get hint() { return t('ipc.setup.claude') },
     bin: 'claude',
     command: 'irm https://claude.ai/install.ps1 | iex',
     url: 'https://claude.com/product/claude-code',
@@ -61,7 +64,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'opencode',
     label: 'OpenCode',
-    hint: 'Aberto, funciona com vários provedores de modelo.',
+    get hint() { return t('ipc.setup.opencode') },
     bin: 'opencode',
     command: 'npm.cmd install -g opencode-ai',
     npmPackage: 'opencode-ai',
@@ -71,7 +74,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'codex',
     label: 'Codex',
-    hint: 'O agente da OpenAI, com a sua conta do ChatGPT.',
+    get hint() { return t('ipc.setup.codex') },
     bin: 'codex',
     command: 'npm.cmd install -g @openai/codex',
     npmPackage: '@openai/codex',
@@ -81,7 +84,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'freebuff',
     label: 'Freebuff',
-    hint: 'Agente gratuito, bom para tarefas simples.',
+    get hint() { return t('ipc.setup.freebuff') },
     bin: 'freebuff',
     command: 'npm.cmd install -g freebuff',
     npmPackage: 'freebuff',
@@ -95,7 +98,7 @@ export const SETUP_AGENTS: SetupItem[] = [
     // Trocar pelo oficial quando a Z.ai publicar um.
     id: 'zcode',
     label: 'ZCode',
-    hint: 'Agente da Z.ai, com os modelos GLM. Versão de terminal feita pela comunidade (não oficial), até a Z.ai lançar a dela.',
+    get hint() { return t('ipc.setup.zcode') },
     bin: 'zcode',
     command: 'npm.cmd install -g zcode-app-cli@latest',
     npmPackage: 'zcode-app-cli',
@@ -106,7 +109,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'kilo',
     label: 'Kilo',
-    hint: 'Kilo CLI, aberto e com vários provedores (comando kilo).',
+    get hint() { return t('ipc.setup.kilo') },
     bin: 'kilo',
     command: 'npm.cmd install -g @kilocode/cli',
     npmPackage: '@kilocode/cli',
@@ -116,7 +119,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'qwen',
     label: 'Qwen Code',
-    hint: 'Agente da Alibaba, com os modelos Qwen (comando qwen).',
+    get hint() { return t('ipc.setup.qwen') },
     bin: 'qwen',
     command: 'npm.cmd install -g @qwen-code/qwen-code',
     npmPackage: '@qwen-code/qwen-code',
@@ -126,7 +129,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'kimi',
     label: 'Kimi Code',
-    hint: 'Agente da Moonshot, com os modelos Kimi (comando kimi).',
+    get hint() { return t('ipc.setup.kimi') },
     bin: 'kimi',
     command: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex',
     url: 'https://code.kimi.com'
@@ -134,7 +137,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'pi',
     label: 'Pi',
-    hint: 'Agente de terminal enxuto e extensível (comando pi).',
+    get hint() { return t('ipc.setup.pi') },
     bin: 'pi',
     command: 'irm https://pi.dev/install.ps1 | iex',
     url: 'https://pi.dev'
@@ -142,7 +145,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'grok',
     label: 'Grok Build',
-    hint: 'Agente da xAI, com os modelos Grok (comando grok).',
+    get hint() { return t('ipc.setup.grok') },
     bin: 'grok',
     command: 'irm https://x.ai/cli/install.ps1 | iex',
     url: 'https://x.ai'
@@ -150,7 +153,7 @@ export const SETUP_AGENTS: SetupItem[] = [
   {
     id: 'agy',
     label: 'Antigravity',
-    hint: 'Antigravity CLI do Google, sucessor do Gemini CLI (comando agy).',
+    get hint() { return t('ipc.setup.agy') },
     bin: 'agy',
     command: 'irm https://antigravity.google/cli/install.ps1 | iex',
     url: 'https://antigravity.google'
@@ -161,7 +164,7 @@ export const SETUP_TOOLS: SetupItem[] = [
   {
     id: 'node',
     label: 'Node.js',
-    hint: 'Necessário para instalar OpenCode, Codex, Freebuff e ZCode.',
+    get hint() { return t('ipc.setup.node') },
     bin: 'npm',
     command: 'winget install -e --id OpenJS.NodeJS.LTS',
     winget: true,
@@ -170,7 +173,7 @@ export const SETUP_TOOLS: SetupItem[] = [
   {
     id: 'git',
     label: 'Git',
-    hint: 'O Claude Code usa o Git Bash no Windows.',
+    get hint() { return t('ipc.setup.git') },
     bin: 'git',
     command: 'winget install -e --id Git.Git',
     winget: true,
@@ -295,10 +298,10 @@ export interface PtySpawnOptions {
 export type ClaudeModel = 'opus' | 'sonnet' | 'haiku'
 
 export const CLAUDE_MODELS: { id: ClaudeModel | undefined; label: string; hint: string }[] = [
-  { id: undefined, label: 'Padrão', hint: 'O modelo padrão da sua conta' },
-  { id: 'opus', label: 'Opus', hint: 'O mais capaz; gasta o limite mais rápido' },
-  { id: 'sonnet', label: 'Sonnet', hint: 'Equilibrado; bom para coordenar e programar' },
-  { id: 'haiku', label: 'Haiku', hint: 'O mais rápido e econômico' }
+  { id: undefined, get label() { return t('ipc.model.default') }, get hint() { return t('ipc.model.defaultHint') } },
+  { id: 'opus', label: 'Opus', get hint() { return t('ipc.model.opusHint') } },
+  { id: 'sonnet', label: 'Sonnet', get hint() { return t('ipc.model.sonnetHint') } },
+  { id: 'haiku', label: 'Haiku', get hint() { return t('ipc.model.haikuHint') } }
 ]
 
 // Preferências do app (Configurações)
@@ -345,6 +348,8 @@ export interface Prefs {
   // Pasta do ComfyUI portátil (vazio = procura nas pastas de costume) e se o app liga ele sozinho
   comfyPath: string
   comfyAutoStart: boolean
+  // Idioma da interface. Na primeira vez que o app abre, segue o idioma do Windows.
+  language: Lang
 }
 
 export type ThemeId = 'preto' | 'grafite' | 'claro' | 'sistema'
@@ -352,21 +357,21 @@ export type AccentId = 'branco' | 'vermelho' | 'azul' | 'verde' | 'ambar' | 'vio
 export type TerminalSizePref = 'compacto' | 'normal' | 'grande'
 
 export const THEMES: { id: ThemeId; label: string; hint: string }[] = [
-  { id: 'grafite', label: 'Grafite', hint: 'Canvas cinza-grafite com grade fina; terminais um degrau mais escuros' },
-  { id: 'preto', label: 'Preto', hint: 'Fundo preto de verdade e superfícies em cinza muito escuro' },
-  { id: 'claro', label: 'Claro', hint: 'Fundo claro; os terminais continuam escuros' },
-  { id: 'sistema', label: 'Do Windows', hint: 'Grafite ou Claro, acompanhando o modo escuro/claro do Windows' }
+  { id: 'grafite', get label() { return t('ipc.theme.grafite') }, get hint() { return t('ipc.theme.grafiteHint') } },
+  { id: 'preto', get label() { return t('ipc.theme.preto') }, get hint() { return t('ipc.theme.pretoHint') } },
+  { id: 'claro', get label() { return t('ipc.theme.claro') }, get hint() { return t('ipc.theme.claroHint') } },
+  { id: 'sistema', get label() { return t('ipc.theme.sistema') }, get hint() { return t('ipc.theme.sistemaHint') } }
 ]
 
 // Cor de destaque: bordas em foco, botões, ligações, etiquetas e o ponto de estado.
 // Amostras das Configurações: a cor no fundo escuro e no claro (as mesmas de styles/themes.css).
 export const ACCENTS: { id: AccentId; label: string; color: string; onLight: string }[] = [
-  { id: 'branco', label: 'Branco', color: '#f2f2f3', onLight: '#18181b' },
-  { id: 'vermelho', label: 'Vermelho', color: '#e5484d', onLight: '#c62a2f' },
-  { id: 'azul', label: 'Azul', color: '#4f8cff', onLight: '#2160d8' },
-  { id: 'verde', label: 'Verde', color: '#3fb27f', onLight: '#15803d' },
-  { id: 'ambar', label: 'Âmbar', color: '#f0a33a', onLight: '#b45309' },
-  { id: 'violeta', label: 'Violeta', color: '#9b8afb', onLight: '#6d4ae0' }
+  { id: 'branco', get label() { return t('ipc.accent.branco') }, color: '#f2f2f3', onLight: '#18181b' },
+  { id: 'vermelho', get label() { return t('ipc.accent.vermelho') }, color: '#e5484d', onLight: '#c62a2f' },
+  { id: 'azul', get label() { return t('ipc.accent.azul') }, color: '#4f8cff', onLight: '#2160d8' },
+  { id: 'verde', get label() { return t('ipc.accent.verde') }, color: '#3fb27f', onLight: '#15803d' },
+  { id: 'ambar', get label() { return t('ipc.accent.ambar') }, color: '#f0a33a', onLight: '#b45309' },
+  { id: 'violeta', get label() { return t('ipc.accent.violeta') }, color: '#9b8afb', onLight: '#6d4ae0' }
 ]
 
 // Fontes mono comuns no Windows; as que não estiverem instaladas caem na próxima da lista
@@ -382,8 +387,7 @@ export function cloudSyncFolder(path: string): string | null {
   return null
 }
 
-export const cloudSyncWarning = (service: string): string =>
-  `Esta pasta fica no ${service}. A sincronização costuma travar arquivos que os agentes estão escrevendo (node_modules, .git, bancos de dados) e criar cópias em conflito. Prefira uma pasta fora dele, como C:\\Projetos.`
+export const cloudSyncWarning = (service: string): string => t('ipc.cloudSync', { service })
 
 export const TERMINAL_FONTS = ['Cascadia Code', 'Cascadia Mono', 'Consolas', 'JetBrains Mono', 'Fira Code']
 
@@ -414,7 +418,8 @@ export const DEFAULT_PREFS: Prefs = {
   visualVersion: VISUAL_VERSION,
   comfyUrl: 'http://127.0.0.1:8188',
   comfyPath: '',
-  comfyAutoStart: true
+  comfyAutoStart: true,
+  language: 'pt'
 }
 
 // Temas das versões antigas passam para os novos: Neon vira Preto, Escuro sóbrio vira Grafite.
@@ -433,6 +438,7 @@ export function normalizePrefs(saved: Partial<Record<keyof Prefs, unknown>> = {}
     prefs.visualVersion = VISUAL_VERSION
   }
   if (!ACCENTS.some((a) => a.id === prefs.accent)) prefs.accent = DEFAULT_PREFS.accent
+  if (!isLang(prefs.language)) prefs.language = DEFAULT_PREFS.language
   return prefs
 }
 
@@ -575,10 +581,10 @@ export interface RolePermissions {
 }
 
 export const PERMISSION_LABELS: { key: keyof RolePermissions; label: string; hint: string }[] = [
-  { key: 'commands', label: 'Rodar comandos', hint: 'Terminal, scripts, instalar pacotes' },
-  { key: 'edit', label: 'Editar arquivos', hint: 'Criar, mudar e apagar arquivos' },
-  { key: 'web', label: 'Internet', hint: 'Buscar e abrir páginas' },
-  { key: 'admin', label: 'Administrador', hint: 'Rodar coisas como administrador do Windows' }
+  { key: 'commands', get label() { return t('ipc.perm.commands') }, get hint() { return t('ipc.perm.commandsHint') } },
+  { key: 'edit', get label() { return t('ipc.perm.edit') }, get hint() { return t('ipc.perm.editHint') } },
+  { key: 'web', get label() { return t('ipc.perm.web') }, get hint() { return t('ipc.perm.webHint') } },
+  { key: 'admin', get label() { return t('ipc.perm.admin') }, get hint() { return t('ipc.perm.adminHint') } }
 ]
 
 // ---------- Workspace salvo em disco ----------
@@ -662,12 +668,12 @@ export interface TaskLogEntry {
 }
 
 export const TASK_ATTEMPT_LABELS = {
-  pending: 'Aguardando agente',
-  manual: 'Entrega manual',
-  sending: 'Enviando',
-  sent: 'Aguardando confirmação',
-  accepted: 'Assumida',
-  uncertain: 'Envio incerto'
+  get pending() { return t('ipc.attempt.pending') },
+  get manual() { return t('ipc.attempt.manual') },
+  get sending() { return t('ipc.attempt.sending') },
+  get sent() { return t('ipc.attempt.sent') },
+  get accepted() { return t('ipc.attempt.accepted') },
+  get uncertain() { return t('ipc.attempt.uncertain') }
 } as const
 
 export interface TaskAttempt {
@@ -678,9 +684,9 @@ export interface TaskAttempt {
 }
 
 export const EXECUTION_REPORT_LABELS = {
-  result: 'Só resultado',
-  summary: 'Resumo',
-  detail: 'Detalhado'
+  get result() { return t('ipc.report.result') },
+  get summary() { return t('ipc.report.summary') },
+  get detail() { return t('ipc.report.detail') }
 } as const
 
 export interface BoardExecution {
@@ -929,13 +935,13 @@ export const DEFAULT_GENERATOR: GeneratorSettings = {
 
 // Tamanhos oferecidos no nó: os de 512 são o certo para modelos SD 1.5; os maiores, para SDXL
 export const IMAGE_SIZES: { width: number; height: number; label: string }[] = [
-  { width: 512, height: 512, label: '512 × 512 (quadrada)' },
-  { width: 512, height: 768, label: '512 × 768 (retrato)' },
-  { width: 768, height: 512, label: '768 × 512 (paisagem)' },
+  { width: 512, height: 512, get label() { return t('ipc.size.512sq') } },
+  { width: 512, height: 768, get label() { return t('ipc.size.512p') } },
+  { width: 768, height: 512, get label() { return t('ipc.size.768l') } },
   { width: 768, height: 768, label: '768 × 768' },
   { width: 1024, height: 1024, label: '1024 × 1024 (SDXL)' },
-  { width: 832, height: 1216, label: '832 × 1216 (SDXL retrato)' },
-  { width: 1216, height: 832, label: '1216 × 832 (SDXL paisagem)' }
+  { width: 832, height: 1216, get label() { return t('ipc.size.sdxlp') } },
+  { width: 1216, height: 832, get label() { return t('ipc.size.sdxll') } }
 ]
 
 // Estilo de um modelo, deduzido do nome do arquivo: os agentes escolhem o modelo por ele
@@ -951,9 +957,9 @@ export function modelStyle(checkpoint: string): ModelStyle {
 }
 
 export const MODEL_STYLE_LABELS: Record<ModelStyle, string> = {
-  anime: 'anime',
-  realista: 'realista',
-  geral: 'geral (semi-realista)'
+  get anime() { return t('ipc.style.anime') },
+  get realista() { return t('ipc.style.realista') },
+  get geral() { return t('ipc.style.geral') }
 }
 
 // Modelos oferecidos no instalador e no app (baixados das páginas oficiais dos autores)
@@ -968,14 +974,14 @@ export interface ImageModelOffer {
 export const IMAGE_MODELS: ImageModelOffer[] = [
   {
     id: 'anime',
-    label: 'Anime (MeinaMix V10, de Meina)',
+    get label() { return t('ipc.imageModel.anime') },
     file: 'MeinaMix_V10.safetensors',
     url: 'https://huggingface.co/Meina/MeinaMix/resolve/main/Meina%20V10%20-%20baked%20VAE.safetensors',
     sizeGB: 3.5
   },
   {
     id: 'realista',
-    label: 'Realista (AbsoluteReality 1.8.1, de Lykon)',
+    get label() { return t('ipc.imageModel.realista') },
     file: 'AbsoluteReality_1.8.1_pruned.safetensors',
     url: 'https://huggingface.co/Lykon/AbsoluteReality/resolve/main/AbsoluteReality_1.8.1_pruned.safetensors',
     sizeGB: 2.1
@@ -1018,6 +1024,8 @@ export interface ComfyStatus {
   managed?: boolean
   // Pasta da instalação encontrada (a das Configurações ou uma das de costume)
   install?: string
+  // O ComfyUI que o CodingParty ligou fechou sozinho (error traz o motivo, no idioma do app)
+  crashed?: boolean
 }
 
 // Pedido de geração: da interface (botão Gerar) ou de um agente (spacepart gerar)

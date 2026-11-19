@@ -23,10 +23,12 @@ import { WindowAskDialog } from './dialogs/WindowAskDialog'
 import { ConfirmDialog } from './dialogs/ConfirmDialog'
 import { ShortcutsDialog } from './dialogs/ShortcutsDialog'
 import { useWorkspace } from './store/workspace'
+import { useT } from './i18n'
 // Som de aviso quando um agente espera você (registra o ouvinte ao carregar)
 import './chime'
 
 export function App(): React.JSX.Element {
+  const { t, tn } = useT()
   const loaded = useWorkspace((s) => s.loaded)
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const sidebarOpen = useWorkspace((s) => s.prefs.sidebarOpen !== false)
@@ -58,16 +60,16 @@ export function App(): React.JSX.Element {
             <>
               <button
                 className="hud__button hud__expand"
-                data-tip="Mostrar a barra lateral · Ctrl+Shift+S"
-                aria-label="Mostrar a barra lateral"
+                data-tip={`${t('shell.hud.showSidebar')} · Ctrl+Shift+S`}
+                aria-label={t('shell.hud.showSidebar')}
                 onClick={() => useWorkspace.getState().setPrefs({ sidebarOpen: true })}
               >
                 <Icon name="sidebar" size={16} />
               </button>
               <button
                 className="hud__button"
-                data-tip="Início · Ctrl+Shift+H"
-                aria-label="Início"
+                data-tip={`${t('shell.home')} · Ctrl+Shift+H`}
+                aria-label={t('shell.home')}
                 onClick={() => useWorkspace.getState().setDashboardOpen(true)}
               >
                 <Icon name="home" size={16} />
@@ -77,15 +79,15 @@ export function App(): React.JSX.Element {
             </>
           )}
           <span className="hud__count">
-            {agentCount} {agentCount === 1 ? 'agente' : 'agentes'}
-            {working > 0 && <span className="hud__working"> · {working} trabalhando</span>}
+            {tn('common.agentCount', agentCount)}
+            {working > 0 && <span className="hud__working"> · {t('shell.hud.working', { n: working })}</span>}
           </span>
           <AttentionCenter />
         </header>
         <div className="hud hud--right">
           <button
             className={`hud__button${teamOpen ? ' is-active' : ''}`}
-            data-tip="Equipe: todos os agentes · Ctrl+Shift+E"
+            data-tip={`${t('shell.hud.team')} · Ctrl+Shift+E`}
             data-tip-pos="left"
             onClick={() => useWorkspace.getState().setTeamPanelOpen(!teamOpen)}
           >
@@ -93,7 +95,7 @@ export function App(): React.JSX.Element {
           </button>
           <button
             className={`hud__button${activityOpen ? ' is-active' : ''}`}
-            data-tip="Atividade entre os agentes · Ctrl+Shift+L"
+            data-tip={`${t('shell.hud.activity')} · Ctrl+Shift+L`}
             data-tip-pos="left"
             onClick={() => useWorkspace.getState().setActivityOpen(!activityOpen)}
           >
@@ -102,7 +104,7 @@ export function App(): React.JSX.Element {
           </button>
           <button
             className="hud__button hud__settings"
-            data-tip="Configurações"
+            data-tip={t('shell.settings')}
             data-tip-pos="left"
             onClick={() => useWorkspace.getState().setSettingsOpen(true)}
           >

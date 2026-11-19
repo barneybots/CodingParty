@@ -5,16 +5,19 @@ import { Icon } from '../components/Icon'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { viewportCenter } from './actions'
 import { PanelTabs } from './PanelTabs'
+import { localeOf, t as globalT } from '@shared/i18n'
+import { useT, type Translator } from '../i18n'
 
 const REFRESH_MS = 10_000
 
-export function ago(at: number): string {
+// Sem tradutor, usa o idioma atual (componentes devem passar o do useT, para redesenhar na troca)
+export function ago(at: number, tr: Pick<Translator, 't' | 'locale'> = { t: globalT, locale: localeOf() }): string {
   const min = Math.floor((Date.now() - at) / 60_000)
-  if (min < 1) return 'agora'
-  if (min < 60) return `há ${min} min`
+  if (min < 1) return tr.t('panels.agoNow')
+  if (min < 60) return tr.t('panels.agoMin', { n: min })
   const h = Math.floor(min / 60)
-  if (h < 24) return `há ${h} h`
-  return new Date(at).toLocaleDateString('pt-BR')
+  if (h < 24) return tr.t('panels.agoHours', { n: h })
+  return new Date(at).toLocaleDateString(tr.locale)
 }
 
 const isToday = (at: number): boolean => new Date(at).toDateString() === new Date().toDateString()
@@ -22,6 +25,8 @@ const isToday = (at: number): boolean => new Date(at).toDateString() === new Dat
 // Notas do segundo cérebro (pasta das Configurações): as de hoje (o que os agentes acabaram de
 // registrar) e as mais recentes. Dá para ler aqui, abrir no Obsidian ou pôr uma cópia no canvas.
 export function BrainPanel(): React.JSX.Element | null {
+  const tr = useT()
+  const { t } = tr
   const open = useWorkspace((s) => s.sidePanel === 'brain')
   const folder = useWorkspace((s) => s.prefs.secondBrainPath)
   const rf = useReactFlow<AppNode>()
@@ -70,18 +75,18 @@ export function BrainPanel(): React.JSX.Element | null {
         <span className="brain-note__name">{n.name}</span>
         <span className="brain-note__meta">
           {n.path.includes('\\') || n.path.includes('/') ? `${n.path.replace(/[\\/][^\\/]*$/, '')} · ` : ''}
-          {ago(n.modified)}
+          {ago(n.modified, tr)}
         </span>
       </button>
       {openPath === n.path && (
         <div className="brain-note__body">
-          <pre className="brain-note__preview">{preview || '(vazia)'}</pre>
+          <pre className="brain-note__preview">{preview || t('panels.emptyNote')}</pre>
           <div className="brain-note__actions">
             <button className="button" onClick={() => window.spacepart.brain.openInObsidian(n.path)}>
-              Abrir no Obsidian
+              {t('panels.openInObsidian')}
             </button>
-            <button className="button" title="Cria uma nota no canvas com uma cópia do texto" onClick={() => toCanvas(n)}>
-              Pôr no canvas
+            <button className="button" title={t('panels.toCanvasHint')} onClick={() => toCanvas(n)}>
+              {t('panels.toCanvas')}
             </button>
           </div>
         </div>
@@ -94,24 +99,24 @@ export function BrainPanel(): React.JSX.Element | null {
       <PanelTabs />
       <header className="activity__header">
         <Icon name="brain" />
-        <span className="activity__title">Segundo cérebro</span>
-        <span className="activity__count">{notes.length ? `${today.length} hoje` : ''}</span>
+        <span className="activity__title">{t('panels.secondBrain')}</span>
+        <span className="activity__count">{notes.length ? t('panels.todayCount', { n: today.length }) : ''}</span>
       </header>
       <div className="activity__list">
         {!folder ? (
           <div className="activity__empty">
-            <p>Escolha a pasta das suas notas (o cofre do Obsidian) nas Configurações.</p>
+            <p>{t('panels.brainNoFolder')}</p>
             <button className="button" onClick={() => useWorkspace.getState().setSettingsOpen(true)}>
-              Abrir as Configurações
+              {t('panels.openSettings')}
             </button>
           </div>
         ) : notes.length === 0 ? (
-          <p className="activity__empty">Nenhuma nota encontrada na pasta.</p>
+          <p className="activity__empty">{t('panels.brainNoNotes')}</p>
         ) : (
           <>
-            <h3 className="team-panel__heading">Hoje</h3>
-            {today.length ? today.map(item) : <p className="brain-panel__none">Nada registrado hoje ainda.</p>}
-            <h3 className="team-panel__heading">Recentes</h3>
+            <h3 className="team-panel__heading">{t('panels.today')}</h3>
+            {today.length ? today.map(item) : <p className="brain-panel__none">{t('panels.brainNothingToday')}</p>}
+            <h3 className="team-panel__heading">{t('panels.recent')}</h3>
             {older.map(item)}
           </>
         )}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CLAUDE_MODELS, type ClaudeModel } from '@shared/ipc'
+import { useT } from '../i18n'
 
 interface Props {
   model?: ClaudeModel
@@ -10,6 +11,7 @@ interface Props {
 
 // Etiqueta do modelo no cabeçalho de um Claude Code. Clicar abre a lista de modelos.
 export function ModelChip({ model, onChange, pendingRestart }: Props): React.JSX.Element {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const current = CLAUDE_MODELS.find((m) => m.id === model) ?? CLAUDE_MODELS[0]
@@ -27,7 +29,7 @@ export function ModelChip({ model, onChange, pendingRestart }: Props): React.JSX
     <div className="role-chip-wrap nodrag" ref={ref}>
       <button
         className={`model-chip${model ? '' : ' model-chip--default'}`}
-        title={pendingRestart ? 'Reinicie o agente (↻) para usar o novo modelo' : `Modelo: ${current.hint}`}
+        title={pendingRestart ? t('agents.modelChip.restart') : t('agents.modelChip.title', { hint: current.hint })}
         onClick={() => setOpen((o) => !o)}
       >
         {current.label}

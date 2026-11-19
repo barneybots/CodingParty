@@ -7,6 +7,7 @@ import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
 import { useImage } from './useImage'
+import { useT } from '../i18n'
 
 const STRIP_MAX = 12
 // Altura máxima do prompt crescendo com o texto
@@ -28,6 +29,7 @@ const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
 // Gerador de imagens: um prompt e uma receita (modelo, tamanho, passos) que vão para o ComfyUI.
 // A pessoa gera pelo botão; agentes ligados geram com spacepart gerar e recebem o caminho.
 export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }: NodeProps<GeneratorFlowNode>): React.JSX.Element {
+  const { t } = useT()
   const { renameNode, removeNodes, setGeneratorData, refreshComfy } = useWorkspace.getState()
   const job = useWorkspace((s) => s.generating[id])
   const comfy = useWorkspace((s) => s.comfy)
@@ -107,41 +109,41 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
       <NodeHandles />
       <header className="node-header node-drag">
         <Icon name="image" size={15} className="gen-node__icon" />
-        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <EditableTitle className="node-title" value={data.title} onChange={(title) => renameNode(id, title)} />
         <span className="node-spacer" />
         <button
           className={`gen-node__comfy nodrag${comfy ? (comfy.ok ? ' is-ok' : comfy.starting ? ' is-starting' : ' is-off') : ''}`}
           title={
             comfy?.ok
-              ? `ComfyUI em ${comfy.url}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.managed ? ' · ligado pelo CodingParty' : ''}`
+              ? `${t('canvas.gen.comfyAt', { url: comfy.url })}${comfy.device ? ` · ${comfy.device}` : ''}${comfy.managed ? t('canvas.gen.comfyManaged') : ''}`
               : comfy?.starting
-                ? `Ligando o ComfyUI de ${comfy.install}`
-                : (comfy?.error ?? 'Conferindo o ComfyUI…')
+                ? t('canvas.gen.startingFrom', { path: comfy.install ?? '' })
+                : (comfy?.error ?? t('canvas.gen.checkingComfy'))
           }
           onClick={() => void refreshComfy(true)}
         >
           <span className="gen-node__dot" />
-          {comfy ? (comfy.ok ? 'ComfyUI' : comfy.starting ? 'Ligando o ComfyUI…' : 'ComfyUI desligado') : 'Conferindo…'}
+          {comfy ? (comfy.ok ? 'ComfyUI' : comfy.starting ? t('canvas.gen.starting') : t('canvas.gen.off')) : t('canvas.gen.checking')}
         </button>
         <NodeMenu
           items={[
             ...(current
               ? [
-                  { label: 'Abrir a imagem', icon: 'expand' as const, onClick: () => window.spacepart.files.open(current) },
-                  { label: 'Mostrar na pasta', icon: 'folder' as const, onClick: () => window.spacepart.files.reveal(current) },
-                  { label: 'Pôr no canvas como arquivo', icon: 'file' as const, onClick: () => toCanvas(current) },
-                  { label: 'Copiar o caminho', icon: 'copy' as const, onClick: () => window.spacepart.clipboard.writeText(current) },
+                  { label: t('canvas.gen.openImage'), icon: 'expand' as const, onClick: () => window.spacepart.files.open(current) },
+                  { label: t('canvas.showInFolder'), icon: 'folder' as const, onClick: () => window.spacepart.files.reveal(current) },
+                  { label: t('canvas.gen.toCanvas'), icon: 'file' as const, onClick: () => toCanvas(current) },
+                  { label: t('canvas.copyPath'), icon: 'copy' as const, onClick: () => window.spacepart.clipboard.writeText(current) },
                   {
-                    label: 'Tirar da galeria (o arquivo fica)',
+                    label: t('canvas.gen.removeFromGallery'),
                     icon: 'minus' as const,
                     onClick: () => set({ images: data.images.filter((p) => p !== current) })
                   },
                   null
                 ]
               : []),
-            { label: 'Abrir a pasta das imagens', icon: 'folder', onClick: () => window.spacepart.generator.openFolder() },
+            { label: t('canvas.gen.openImagesFolder'), icon: 'folder', onClick: () => window.spacepart.generator.openFolder() },
             null,
-            { label: 'Tirar do canvas', icon: 'close', danger: true, onClick: () => removeNodes([id]) }
+            { label: t('canvas.removeFromCanvas'), icon: 'close', danger: true, onClick: () => removeNodes([id]) }
           ]}
         />
       </header>
@@ -151,52 +153,52 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
         {preview ? (
           <img className="gen-node__image" src={preview} alt={fileName(current!)} title={current} draggable={false} />
         ) : current ? (
-          <div className="gen-node__empty">Carregando…</div>
+          <div className="gen-node__empty">{t('common.loading')}</div>
         ) : comfy?.starting ? (
           <div className="gen-node__empty">
             <span className="gen-node__spinner" />
-            <span>Ligando o ComfyUI… Pode levar até uns 2 minutos.</span>
+            <span>{t('canvas.gen.startingLong')}</span>
           </div>
         ) : comfy && !comfy.ok ? (
           <div className="gen-node__empty gen-node__empty--help">
-            <strong>O ComfyUI não respondeu</strong>
+            <strong>{t('canvas.gen.noAnswer')}</strong>
             <span>
-              {comfy.error?.includes('fechou sozinho')
+              {comfy.crashed
                 ? comfy.error
                 : comfy.install
-                  ? `O ComfyUI está em ${comfy.install}, mas não ligou sozinho (veja nas Configurações se “Ligar o ComfyUI sozinho” está marcado).`
-                  : `Não achei o ComfyUI neste computador. Nas Configurações → Imagens, escolha a pasta do ComfyUI portátil (a que tem python_embeded) ou o endereço de um ComfyUI já aberto (${comfy.url}).`}{' '}
-              Depois clique em “ComfyUI desligado”, no topo deste nó, para conferir de novo.
+                  ? t('canvas.gen.notAutoStarted', { path: comfy.install })
+                  : t('canvas.gen.notFound', { url: comfy.url })}{' '}
+              {t('canvas.gen.checkAgain')}
             </span>
             {!comfy.install && (
               <button className="button button--primary" onClick={() => useWorkspace.getState().openImageSetup()}>
-                Instalar a geração de imagens
+                {t('canvas.gen.install')}
               </button>
             )}
           </div>
         ) : (
           <div className="gen-node__empty">
             <Icon name="image" size={34} />
-            <span>Escreva o que a imagem deve mostrar e clique em Gerar. Agentes ligados a este nó também podem gerar.</span>
+            <span>{t('canvas.gen.emptyHint')}</span>
           </div>
         )}
         {busy && (
           <div className="gen-node__progress">
             <span className="gen-node__spinner" />
             <span>
-              {job.state === 'running' ? `Gerando… ${seconds}s` : 'Na fila…'}
-              {job.pending > 1 ? ` · mais ${job.pending - 1} na fila` : ''}
-              {job.by ? ` · pedido de ${job.by}` : ''}
+              {job.state === 'running' ? t('canvas.gen.generating', { s: seconds }) : t('canvas.gen.queued')}
+              {job.pending > 1 ? t('canvas.gen.moreQueued', { n: job.pending - 1 }) : ''}
+              {job.by ? t('canvas.gen.requestedBy', { name: job.by }) : ''}
             </span>
             <button className="button gen-node__cancel" onClick={() => window.spacepart.generator.cancel(id)}>
-              Cancelar
+              {t('common.cancel')}
             </button>
           </div>
         )}
         {failure && (
           <div className="gen-node__error" role="alert">
             <span>{failure}</span>
-            <button className="icon-button" title="Fechar" onClick={() => setDismissed(job)}>
+            <button className="icon-button" title={t('common.close')} onClick={() => setDismissed(job)}>
               <Icon name="close" size={13} />
             </button>
           </div>
@@ -209,7 +211,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
             <Thumb key={path} path={path} active={path === current} onClick={() => setShown(i)} />
           ))}
           {data.images.length > STRIP_MAX && (
-            <button className="gen-node__more-images" title="Ver todas na pasta" onClick={() => window.spacepart.generator.openFolder()}>
+            <button className="gen-node__more-images" title={t('canvas.gen.seeAll')} onClick={() => window.spacepart.generator.openFolder()}>
               +{data.images.length - STRIP_MAX}
             </button>
           )}
@@ -221,7 +223,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
           ref={promptRef}
           className="gen-node__prompt nowheel"
           value={data.prompt}
-          placeholder="O que a imagem deve mostrar? Em inglês funciona melhor. Ctrl+Enter gera."
+          placeholder={t('canvas.gen.promptPlaceholder')}
           spellCheck={false}
           onChange={(e) => set({ prompt: e.target.value })}
           onKeyDown={(e) => {
@@ -234,11 +236,11 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
         <div className="gen-node__row">
           <select
             className="input gen-node__select"
-            title="Modelo (checkpoint) do ComfyUI"
+            title={t('canvas.gen.modelTitle')}
             value={data.checkpoint}
             onChange={(e) => set({ checkpoint: e.target.value })}
           >
-            <option value="">{checkpoints[0] ? `Padrão (${checkpoints[0]})` : 'Primeiro modelo do ComfyUI'}</option>
+            <option value="">{checkpoints[0] ? t('canvas.gen.defaultModel', { name: checkpoints[0] }) : t('canvas.gen.firstModel')}</option>
             {models.map((m) => (
               <option key={m} value={m}>
                 {m.replace(/\.(safetensors|ckpt)$/i, '')} · {MODEL_STYLE_LABELS[modelStyle(m)]}
@@ -247,7 +249,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
           </select>
           <select
             className="input gen-node__select gen-node__select--size"
-            title="Tamanho da imagem"
+            title={t('canvas.gen.sizeTitle')}
             value={sizeKey}
             onChange={(e) => {
               const [width, height] = e.target.value.split('x').map(Number)
@@ -263,8 +265,8 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
           </select>
           <button
             className={`icon-button${more ? ' is-open' : ''}`}
-            title="Mais ajustes: o que evitar, passos, CFG e seed"
-            aria-label="Mais ajustes"
+            title={t('canvas.gen.moreHint')}
+            aria-label={t('canvas.gen.more')}
             onClick={() => setMore((m) => !m)}
           >
             <Icon name="settings" size={15} />
@@ -273,11 +275,11 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
         {more && (
           <div className="gen-node__more">
             <label className="gen-node__field gen-node__field--wide">
-              <span>O que evitar</span>
+              <span>{t('canvas.gen.negative')}</span>
               <textarea className="input nowheel" rows={2} value={data.negative} spellCheck={false} onChange={(e) => set({ negative: e.target.value })} />
             </label>
-            <label className="gen-node__field" title="Mais passos: mais detalhe e mais tempo. 20 a 30 costuma bastar.">
-              <span>Passos</span>
+            <label className="gen-node__field" title={t('canvas.gen.stepsHint')}>
+              <span>{t('canvas.gen.steps')}</span>
               <input
                 className="input"
                 type="number"
@@ -287,7 +289,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
                 onChange={(e) => set({ steps: Math.min(100, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
               />
             </label>
-            <label className="gen-node__field" title="O quanto a imagem segue o prompt. 5 a 8 costuma ficar bom.">
+            <label className="gen-node__field" title={t('canvas.gen.cfgHint')}>
               <span>CFG</span>
               <input
                 className="input"
@@ -299,12 +301,12 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
                 onChange={(e) => set({ cfg: Math.min(30, Math.max(1, Number(e.target.value) || 1)) })}
               />
             </label>
-            <label className="gen-node__field" title="Vazio: cada imagem sai diferente. Com um número, dá para repetir a mesma imagem.">
-              <span>Seed</span>
+            <label className="gen-node__field" title={t('canvas.gen.seedHint')}>
+              <span>{t('canvas.gen.seed')}</span>
               <input
                 className="input"
                 inputMode="numeric"
-                placeholder="aleatória"
+                placeholder={t('canvas.gen.seedPlaceholder')}
                 value={data.seed >= 0 ? String(data.seed) : ''}
                 onChange={(e) => {
                   const digits = e.target.value.replace(/\D/g, '').slice(0, 15)
@@ -316,7 +318,7 @@ export const GeneratorNode = memo(function GeneratorNode({ id, data, selected }:
         )}
         <button className="button button--primary gen-node__go" disabled={!data.prompt.trim()} onClick={generate}>
           <Icon name="sparkles" size={15} />
-          {busy ? 'Gerar mais uma' : 'Gerar'}
+          {t(busy ? 'canvas.gen.generateAnother' : 'canvas.gen.generate')}
         </button>
       </div>
     </div>

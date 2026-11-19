@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon'
 import { MOTION, motionOn } from '../motion'
 import { switchWorkspace } from '../store/persistence'
 import { useWorkspace } from '../store/workspace'
+import { useT } from '../i18n'
 
 // Andares em 3D: o workspace (o térreo) e as cópias dele em git worktrees (os andares) viram
 // planos empilhados, cada um com o desenho do seu canvas. Passar o mouse levanta o andar;
@@ -27,6 +28,7 @@ export function FloorsOverview(): React.JSX.Element | null {
 }
 
 function Overview(): React.JSX.Element {
+  const { t, tn } = useT()
   const workspaces = useWorkspace((s) => s.workspaces)
   const currentId = useWorkspace((s) => s.workspaceId)
   const currentName = useWorkspace((s) => s.name)
@@ -83,16 +85,16 @@ function Overview(): React.JSX.Element {
   }
 
   return (
-    <div className="floors" role="dialog" aria-label="Andares" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="floors" role="dialog" aria-label={t('home.floors.title')} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <header className="floors__bar">
         <Icon name="layers" size={16} />
-        <span className="floors__title">Andares</span>
-        <span className="floors__hint">Cada andar é uma cópia do workspace numa branch própria (git worktree). Clique para entrar.</span>
+        <span className="floors__title">{t('home.floors.title')}</span>
+        <span className="floors__hint">{t('home.floors.hint')}</span>
         <span className="node-spacer" />
         <button className="button" onClick={() => useWorkspace.getState().setFloorDialogOpen(true)}>
-          <span className="sidebar__floor-glyph">⎇</span> Novo andar
+          <span className="sidebar__floor-glyph">⎇</span> {t('home.floors.new')}
         </button>
-        <button className="icon-button" aria-label="Fechar" onClick={close}>
+        <button className="icon-button" aria-label={t('common.close')} onClick={close}>
           <Icon name="close" size={15} />
         </button>
       </header>
@@ -107,10 +109,10 @@ function Overview(): React.JSX.Element {
             >
               <Miniature nodes={f.nodes} />
               <span className="floor-plane__label">
-                <span className="floor-plane__name">{f.id === baseId ? 'Térreo' : f.branch ? `⎇ ${f.branch.replace(/^spacepart\//, '')}` : f.name}</span>
+                <span className="floor-plane__name">{f.id === baseId ? t('home.floors.ground') : f.branch ? `⎇ ${f.branch.replace(/^spacepart\//, '')}` : f.name}</span>
                 <span className="floor-plane__meta">
-                  {f.name} · {f.nodes.filter((n) => n.type === 'terminal').length} agentes
-                  {f.id === currentId ? ' · aberto' : ''}
+                  {f.name} · {tn('common.agentCount', f.nodes.filter((n) => n.type === 'terminal').length)}
+                  {f.id === currentId ? t('home.floors.open') : ''}
                 </span>
               </span>
             </button>
@@ -118,8 +120,7 @@ function Overview(): React.JSX.Element {
         </div>
         {others !== null && floors.length === 1 && (
           <p className="floors__empty">
-            Nenhum andar ainda. Um andar copia este workspace numa branch nova, para tentar algo arriscado ou corrigir outra
-            coisa sem mexer no que está aqui.
+            {t('home.floors.empty')}
           </p>
         )}
       </div>

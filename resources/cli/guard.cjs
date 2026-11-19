@@ -4,6 +4,21 @@
 
 const path = require('node:path')
 
+// Motivo mostrado na aprovação, no idioma do app quando o agente abriu (SPACEPART_LANG, padrão português)
+const TEXT = {
+  pt: {
+    admin: 'quer rodar algo como administrador do Windows',
+    registry: 'quer mexer no registro do Windows',
+    delete: (target) => `quer apagar fora da pasta do projeto (${target})`
+  },
+  en: {
+    admin: 'wants to run something as Windows administrator',
+    registry: 'wants to change the Windows registry',
+    delete: (target) => `wants to delete outside the project folder (${target})`
+  }
+}
+const lang = () => TEXT[process.env.SPACEPART_LANG === 'en' ? 'en' : 'pt']
+
 // Rodar como administrador do Windows (ou root)
 const ADMIN = [/-verb\s+["']?runas/i, /\brunas(\.exe)?\b/i, /\bsudo\s/i, /\bgsudo\b/i]
 
@@ -41,12 +56,12 @@ function outsideProject(target, cwd) {
 // Devolve o motivo para pedir aprovação, ou null se o comando pode seguir
 function check(command, cwd) {
   const cmd = String(command || '')
-  if (ADMIN.some((r) => r.test(cmd))) return { category: 'admin', reason: 'quer rodar algo como administrador do Windows' }
-  if (REGISTRY.some((r) => r.test(cmd))) return { category: 'registro', reason: 'quer mexer no registro do Windows' }
+  if (ADMIN.some((r) => r.test(cmd))) return { category: 'admin', reason: lang().admin }
+  if (REGISTRY.some((r) => r.test(cmd))) return { category: 'registro', reason: lang().registry }
   if (DELETE.test(cmd)) {
     const targets = cmd.match(PATH_LIKE) || []
     const outside = targets.find((t) => outsideProject(t, cwd))
-    if (outside) return { category: 'apagar', reason: `quer apagar fora da pasta do projeto (${outside})` }
+    if (outside) return { category: 'apagar', reason: lang().delete(outside) }
   }
   return null
 }

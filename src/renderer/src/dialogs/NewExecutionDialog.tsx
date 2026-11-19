@@ -13,16 +13,22 @@ import { AutomaticPlanFields, initialAutomaticSetup } from './AutomaticPlanField
 import { ensureRole, openExecution, saveNow, switchWorkspace } from '../store/persistence'
 import { useWorkspace } from '../store/workspace'
 import { goToAgent } from '../canvas/actions'
+import { useT } from '../i18n'
+import { t as agentText, type Key } from '@shared/i18n'
 
 type Mode = 'free' | BoardExecution['mode']
 type Report = BoardExecution['report']
 
-const MODES: { id: Mode; label: string; description: string }[] = [
-  { id: 'free', label: 'Livre', description: 'Abra o Canvas e trabalhe com os agentes.' },
-  { id: 'direct', label: 'Pedido direto', description: 'Envie um objetivo e acompanhe pelo quadro.' },
-  { id: 'planned', label: 'Planejado', description: 'Prepare o briefing e inicie quando estiver pronto.' },
-  { id: 'automatic', label: 'Automático', description: 'Execute uma partitura com tarefas e dependências.' }
+const MODES: { id: Mode; label: Key; description: Key }[] = [
+  { id: 'free', label: 'execution.new.mode.free', description: 'execution.new.mode.freeHint' },
+  { id: 'direct', label: 'execution.new.mode.direct', description: 'execution.new.mode.directHint' },
+  { id: 'planned', label: 'execution.new.mode.planned', description: 'execution.new.mode.plannedHint' },
+  { id: 'automatic', label: 'execution.new.mode.automatic', description: 'execution.new.mode.automaticHint' }
 ]
+
+// Nome do quadro criado para execuções diretas (dado salvo, que os agentes também leem): segue o
+// idioma na hora de criar. Os quadros são achados pelo id, não pelo nome.
+const executionsBoard = (): string => agentText('agenttext.execution.board')
 
 type ProjectNode = Pick<SavedNode, 'id' | 'type' | 'data'>
 
@@ -56,6 +62,7 @@ export function NewExecutionDialog(): React.JSX.Element | null {
 }
 
 function ExecutionForm(): React.JSX.Element {
+  const { t } = useT()
   const workspaces = useWorkspace((state) => state.workspaces)
   const workspaceId = useWorkspace((state) => state.workspaceId)
   const pendingId = useWorkspace((state) => state.pendingWorkspace?.id)
@@ -142,28 +149,28 @@ function ExecutionForm(): React.JSX.Element {
       await switchWorkspace(projectId)
       if (!active()) return
       const state = useWorkspace.getState()
-      if (state.workspaceId !== projectId) throw new Error('Não foi possível abrir o projeto do plano.')
+      if (state.workspaceId !== projectId) throw new Error(t('execution.new.err.openPlanProject'))
       const existing = localBrains(state.nodes).find((agent) => agent.id === chosenPlanner?.id)
-      if (chosenPlanner && !existing) throw new Error('O Cérebro escolhido mudou. Selecione outro.')
+      if (chosenPlanner && !existing) throw new Error(t('execution.new.err.plannerChanged'))
       let terminalId: string
       if (existing) {
         terminalId = existing.id
         if (existing.data.unloaded) state.setUnloaded([terminalId], false)
       } else {
         const cwd = automatic.cwd.trim()
-        if (!cwd || !(await window.spacepart.files.info(cwd)).folder) throw new Error('Escolha uma pasta existente para abrir o Cérebro.')
+        if (!cwd || !(await window.spacepart.files.info(cwd)).folder) throw new Error(t('execution.new.err.plannerFolder'))
         if (!active()) return
         const { installed } = await window.spacepart.app.setupCheck()
         if (!active()) return
         const kind = installed.claude ? 'claude' : installed.opencode ? 'opencode' : undefined
-        if (!kind) throw new Error('Para abrir o Cérebro, instale o Claude Code ou o OpenCode em Primeiros passos.')
+        if (!kind) throw new Error(t('execution.new.err.plannerInstall'))
         await ensureRole('cerebro')
         if (!active()) return
         const latest = useWorkspace.getState()
-        if (latest.workspaceId !== projectId) throw new Error('O projeto do plano foi trocado.')
+        if (latest.workspaceId !== projectId) throw new Error(t('execution.new.err.planProjectChanged'))
         const { x, y, zoom } = latest.viewport
         const role = latest.roles.find((item) => item.id === 'cerebro')
-        terminalId = latest.addTerminal({ title: 'Cérebro', kind, cwd, roleId: 'cerebro', model: role?.defaultModel,
+        terminalId = latest.addTerminal({ title: agentText('agenttext.member.cerebro'), kind, cwd, roleId: 'cerebro', model: role?.defaultModel,
           center: { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom } })
       }
       pending.terminalId = terminalId
@@ -200,7 +207,7 @@ function ExecutionForm(): React.JSX.Element {
     try {
       await switchWorkspace(projectId)
       const state = useWorkspace.getState()
-      if (state.workspaceId !== projectId) throw new Error('Não foi possível abrir o projeto escolhido.')
+      if (state.workspaceId !== projectId) throw new Error(t('execution.new.err.openProject'))
       if (mode === 'free') {
         close()
         return
@@ -214,23 +221,23 @@ function ExecutionForm(): React.JSX.Element {
       }
 
       let target = projectOptions(state.nodes).boards.find((item) => item.id === board?.id)
-      if (!target && board) throw new Error('O quadro foi alterado. Escolha um quadro disponível.')
+      if (!target && board) throw new Error(t('execution.new.err.boardChanged'))
       if (!target) {
         const { x, y, zoom } = state.viewport
         const newId = state.addBoard({ x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom })
         state.setBoardData(newId, {
-          title: 'Execuções',
+          title: executionsBoard(),
           stages: [
-            { id: 'execute', name: 'Executar' },
-            { id: 'review', name: 'Revisar', onFail: 'execute' },
-            { id: 'done', name: 'Concluída' }
+            { id: 'execute', name: agentText('agenttext.stage.execute') },
+            { id: 'review', name: agentText('agenttext.stage.review'), onFail: 'execute' },
+            { id: 'done', name: agentText('agenttext.stage.done') }
           ]
         })
         target = projectOptions(useWorkspace.getState().nodes).boards.find((item) => item.id === newId)
       }
       const stage = target?.data.stages.find((item) => item.id === (stageId || stages[0]?.id)) ??
         (!board ? target?.data.stages[0] : undefined)
-      if (!target || !stage) throw new Error('Escolha uma etapa inicial disponível.')
+      if (!target || !stage) throw new Error(t('execution.new.err.pickStage'))
       const updated = useWorkspace.getState()
       const location = await window.spacepart.bus.createExecution(projectId, target.id, {
         id: requestId, mode, report, title, detail, criteria, stage: stage.id, agentId: selectedAgent?.id
@@ -247,10 +254,10 @@ function ExecutionForm(): React.JSX.Element {
 
   const canSubmit = Boolean(projectId && !loading && (mode === 'free' ||
     ((current || file) && title.trim() && (mode === 'automatic' ? automatic.cwd.trim() : mode === 'planned' || selectedAgent))))
-  const action = mode === 'free' ? 'Abrir Canvas' : mode === 'planned' ? 'Salvar rascunho' : 'Iniciar execução'
+  const action = t(mode === 'free' ? 'execution.new.openCanvas' : mode === 'planned' ? 'execution.new.saveDraft' : 'execution.new.start')
   const reporting = (
     <label className="field">
-      <span className="field__label">Nível de explicação</span>
+      <span className="field__label">{t('execution.new.reportLevel')}</span>
       <select className="input" value={report} onChange={(event) => setReport(event.target.value as Report)}>
         {Object.entries(EXECUTION_REPORT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select>
@@ -259,11 +266,11 @@ function ExecutionForm(): React.JSX.Element {
   const briefing = (
     <div className="execution-dialog__briefing">
       <label className="field">
-        <span className="field__label">Contexto</span>
+        <span className="field__label">{t('execution.new.context')}</span>
         <textarea className="input" rows={3} value={detail} maxLength={6000} onChange={(event) => setDetail(event.target.value)} />
       </label>
       <label className="field">
-        <span className="field__label">Critérios de aceite</span>
+        <span className="field__label">{t('execution.new.criteria')}</span>
         <textarea className="input" rows={2} value={criteria} maxLength={2000} onChange={(event) => setCriteria(event.target.value)} />
       </label>
     </div>
@@ -272,8 +279,8 @@ function ExecutionForm(): React.JSX.Element {
   if (plannerHidden) {
     return (
       <div className="execution-planner-return">
-        <span role="status">{planning ? 'Aguardando proposta do Cérebro' : hasProposal ? 'Proposta de plano disponível' : 'Pedido de plano encerrado'}</span>
-        <button type="button" className="button button--primary" onClick={() => setPlannerHidden(false)}>Voltar ao plano</button>
+        <span role="status">{t(planning ? 'execution.new.waitingProposal' : hasProposal ? 'execution.new.proposalReady' : 'execution.new.planningEnded')}</span>
+        <button type="button" className="button button--primary" onClick={() => setPlannerHidden(false)}>{t('execution.new.backToPlan')}</button>
       </div>
     )
   }
@@ -282,23 +289,23 @@ function ExecutionForm(): React.JSX.Element {
     <dialog ref={dialog} className="dialog execution-dialog" aria-labelledby="execution-title"
       onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
       onCancel={(event) => { event.preventDefault(); if (!busy) close() }}>
-      <h2 id="execution-title" className="dialog__title">Nova execução</h2>
+      <h2 id="execution-title" className="dialog__title">{t('execution.new.title')}</h2>
       <form onSubmit={(event) => void submit(event)}>
         <fieldset disabled={busy || Boolean(planning)} className="execution-dialog__form">
           <fieldset className="execution-dialog__modes">
-            <legend className="field__label">Modo de trabalho</legend>
+            <legend className="field__label">{t('execution.new.workMode')}</legend>
             <div className="execution-dialog__choices">
               {MODES.map((option) => (
                 <label key={option.id} className="execution-dialog__choice">
                   <input type="radio" name="execution-mode" checked={option.id === mode}
                     onChange={() => { setMode(option.id); setAgentId(undefined); setError('') }} />
-                  <span><strong>{option.label}</strong><small>{option.description}</small></span>
+                  <span><strong>{t(option.label)}</strong><small>{t(option.description)}</small></span>
                 </label>
               ))}
             </div>
           </fieldset>
           <label className="field">
-            <span className="field__label">Projeto</span>
+            <span className="field__label">{t('execution.new.project')}</span>
             <select className="input" value={projectId} onChange={(event) => {
               setProjectId(event.target.value); setBoardId(''); setStageId(''); setAgentId(undefined); setPlannerId(''); setError('')
             }}>
@@ -308,12 +315,12 @@ function ExecutionForm(): React.JSX.Element {
           {mode !== 'free' && (
             <>
               <label className="field">
-                <span className="field__label">Objetivo</span>
-                <input className="input" value={title} maxLength={140} required placeholder="Ex.: corrigir o login quando a sessão expira"
+                <span className="field__label">{t('execution.new.goal')}</span>
+                <input className="input" value={title} maxLength={140} required placeholder={t('execution.new.goalPlaceholder')}
                   onChange={(event) => setTitle(event.target.value)} />
               </label>
-              {loading && <p role="status" className="field__hint">Carregando projeto…</p>}
-              {!current && file === null && <p role="status" className="field__hint">Não foi possível carregar este projeto.</p>}
+              {loading && <p role="status" className="field__hint">{t('execution.new.loadingProject')}</p>}
+              {!current && file === null && <p role="status" className="field__hint">{t('execution.new.projectLoadFailed')}</p>}
               {(current || file) && mode === 'automatic' && (
                 <>
                   {reporting}
@@ -324,20 +331,20 @@ function ExecutionForm(): React.JSX.Element {
                     <div className="execution-planner">
                       {planners.length > 1 && (
                         <label className="field">
-                          <span className="field__label">Cérebro do planejamento</span>
+                          <span className="field__label">{t('execution.new.planner')}</span>
                           <select className="input" value={chosenPlanner?.id} onChange={(event) => setPlannerId(event.target.value)}>
                             {planners.map((agent) => <option key={agent.id} value={agent.id}>{agent.data.title}</option>)}
                           </select>
                         </label>
                       )}
                       <button type="button" className="button" disabled={!canPlan} onClick={() => void propose()}>
-                        {hasProposal ? 'Gerar outra proposta' : 'Gerar plano com o Cérebro'}
+                        {t(hasProposal ? 'execution.new.newProposal' : 'execution.new.generatePlan')}
                       </button>
                       {hasProposal
-                        ? <p role="status" className="field__hint">Proposta recebida. Revise as tarefas abaixo antes de iniciar.</p>
+                        ? <p role="status" className="field__hint">{t('execution.new.proposalReceived')}</p>
                         : <p className="field__hint">{chosenPlanner
-                          ? chosenPlanner.data.title + ' prepara a proposta com base no objetivo e na equipe da Partitura.'
-                          : 'Ao gerar, o CodingParty abre um Cérebro na pasta escolhida.'}</p>}
+                          ? t('execution.new.plannerPrepares', { name: chosenPlanner.data.title })
+                          : t('execution.new.plannerWillOpen')}</p>}
                     </div>
                   )} />
                 </>
@@ -347,7 +354,7 @@ function ExecutionForm(): React.JSX.Element {
                   {board ? (
                     <div className="execution-dialog__columns">
                       <label className="field">
-                        <span className="field__label">Quadro</span>
+                        <span className="field__label">{t('execution.new.board')}</span>
                         <select className="input" value={board.id} onChange={(event) => {
                           setBoardId(event.target.value); setStageId(''); setAgentId(undefined)
                         }}>
@@ -355,7 +362,7 @@ function ExecutionForm(): React.JSX.Element {
                         </select>
                       </label>
                       <label className="field">
-                        <span className="field__label">Etapa inicial</span>
+                        <span className="field__label">{t('execution.new.startStage')}</span>
                         <select className="input" value={stage?.id} onChange={(event) => {
                           setStageId(event.target.value); setAgentId(undefined)
                         }}>
@@ -363,41 +370,41 @@ function ExecutionForm(): React.JSX.Element {
                         </select>
                       </label>
                     </div>
-                  ) : <p className="field__hint">O projeto vai receber um quadro chamado Execuções.</p>}
+                  ) : <p className="field__hint">{t('execution.new.boardWillBeCreated', { name: executionsBoard() })}</p>}
                   <div className="execution-dialog__columns">
                     <label className="field">
-                      <span className="field__label">Agente inicial</span>
+                      <span className="field__label">{t('execution.new.startAgent')}</span>
                       <select className="input" value={selectedAgent?.id ?? ''} onChange={(event) => setAgentId(event.target.value)}>
-                        {mode === 'planned' && <option value="">Responsável da etapa, se houver</option>}
-                        {mode === 'direct' && agents.length === 0 && <option value="">Nenhum agente disponível</option>}
+                        {mode === 'planned' && <option value="">{t('execution.new.stageOwner')}</option>}
+                        {mode === 'direct' && agents.length === 0 && <option value="">{t('execution.new.noAgent')}</option>}
                         {agents.map(({ id, data }) => (
-                          <option key={id} value={id}>{data.title} · {AGENT_LABELS[data.kind]}{data.unloaded ? ' · descarregado' : ''}</option>
+                          <option key={id} value={id}>{data.title} · {AGENT_LABELS[data.kind]}{data.unloaded ? t('execution.new.unloaded') : ''}</option>
                         ))}
                       </select>
-                      {mode === 'direct' && agents.length === 0 && <small className="field__hint">Abra o Canvas no modo Livre para adicionar um agente.</small>}
+                      {mode === 'direct' && agents.length === 0 && <small className="field__hint">{t('execution.new.addAgentHint')}</small>}
                     </label>
                     {reporting}
                   </div>
                 </>
               )}
-              {mode === 'planned' ? briefing : <details><summary>Adicionar contexto e critérios</summary>{briefing}</details>}
+              {mode === 'planned' ? briefing : <details><summary>{t('execution.new.addContext')}</summary>{briefing}</details>}
             </>
           )}
         </fieldset>
         {planning && (
           <div className="execution-planner__status">
-            <span role="status">Aguardando proposta do Cérebro…</span>
+            <span role="status">{t('execution.new.waitingProposalEllipsis')}</span>
             {planning.terminalId && <button type="button" className="button" onClick={() => {
               setPlannerHidden(true)
               goToAgent(planning.terminalId!)
-            }}>Ver terminal</button>}
-            <button type="button" className="button" onClick={cancelPlanning}>Cancelar pedido</button>
+            }}>{t('execution.new.viewTerminal')}</button>}
+            <button type="button" className="button" onClick={cancelPlanning}>{t('execution.new.cancelRequest')}</button>
           </div>
         )}
         {error && <p role="alert" className="execution-dialog__error">{error}</p>}
         <div className="dialog__actions">
-          <button type="button" className="button" onClick={close} disabled={busy}>Cancelar</button>
-          <button type="submit" className="button button--primary" disabled={!canSubmit || busy || Boolean(planning)}>{busy ? 'Aguarde…' : action}</button>
+          <button type="button" className="button" onClick={close} disabled={busy}>{t('common.cancel')}</button>
+          <button type="submit" className="button button--primary" disabled={!canSubmit || busy || Boolean(planning)}>{busy ? t('execution.new.wait') : action}</button>
         </div>
       </form>
     </dialog>

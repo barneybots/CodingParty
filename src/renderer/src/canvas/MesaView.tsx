@@ -14,6 +14,8 @@ import { focusNode, nodesInsideGroup } from './actions'
 import { ExecutionMesaPanel } from './ExecutionMesaPanel'
 import { ModelChip } from './ModelChip'
 import { RoleChip } from './RoleChip'
+import { useT } from '../i18n'
+import { t as tGlobal, type Key } from '@shared/i18n'
 
 // Modo Mesa: os agentes de um grupo (ou os escolhidos) lado a lado, preenchendo a janela em
 // tamanho real. O canvas encolhe tudo com o zoom; aqui a letra do terminal é sempre a das
@@ -46,11 +48,11 @@ interface Rect {
   h: number
 }
 
-const LAYOUTS: { id: MesaLayout; label: string; icon: IconName }[] = [
-  { id: 'auto', label: 'Automático', icon: 'layout-auto' },
-  { id: 'colunas', label: 'Colunas', icon: 'layout-colunas' },
-  { id: 'linhas', label: 'Linhas', icon: 'layout-linhas' },
-  { id: 'destaque', label: 'Destaque (o primeiro grande)', icon: 'layout-destaque' }
+const LAYOUTS: { id: MesaLayout; label: Key; icon: IconName }[] = [
+  { id: 'auto', label: 'execution.mesa.layout.auto', icon: 'layout-auto' },
+  { id: 'colunas', label: 'execution.mesa.layout.columns', icon: 'layout-colunas' },
+  { id: 'linhas', label: 'execution.mesa.layout.rows', icon: 'layout-linhas' },
+  { id: 'destaque', label: 'execution.mesa.layout.spotlight', icon: 'layout-destaque' }
 ]
 
 function arrange(n: number, layout: MesaLayout, width: number): Arrangement {
@@ -170,7 +172,7 @@ export function openMesaForGroup(groupId: string): void {
 export function openMesaSmart(currentId?: string): void {
   const { nodes, name } = useWorkspace.getState()
   const selected = nodes.filter((n) => n.selected && (n.type === 'terminal' || n.type === 'band'))
-  if (selected.length > 1) return openWithSaved(agentsOf(nodes, selected), undefined, 'Seleção')
+  if (selected.length > 1) return openWithSaved(agentsOf(nodes, selected), undefined, tGlobal('execution.mesa.selection'))
   const selectedGroup = nodes.find((n) => n.selected && n.type === 'frame')
   if (selectedGroup) return openMesaForGroup(selectedGroup.id)
   const anchor = nodes.find((n) => n.id === (currentId ?? selected[0]?.id))
@@ -179,7 +181,7 @@ export function openMesaSmart(currentId?: string): void {
     if (group) return openMesaForGroup(group.id)
   }
   const all = agentsOf(nodes, nodes)
-  if (all.length) openWithSaved(all, undefined, name || 'Todos os agentes')
+  if (all.length) openWithSaved(all, undefined, name || tGlobal('execution.mesa.allAgents'))
 }
 
 // Põe o cursor no terminal de um painel da mesa
@@ -222,6 +224,7 @@ export function MesaView(): React.JSX.Element | null {
 }
 
 function MesaBoard(): React.JSX.Element {
+  const { t, tn } = useT()
   const rf = useReactFlow<AppNode>()
   const mesa = useWorkspace((s) => s.mesa)!
   const workspaceId = useWorkspace((s) => s.workspaceId)
@@ -412,22 +415,22 @@ function MesaBoard(): React.JSX.Element {
   const waiting = states.filter((s) => s === 'attention').length
 
   return (
-    <section className={`mesa${closing ? ' is-closing' : ''}${sideOpen ? ' has-side' : ''}${mesa.ids.length ? '' : ' mesa--evidence-only'}`} aria-label={`Mesa: ${mesa.title}`}>
+    <section className={`mesa${closing ? ' is-closing' : ''}${sideOpen ? ' has-side' : ''}${mesa.ids.length ? '' : ' mesa--evidence-only'}`} aria-label={t('execution.mesa.aria', { title: mesa.title })}>
       <header className="mesa__bar">
         <Icon name="mesa" size={16} className="mesa__bar-icon" />
         <span className="mesa__title">{mesa.title}</span>
         <span className="mesa__summary">
-          {mesa.ids.length} {mesa.ids.length === 1 ? 'agente' : 'agentes'}
-          {working > 0 && <span className="mesa__working"> · {working} trabalhando</span>}
-          {waiting > 0 && <span className="mesa__waiting"> · {waiting} esperando você</span>}
+          {tn('common.agentCount', mesa.ids.length)}
+          {working > 0 && <span className="mesa__working">{t('execution.band.working', { n: working })}</span>}
+          {waiting > 0 && <span className="mesa__waiting">{t('execution.band.waiting', { n: waiting })}</span>}
         </span>
         <span className="node-spacer" />
-        <div className="mesa__layouts" role="group" aria-label="Arranjo da mesa">
+        <div className="mesa__layouts" role="group" aria-label={t('execution.mesa.layouts')}>
           {LAYOUTS.map((l) => (
             <button
               key={l.id}
               className={`mesa__layout${mesa.layout === l.id ? ' is-active' : ''}`}
-              title={l.label}
+              title={t(l.label)}
               aria-pressed={mesa.layout === l.id}
               onClick={() => setMesa({ layout: l.id, max: null })}
             >
@@ -438,15 +441,15 @@ function MesaBoard(): React.JSX.Element {
         {(mesa.groupId || mesa.execution) && (
           <button
             className={`icon-button${sideOpen ? ' is-open' : ''}`}
-            title={mesa.execution ? 'Acompanhamento da execução' : 'Notas e quadros do grupo'}
+            title={mesa.execution ? t('execution.mesa.runTracking') : t('execution.mesa.groupSide')}
             aria-expanded={sideOpen}
             onClick={() => setSideOpen((o) => !o)}
           >
             <Icon name="sidebar" size={15} />
           </button>
         )}
-        <button className="button mesa__back" title="Voltar ao mapa · Ctrl+Shift+M" onClick={close}>
-          <Icon name="map" size={15} /> Mapa
+        <button className="button mesa__back" title={t('execution.mesa.backToMap')} onClick={close}>
+          <Icon name="map" size={15} /> {t('execution.mesa.map')}
         </button>
       </header>
       <div className="mesa__body">
@@ -469,7 +472,7 @@ function MesaBoard(): React.JSX.Element {
                 if (ids.length || mesa.execution) setMesa({ ids, max: mesa.max === id ? null : mesa.max })
                 else close()
               }}
-              onDragOverPane={(over) => setSwapTarget((t) => (over ? id : t === id ? null : t))}
+              onDragOverPane={(over) => setSwapTarget((target) => (over ? id : target === id ? null : target))}
               onDropPane={(from) => {
                 setSwapTarget(null)
                 swap(from, id)
@@ -510,6 +513,7 @@ function MesaPane({
   onDragOverPane(over: boolean): void
   onDropPane(from: string): void
 }): React.JSX.Element | null {
+  const { t } = useT()
   const node = useWorkspace((s) => s.nodes.find((n): n is TerminalFlowNode => n.id === id && n.type === 'terminal'))
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const status = useWorkspace((s) => s.status[id])
@@ -532,7 +536,7 @@ function MesaPane({
   const canChat = data.kind === 'claude' && isLocal
   const chatting = canChat && chat
   const state = exited ? 'off' : status === 'working' ? 'working' : attention ? 'attention' : 'idle'
-  const stateLabel = { off: 'Encerrado', attention: 'Esperando você', working: 'Trabalhando…', idle: 'Parado' }[state]
+  const stateLabel = t(({ off: 'execution.mesa.state.off', attention: 'execution.mesa.state.attention', working: 'execution.mesa.state.working', idle: 'execution.mesa.state.idle' } as const)[state])
 
   const restart = (): void => {
     window.spacepart.pty.kill(id)
@@ -575,7 +579,7 @@ function MesaPane({
           if ((e.target as HTMLElement).closest('button, input')) return
           onToggleMax()
         }}
-        title="Arraste para trocar de lugar · duplo clique abre sozinho"
+        title={t('execution.mesa.dragHint')}
       >
         <Icon name="grip" size={14} className="mesa-pane__grip" />
         <span className={`status-dot status-dot--${state}`} title={stateLabel} />
@@ -595,7 +599,7 @@ function MesaPane({
             }}
           />
         ) : (
-          <span className="mesa-pane__title" onDoubleClick={() => setRenaming(true)} title="Duplo clique para renomear">
+          <span className="mesa-pane__title" onDoubleClick={() => setRenaming(true)} title={t('execution.mesa.renameHint')}>
             {data.title}
           </span>
         )}
@@ -612,27 +616,27 @@ function MesaPane({
         </span>
         <span className="node-spacer" />
         {canChat && (
-          <button className={`icon-button${chatting ? ' is-open' : ''}`} title={chatting ? 'Voltar ao terminal' : 'Ver como conversa'} onClick={() => setChat((c) => !c)}>
+          <button className={`icon-button${chatting ? ' is-open' : ''}`} title={chatting ? t('execution.mesa.backToTerminal') : t('execution.mesa.viewAsChat')} onClick={() => setChat((c) => !c)}>
             <Icon name={chatting ? 'terminal' : 'chat'} size={15} />
           </button>
         )}
         <button
           className={`icon-button${hasDraft ? ' icon-button--marked' : ''}`}
-          title="Prompt Composer · Ctrl+Shift+Espaço"
+          title={t('execution.band.composer')}
           onClick={() => openComposer(id)}
         >
           <Icon name="pencil" size={15} />
         </button>
-        <button className="icon-button" title="Reiniciar o agente" onClick={restart}>
+        <button className="icon-button" title={t('execution.mesa.restart')} onClick={restart}>
           <Icon name="restart" size={15} />
         </button>
-        <button className="icon-button" title="Mostrar no mapa" onClick={onShowOnCanvas}>
+        <button className="icon-button" title={t('execution.mesa.showOnMap')} onClick={onShowOnCanvas}>
           <Icon name="target" size={15} />
         </button>
-        <button className="icon-button" title={maxed ? 'Voltar à grade · Ctrl+Shift+F' : 'Abrir sozinho · Ctrl+Shift+F'} onClick={onToggleMax}>
+        <button className="icon-button" title={maxed ? t('execution.mesa.backToGrid') : t('execution.mesa.openAlone')} onClick={onToggleMax}>
           <Icon name={maxed ? 'shrink' : 'expand'} size={15} />
         </button>
-        <button className="icon-button" title="Tirar da mesa (o agente continua rodando no mapa)" onClick={onRemove}>
+        <button className="icon-button" title={t('execution.mesa.remove')} onClick={onRemove}>
           <Icon name="close" size={15} />
         </button>
       </header>
@@ -659,6 +663,7 @@ function MesaPane({
 
 // Lado da mesa: as notas e os quadros de tarefas do grupo, para acompanhar sem voltar ao mapa
 function MesaSide({ groupId, onClose }: { groupId: string; onClose(): void }): React.JSX.Element {
+  const { t } = useT()
   const items = useWorkspace(
     useShallow((s) => {
       const group = s.nodes.find((n) => n.id === groupId)
@@ -668,13 +673,13 @@ function MesaSide({ groupId, onClose }: { groupId: string; onClose(): void }): R
   return (
     <aside className="mesa-side">
       <header className="mesa-side__header">
-        <span>Notas e quadros</span>
-        <button className="icon-button" title="Fechar" onClick={onClose}>
+        <span>{t('execution.mesa.notesAndBoards')}</span>
+        <button className="icon-button" title={t('common.close')} onClick={onClose}>
           <Icon name="close" size={14} />
         </button>
       </header>
       <div className="mesa-side__list">
-        {items.length === 0 && <p className="mesa-side__empty">Nenhuma nota ou quadro dentro deste grupo.</p>}
+        {items.length === 0 && <p className="mesa-side__empty">{t('execution.mesa.empty')}</p>}
         {items.map((n) =>
           n.type === 'note' ? <SideNote key={n.id} data={n.data as NoteNodeData} /> : <SideBoard key={n.id} data={n.data as BoardNodeData} />
         )}
@@ -684,7 +689,8 @@ function MesaSide({ groupId, onClose }: { groupId: string; onClose(): void }): R
 }
 
 function SideNote({ data }: { data: NoteNodeData }): React.JSX.Element {
-  const html = useMemo(() => renderMarkdown(data.text || '_Vazia_'), [data.text])
+  const { t } = useT()
+  const html = useMemo(() => renderMarkdown(data.text || t('execution.mesa.emptyNote')), [data.text, t])
   return (
     <section className="mesa-side__card">
       <h3 className="mesa-side__title">

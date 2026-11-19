@@ -1,13 +1,15 @@
 import type { AttentionItem, BoardNodeData, BoardTask } from './ipc'
 import { planTasks } from './execution-plan'
+import type { Key } from './i18n'
 
+// Nome de cada grupo: chave de tradução, resolvida na hora de mostrar com t(...)
 export const ATTENTION_GROUPS = {
-  action: 'Precisa de você',
-  blocked: 'Bloqueado',
-  review: 'Pronto para revisar',
-  progress: 'Em andamento',
-  completed: 'Concluído ainda não visto'
-} as const
+  action: 'home.attention.group.action',
+  blocked: 'home.attention.group.blocked',
+  review: 'home.attention.group.review',
+  progress: 'home.attention.group.progress',
+  completed: 'home.attention.group.completed'
+} as const satisfies Record<string, Key>
 
 export type AttentionGroup = keyof typeof ATTENTION_GROUPS
 

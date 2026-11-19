@@ -17,28 +17,19 @@ import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { viewportCenter } from './actions'
 import { coordinatorNote } from './roleSupport'
+import { useT } from '../i18n'
+import type { Key } from '@shared/i18n'
 
-const HOST_FIELDS: Record<HostType, { label: string; placeholder: string } | null> = {
+// Rótulo e exemplo do campo de cada destino (chaves, traduzidas na hora de desenhar)
+const HOST_FIELDS: Record<HostType, { label: Key; placeholder: Key } | null> = {
   local: null,
-  wsl: { label: 'Distribuição (opcional)', placeholder: 'a padrão do WSL, ou ex.: Ubuntu' },
-  ssh: { label: 'Destino SSH', placeholder: 'usuario@servidor' },
-  docker: { label: 'Container', placeholder: 'nome ou id do container rodando' }
+  wsl: { label: 'agents.new.wslLabel', placeholder: 'agents.new.wslPlaceholder' },
+  ssh: { label: 'agents.new.sshLabel', placeholder: 'agents.new.sshPlaceholder' },
+  docker: { label: 'agents.new.dockerLabel', placeholder: 'agents.new.dockerPlaceholder' }
 }
 
-const KINDS: { kind: AgentKind; hint: string }[] = [
-  { kind: 'claude', hint: 'Agente da Anthropic (comando claude)' },
-  { kind: 'codex', hint: 'Agente da OpenAI (comando codex)' },
-  { kind: 'opencode', hint: 'Agente open source (comando opencode)' },
-  { kind: 'freebuff', hint: 'Agente gratuito do Codebuff (comando freebuff)' },
-  { kind: 'zcode', hint: 'Agente da Z.ai, modelos GLM (comando zcode)' },
-  { kind: 'kilo', hint: 'Kilo CLI, aberto e com vários provedores (comando kilo)' },
-  { kind: 'qwen', hint: 'Agente da Alibaba, modelos Qwen (comando qwen)' },
-  { kind: 'kimi', hint: 'Agente da Moonshot, modelos Kimi (comando kimi)' },
-  { kind: 'pi', hint: 'Agente de terminal enxuto e extensível (comando pi)' },
-  { kind: 'grok', hint: 'Agente da xAI, modelos Grok (comando grok)' },
-  { kind: 'agy', hint: 'Antigravity CLI do Google, sucessor do Gemini CLI (comando agy)' },
-  { kind: 'shell', hint: 'PowerShell comum, sem agente' }
-]
+// Ordem dos tipos no diálogo; a descrição de cada um fica em 'agents.kind.<tipo>'
+const KINDS: AgentKind[] = ['claude', 'codex', 'opencode', 'freebuff', 'zcode', 'kilo', 'qwen', 'kimi', 'pi', 'grok', 'agy', 'shell']
 
 export function NewAgentDialog(): React.JSX.Element | null {
   const dialog = useWorkspace((s) => s.newAgentDialog)
@@ -48,6 +39,7 @@ export function NewAgentDialog(): React.JSX.Element | null {
 
 function NewAgentForm(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
+  const { t } = useT()
   const { newAgentDialog, lastCwd, lastKind, lastRoleId, nodes, roles, addTerminal, closeNewAgentDialog } =
     useWorkspace()
   const [title, setTitle] = useState(() => defaultAgentTitle(nodes))
@@ -108,30 +100,30 @@ function NewAgentForm(): React.JSX.Element {
         onSubmit={create}
         onKeyDown={(e) => e.key === 'Escape' && closeNewAgentDialog()}
       >
-        <h2 className="dialog__title">Novo agente</h2>
+        <h2 className="dialog__title">{t('agents.new.title')}</h2>
 
         <label className="field">
-          <span className="field__label">Nome</span>
+          <span className="field__label">{t('agents.name')}</span>
           <input className="input" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} />
-          <span className="field__hint">É assim que os outros agentes vão chamá-lo na CLI.</span>
+          <span className="field__hint">{t('agents.new.nameHint')}</span>
         </label>
 
         <div className="field">
-          <span className="field__label">Tipo</span>
+          <span className="field__label">{t('agents.new.type')}</span>
           <div className="kind-grid">
             {KINDS.map((k) => (
               <button
                 type="button"
-                key={k.kind}
-                className={`kind-option${kind === k.kind ? ' is-active' : ''}`}
-                style={{ '--agent-color': AGENT_STYLE[k.kind].color } as React.CSSProperties}
-                onClick={() => setKind(k.kind)}
+                key={k}
+                className={`kind-option${kind === k ? ' is-active' : ''}`}
+                style={{ '--agent-color': AGENT_STYLE[k].color } as React.CSSProperties}
+                onClick={() => setKind(k)}
               >
                 <span className="kind-option__name">
-                  <AgentGlyph kind={k.kind} size={14} className="kind-option__glyph" />
-                  {AGENT_LABELS[k.kind]}
+                  <AgentGlyph kind={k} size={14} className="kind-option__glyph" />
+                  {AGENT_LABELS[k]}
                 </span>
-                <span className="kind-option__hint">{k.hint}</span>
+                <span className="kind-option__hint">{t(`agents.kind.${k}`)}</span>
               </button>
             ))}
           </div>
@@ -139,7 +131,7 @@ function NewAgentForm(): React.JSX.Element {
 
         {kind === 'claude' && (
           <div className="field">
-            <span className="field__label">Modelo</span>
+            <span className="field__label">{t('agents.new.model')}</span>
             <div className="segmented">
               {CLAUDE_MODELS.map((m) => (
                 <button
@@ -159,14 +151,14 @@ function NewAgentForm(): React.JSX.Element {
 
         {kind !== 'shell' && (
           <div className="field">
-            <span className="field__label">Papel</span>
+            <span className="field__label">{t('agents.new.role')}</span>
             <div className="role-pills">
               <button
                 type="button"
                 className={`role-pill${roleId === undefined ? ' is-active' : ''}`}
                 onClick={() => setRoleId(undefined)}
               >
-                Sem papel
+                {t('agents.noRole')}
               </button>
               {roles.map((r) => (
                 <button
@@ -187,14 +179,14 @@ function NewAgentForm(): React.JSX.Element {
               ))}
             </div>
             {(() => {
-              const note = roles.find((r) => r.id === roleId)?.coordinatorOnly ? coordinatorNote(kind) : undefined
+              const note = roles.find((r) => r.id === roleId)?.coordinatorOnly ? coordinatorNote(kind, t) : undefined
               return note ? <span className="field__hint field__hint--warn">{note}</span> : null
             })()}
           </div>
         )}
 
         <div className="field">
-          <span className="field__label">Onde roda</span>
+          <span className="field__label">{t('agents.new.whereRuns')}</span>
           <div className="segmented">
             {(Object.keys(HOST_LABELS) as HostType[]).map((h) => (
               <button
@@ -215,19 +207,19 @@ function NewAgentForm(): React.JSX.Element {
           {remote && (
             <span className="field__hint">
               {hostType === 'wsl'
-                ? 'O comando spacepart funciona dentro do WSL.'
-                : 'O agente recebe mensagens, mas daqui não consegue usar o comando spacepart (ele roda em outra máquina).'}
+                ? t('agents.new.wslHint')
+                : t('agents.new.remoteHint')}
             </span>
           )}
         </div>
 
         {HOST_FIELDS[hostType] && (
           <label className="field">
-            <span className="field__label">{HOST_FIELDS[hostType]!.label}</span>
+            <span className="field__label">{t(HOST_FIELDS[hostType]!.label)}</span>
             <input
               className="input"
               value={hostValue}
-              placeholder={HOST_FIELDS[hostType]!.placeholder}
+              placeholder={t(HOST_FIELDS[hostType]!.placeholder)}
               onChange={(e) => setHostValue(e.target.value)}
             />
           </label>
@@ -237,27 +229,24 @@ function NewAgentForm(): React.JSX.Element {
           <label className="check">
             <input type="checkbox" checked={bypass} onChange={(e) => setBypass(e.target.checked)} />
             <span>
-              <strong>Sem pedir permissão (bypass)</strong>
-              <span className="field__hint">
-                O agente roda comandos e edita arquivos sem perguntar ({BYPASS_FLAGS[kind]!.join(' ')}). Use só em pastas em que você
-                confia nisso. A trava de segurança do CodingParty continua valendo no Claude Code.
-              </span>
+              <strong>{t('agents.new.bypassTitle')}</strong>
+              <span className="field__hint">{t('agents.new.bypassHint', { flags: BYPASS_FLAGS[kind]!.join(' ') })}</span>
             </span>
           </label>
         )}
 
         <label className="field">
-          <span className="field__label">{remote ? 'Pasta do outro lado (opcional)' : 'Pasta'}</span>
+          <span className="field__label">{remote ? t('agents.new.remoteFolder') : t('agents.new.folder')}</span>
           <div className="input-row">
             <input
               className="input"
               value={cwd}
-              placeholder={remote ? 'ex.: /home/usuario/projeto' : 'Pasta pessoal do usuário'}
+              placeholder={remote ? t('agents.new.remoteFolderPlaceholder') : t('agents.homeFolder')}
               onChange={(e) => setCwd(e.target.value)}
             />
             {!remote && (
               <button type="button" className="button" onClick={pickFolder}>
-                Escolher…
+                {t('common.choose')}
               </button>
             )}
           </div>
@@ -266,10 +255,10 @@ function NewAgentForm(): React.JSX.Element {
 
         <div className="dialog__actions">
           <button type="button" className="button" onClick={closeNewAgentDialog}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button type="submit" className="button button--primary" disabled={hostMissing}>
-            Criar agente
+            {t('agents.new.create')}
           </button>
         </div>
       </form>

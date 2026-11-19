@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from 'electron'
 import { CREATOR } from '@shared/ipc'
+import { localeOf, t } from '@shared/i18n'
 import { getPrefs } from './app-settings'
 import { mascotSvg, paletteCss, windowPalette, type WindowPalette } from './window-theme'
 
@@ -11,7 +12,7 @@ const MIN_VISIBLE_MS = 1200
 const FADE_MS = 260
 
 const splashHtml = (version: string, palette: WindowPalette): string => `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>CodingParty</title>
+<html lang="${localeOf()}"><head><meta charset="utf-8"><title>CodingParty</title>
 <style>
   ${paletteCss(palette)}
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
@@ -57,10 +58,10 @@ const splashHtml = (version: string, palette: WindowPalette): string => `<!docty
   <div class="card">
     ${mascotSvg()}
     <h1>CodingParty</h1>
-    <div class="sub">Sua equipe de agentes de IA, toda junta num canvas</div>
+    <div class="sub">${t('main.splash.tagline')}</div>
     <div class="bar"></div>
-    <div class="status" id="status">Iniciando…</div>
-    <div class="creator">por <b>${CREATOR.name}</b> · ${CREATOR.site}</div>
+    <div class="status" id="status">${t('main.splash.starting')}</div>
+    <div class="creator">${t('main.splash.by', { name: `<b>${CREATOR.name}</b>`, site: CREATOR.site })}</div>
     <div class="version">v${version}</div>
   </div>
   <script>window.setStatus = (t) => { document.getElementById('status').textContent = t }</script>

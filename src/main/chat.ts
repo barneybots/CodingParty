@@ -80,7 +80,8 @@ export function readChat(transcript: string): ChatEntry[] {
       if (b.type === 'text' && b.text?.trim()) {
         const t = b.text.trim()
         if (row.type === 'user' && INTERNAL.test(t)) continue
-        const role = row.type === 'assistant' ? 'assistant' : /^\[(CodingParty|SpacePart)\]/.test(t) || /^Você está rodando dentro do (CodingParty|SpacePart)/.test(t) ? 'spacepart' : 'user'
+        // O briefing digitado abre a primeira mensagem, em português ou em inglês (idioma do app na abertura)
+        const role = row.type === 'assistant' ? 'assistant' : /^\[(CodingParty|SpacePart)\]/.test(t) || /^(Você está rodando dentro do|You are running inside) (CodingParty|SpacePart)/.test(t) ? 'spacepart' : 'user'
         // Respostas seguidas do assistente viram um bloco só
         const last = entries.at(-1)
         if (role === 'assistant' && last?.role === 'assistant') last.text += `\n\n${t}`

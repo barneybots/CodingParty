@@ -4,7 +4,8 @@ import http from 'node:http'
 import os from 'node:os'
 import QRCode from 'qrcode'
 import type { AgentKind, AttentionItem, DeliveryDiff, GitDelivery, PhoneDeviceAction, PhonePermissions, PhoneStatus } from '@shared/ipc'
-import { PHONE_PAGE } from './phone-page'
+import { t } from '@shared/i18n'
+import { phonePage } from './phone-page'
 
 // Cada QR carrega uma credencial revogável para um celular. A rede local usa HTTP.
 export interface PhoneAgent {
@@ -71,7 +72,8 @@ export class PhoneBridge {
   private config: Config
   private server?: http.Server
   private address?: string
-  private error?: string
+  // Lido na hora (no idioma atual) quando o status é pedido
+  private error?: () => string
   private nonces = new Map<string, number>()
   private clients = new Map<string, number>()
   private failures: number[] = []
@@ -108,17 +110,17 @@ export class PhoneBridge {
     if (!this.config.enabled || this.server) return
     const host = lanAddress()
     if (!host) {
-      this.error = 'Este computador não está numa rede local (Wi-Fi ou cabo).'
+      this.error = () => t('backend.phone.noLan')
       return
     }
     const server = http.createServer((req, res) => {
       void this.handle(req, res).catch((error) => {
-        if (!res.headersSent && !res.destroyed) this.reply(res, 409, { error: error instanceof Error ? error.message : 'A ação falhou.' })
+        if (!res.headersSent && !res.destroyed) this.reply(res, 409, { error: error instanceof Error ? error.message : t('backend.phone.actionFailed') })
       })
     })
     await new Promise<void>((resolve) => {
       server.once('error', (err: NodeJS.ErrnoException) => {
-        this.error = err.code === 'EADDRINUSE' ? `A porta ${PORT} já está em uso por outro programa.` : err.message
+        this.error = err.code === 'EADDRINUSE' ? () => t('backend.phone.portInUse', { port: PORT }) : () => err.message
         resolve()
       })
       server.listen(PORT, host, () => {
@@ -150,9 +152,9 @@ export class PhoneBridge {
   async device(action: PhoneDeviceAction): Promise<PhoneStatus> {
     const devices = this.config.devices
     if (action.type === 'add') {
-      if (!this.server || !this.config.enabled) throw new Error('Ligue o acesso pela rede local antes de parear.')
+      if (!this.server || !this.config.enabled) throw new Error(t('backend.phone.enableFirst'))
       const name = typeof action.name === 'string' ? action.name.trim().slice(0, 80) : ''
-      if (!name) throw new Error('Informe o nome do celular.')
+      if (!name) throw new Error(t('backend.phone.needName'))
       const device = { id: crypto.randomBytes(12).toString('hex'), name, secret: crypto.randomBytes(32).toString('hex'), permissions: { ...READ_ONLY } }
       this.save({ ...this.config, devices: [...devices, device] })
       this.pairing = device.id
@@ -165,7 +167,7 @@ export class PhoneBridge {
       this.save({ ...this.config, devices: devices.filter((item) => item.id !== action.id) })
       if (this.pairing === action.id) this.pairing = undefined
       this.clients.delete(action.id)
-    } else throw new Error('Ação de pareamento inválida.')
+    } else throw new Error(t('backend.phone.badAction'))
     return this.status()
   }
 
@@ -176,7 +178,7 @@ export class PhoneBridge {
     }))
     const phones = devices.filter((device) => device.connected).length
     if (!this.config.enabled) return { enabled: false, phones: 0, devices }
-    if (!this.server || !this.address) return { enabled: true, phones, devices, error: this.error ?? 'Não foi possível ligar.' }
+    if (!this.server || !this.address) return { enabled: true, phones, devices, error: this.error?.() ?? t('backend.phone.couldNotStart') }
     const shownUrl = `http://${this.address}:${PORT}`
     const pending = this.config.devices.find((item) => item.id === this.pairing)
     if (!pending) return { enabled: true, shownUrl, phones, devices }
@@ -192,7 +194,7 @@ export class PhoneBridge {
     if (req.method === 'GET' && (req.url === '/' || req.url?.startsWith('/?'))) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
       res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:")
-      res.end(PHONE_PAGE)
+      res.end(phonePage())
       return
     }
     if (req.method !== 'POST' || req.url !== '/api') {
@@ -207,22 +209,22 @@ export class PhoneBridge {
     let size = 0
     for await (const chunk of req) {
       size += Buffer.byteLength(chunk)
-      if (size > MAX_BODY) return this.reply(res, 413, { error: 'Pedido grande demais.' })
+      if (size > MAX_BODY) return this.reply(res, 413, { error: t('backend.phone.tooLarge') })
       body += chunk
     }
-    const t = Number(req.headers['x-time'])
+    const time = Number(req.headers['x-time'])
     const nonce = String(req.headers['x-nonce'] ?? '')
     const sig = String(req.headers['x-sig'] ?? '')
     const id = String(req.headers['x-device'] ?? '')
     const device = this.config.enabled && DEVICE_ID.test(id) ? this.config.devices.find((item) => item.id === id) : undefined
-    const fresh = Number.isFinite(t) && Math.abs(now - t) < CLOCK_SKEW_MS
+    const fresh = Number.isFinite(time) && Math.abs(now - time) < CLOCK_SKEW_MS
     const nonceKey = id + ':' + nonce
     const valid = device && fresh && /^[0-9a-f]{16,64}$/.test(nonce) && SECRET.test(sig) &&
-      !this.nonces.has(nonceKey) && crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(sign(device.secret, `${id}.${t}.${nonce}.${body}`), 'hex'))
+      !this.nonces.has(nonceKey) && crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(sign(device.secret, `${id}.${time}.${nonce}.${body}`), 'hex'))
     if (!valid || !device) {
-      if (this.failures.length >= MAX_FAILURES) return this.reply(res, 429, { error: 'Muitas tentativas. Espere um minuto.' })
+      if (this.failures.length >= MAX_FAILURES) return this.reply(res, 429, { error: t('backend.phone.tooMany') })
       this.failures.push(now)
-      return this.reply(res, 401, { error: fresh ? 'Celular sem acesso. Abra pelo QR code do CodingParty.' : 'O relógio do celular está diferente do PC.' })
+      return this.reply(res, 401, { error: fresh ? t('backend.phone.noAccess') : t('backend.phone.clock') })
     }
     this.nonces.set(nonceKey, now)
     for (const [key, at] of this.nonces) if (now - at > CLOCK_SKEW_MS * 2) this.nonces.delete(key)
@@ -234,41 +236,41 @@ export class PhoneBridge {
       request = JSON.parse(body)
       if (!request || typeof request !== 'object') throw new Error()
     } catch {
-      return this.reply(res, 400, { error: 'Pedido inválido.' })
+      return this.reply(res, 400, { error: t('backend.phone.invalid') })
     }
     const agents = this.deps.agents()
     const agent = request.id ? agents.find((a) => a.id === request.id) : undefined
     const allowed = device.permissions
-    const denied = (): void => this.reply(res, 403, { error: 'Esta ação não está habilitada para o celular.' })
+    const denied = (): void => this.reply(res, 403, { error: t('backend.phone.denied') })
     switch (request.op) {
       case 'list':
         return this.reply(res, 200, { agents, items: this.deps.items(), permissions: allowed })
       case 'screen':
-        if (!agent) return this.reply(res, 404, { error: 'Esse agente não está rodando.' })
+        if (!agent) return this.reply(res, 404, { error: t('backend.phone.notRunning') })
         return this.reply(res, 200, { agent, permissions: allowed, screen: this.deps.screen(agent.id, Math.min(150, Math.max(10, Number(request.lines) || 80))) ?? '' })
       case 'send': {
         if (!allowed.send) return denied()
         const text = typeof request.text === 'string' ? request.text.slice(0, 8000).trim() : ''
-        if (!agent || !text) return this.reply(res, 400, { error: 'Escolha um agente e escreva a mensagem.' })
+        if (!agent || !text) return this.reply(res, 400, { error: t('backend.phone.needAgentText') })
         if (!await this.deps.send(agent.id, text)) {
-          return this.reply(res, 409, { error: 'O terminal está ocupado ou aguarda uma ação no computador.' })
+          return this.reply(res, 409, { error: t('backend.phone.busy') })
         }
         return this.reply(res, 200, { ok: true })
       }
       case 'interrupt':
         if (!allowed.interrupt) return denied()
-        if (!agent) return this.reply(res, 404, { error: 'Esse agente não está rodando.' })
+        if (!agent) return this.reply(res, 404, { error: t('backend.phone.notRunning') })
         this.deps.interrupt(agent.id)
         return this.reply(res, 200, { ok: true })
       case 'review':
       case 'approve':
         if (request.op === 'approve' && !allowed.approve) return denied()
-        if (typeof request.id !== 'string' || typeof request.receipt !== 'string') return this.reply(res, 400, { error: 'Selecione a revisão do commit.' })
+        if (typeof request.id !== 'string' || typeof request.receipt !== 'string') return this.reply(res, 400, { error: t('backend.phone.selectReview') })
         if (request.op === 'review') return this.reply(res, 200, await this.deps.review(request.id, request.receipt))
         await this.deps.approve(request.id, request.receipt, device.name)
         return this.reply(res, 200, { ok: true })
       default:
-        return this.reply(res, 400, { error: 'Pedido desconhecido.' })
+        return this.reply(res, 400, { error: t('backend.phone.unknown') })
     }
   }
 

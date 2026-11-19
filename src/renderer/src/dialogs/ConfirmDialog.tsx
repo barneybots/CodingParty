@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
+import { t } from '@shared/i18n'
 import { Icon, type IconName } from '../components/Icon'
+import { useT } from '../i18n'
 
 // Confirmações e avisos no visual do app, no lugar das caixas window.confirm e window.alert do
 // Windows. askConfirm devolve uma Promise: true se a pessoa confirmou.
@@ -29,10 +31,11 @@ export function askConfirm(options: ConfirmOptions): Promise<boolean> {
 }
 
 export function showAlert(title: string, message?: string): Promise<void> {
-  return askConfirm({ title, message, alert: true, confirm: 'Entendi', icon: 'alert' }).then(() => undefined)
+  return askConfirm({ title, message, alert: true, confirm: t('shell.confirm.gotIt'), icon: 'alert' }).then(() => undefined)
 }
 
 export function ConfirmDialog(): React.JSX.Element | null {
+  const { t } = useT()
   const current = useConfirm((s) => s.queue[0])
   const confirmRef = useRef<HTMLButtonElement>(null)
   useEffect(() => confirmRef.current?.focus(), [current])
@@ -72,7 +75,7 @@ export function ConfirmDialog(): React.JSX.Element | null {
         <div className="dialog__actions">
           {!current.alert && (
             <button type="button" className="button button--left" onClick={() => answer(false)}>
-              {current.cancel ?? 'Cancelar'}
+              {current.cancel ?? t('common.cancel')}
             </button>
           )}
           <button
@@ -81,7 +84,7 @@ export function ConfirmDialog(): React.JSX.Element | null {
             className={`button ${current.danger ? 'button--danger' : 'button--primary'}`}
             onClick={() => answer(true)}
           >
-            {current.confirm ?? 'Confirmar'}
+            {current.confirm ?? t('common.confirm')}
           </button>
         </div>
       </div>

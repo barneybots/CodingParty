@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../store/workspace'
+import { useT } from '../i18n'
 
 interface Props {
   roleId?: string
@@ -10,6 +11,7 @@ interface Props {
 
 // Etiqueta do papel no cabeçalho do terminal. Clicar abre a lista de papéis.
 export function RoleChip({ roleId, onChange, pendingRestart }: Props): React.JSX.Element {
+  const { t } = useT()
   const roles = useWorkspace((s) => s.roles)
   const openRolesDialog = useWorkspace((s) => s.setRolesDialogOpen)
   const [open, setOpen] = useState(false)
@@ -35,16 +37,16 @@ export function RoleChip({ roleId, onChange, pendingRestart }: Props): React.JSX
       <button
         className={`role-chip${role ? '' : ' role-chip--empty'}`}
         style={role ? ({ '--role-color': role.color } as React.CSSProperties) : undefined}
-        title={pendingRestart ? 'Reinicie o agente para aplicar o novo papel' : 'Trocar papel'}
+        title={pendingRestart ? t('agents.roleChip.restart') : t('agents.roleChip.change')}
         onClick={() => setOpen((o) => !o)}
       >
-        {role ? role.name : '+ papel'}
+        {role ? role.name : t('agents.roleChip.add')}
         {pendingRestart && <span className="role-chip__pending">↻</span>}
       </button>
       {open && (
         <div className="menu role-menu">
           <button className="menu__item" onClick={() => pick(undefined)}>
-            <span className="menu__dot" /> Sem papel
+            <span className="menu__dot" /> {t('agents.noRole')}
           </button>
           {roles.map((r) => (
             <button
@@ -64,7 +66,7 @@ export function RoleChip({ roleId, onChange, pendingRestart }: Props): React.JSX
               openRolesDialog(true)
             }}
           >
-            Gerenciar papéis…
+            {t('agents.roleChip.manage')}
           </button>
         </div>
       )}

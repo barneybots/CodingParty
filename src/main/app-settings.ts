@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { normalizePrefs, type Prefs } from '@shared/ipc'
+import { isLang, languageFromLocale, setLanguage } from '@shared/i18n'
 
 // Configurações do app em %APPDATA%\CodingParty\settings.json:
 // workspace aberto por último, posição da janela e preferências.
@@ -54,5 +55,15 @@ export const getPrefs = (): Prefs => normalizePrefs(read().prefs)
 export function setPrefs(patch: Partial<Prefs>): Prefs {
   const prefs = { ...getPrefs(), ...patch }
   update({ prefs })
+  if (patch.language) setLanguage(prefs.language)
   return prefs
+}
+
+// Idioma do processo principal (carregamento, bandeja, janelas de aviso). Chamar com o app pronto.
+// Na primeira vez que o app abre, segue o idioma do Windows. Quem já usava o app antes de existir
+// a escolha (preferências salvas sem idioma) continua em português.
+export function initLanguage(): void {
+  const saved = read().prefs
+  if (!isLang(saved?.language)) setPrefs({ language: saved ? 'pt' : languageFromLocale(app.getLocale()) })
+  setLanguage(getPrefs().language)
 }

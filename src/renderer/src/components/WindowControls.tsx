@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useT } from '../i18n'
 
 // Minimizar, maximizar/restaurar e fechar, no canto da barra de título. Desenhados aqui (e não
 // pelo Windows) para ficarem inteiros e alinhados com os outros ícones da barra.
 export function WindowControls(): React.JSX.Element {
+  const { t } = useT()
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
     void window.spacepart.window.control('state').then(setMaximized)
@@ -22,13 +24,13 @@ export function WindowControls(): React.JSX.Element {
 
   return (
     <div className="window-controls">
-      <button className="window-controls__button" title="Minimizar" aria-label="Minimizar" onClick={control('minimize')}>
+      <button className="window-controls__button" title={t('shell.window.minimize')} aria-label={t('shell.window.minimize')} onClick={control('minimize')}>
         {glyph(<path d="M0 5.5h10" />)}
       </button>
       <button
         className="window-controls__button"
-        title={maximized ? 'Restaurar' : 'Maximizar'}
-        aria-label={maximized ? 'Restaurar' : 'Maximizar'}
+        title={maximized ? t('shell.window.restore') : t('shell.window.maximize')}
+        aria-label={maximized ? t('shell.window.restore') : t('shell.window.maximize')}
         onClick={control('maximize')}
       >
         {maximized
@@ -42,8 +44,8 @@ export function WindowControls(): React.JSX.Element {
       </button>
       <button
         className="window-controls__button window-controls__button--close"
-        title="Fechar janela"
-        aria-label="Fechar janela"
+        title={t('shell.window.close')}
+        aria-label={t('shell.window.close')}
         onClick={control('close')}
       >
         {glyph(<path d="M0.5 0.5l9 9M9.5 0.5l-9 9" shapeRendering="geometricPrecision" />)}

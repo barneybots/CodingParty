@@ -1,4 +1,5 @@
 import { DEFAULT_PREFS, type ComfyStatus, type GeneratorSettings } from '@shared/ipc'
+import { t } from '@shared/i18n'
 
 // Cliente do ComfyUI, o servidor local de geração de imagens (padrão http://127.0.0.1:8188).
 // O CodingParty só fala com ele pela API HTTP: monta a receita de texto para imagem, põe na fila,
@@ -26,7 +27,7 @@ const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
     const timer = setTimeout(resolve, ms)
     signal?.addEventListener('abort', () => {
       clearTimeout(timer)
-      reject(new ComfyError('cancelado'))
+      reject(new ComfyError(t('backend.comfy.canceled')))
     })
   })
 
@@ -35,8 +36,8 @@ async function call(url: string, path: string, init: RequestInit = {}, timeoutMs
   try {
     return await fetch(`${baseUrl(url)}${path}`, { ...init, signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout })
   } catch (err) {
-    if (init.signal?.aborted) throw new ComfyError('cancelado')
-    throw new ComfyError(`o ComfyUI não respondeu em ${baseUrl(url)}. Ele está aberto? (${(err as Error).message})`)
+    if (init.signal?.aborted) throw new ComfyError(t('backend.comfy.canceled'))
+    throw new ComfyError(t('backend.comfy.noResponseAt', { url: baseUrl(url), detail: (err as Error).message }))
   }
 }
 
@@ -47,9 +48,9 @@ async function json<T>(url: string, path: string, init?: RequestInit, timeoutMs?
   try {
     data = JSON.parse(body)
   } catch {
-    throw new ComfyError(`resposta estranha do ComfyUI em ${path} (HTTP ${res.status}). O endereço é mesmo o do ComfyUI?`)
+    throw new ComfyError(t('backend.comfy.oddResponse', { path, status: res.status }))
   }
-  if (!res.ok) throw new ComfyError(describeError(data) ?? `o ComfyUI recusou o pedido (HTTP ${res.status}).`)
+  if (!res.ok) throw new ComfyError(describeError(data) ?? t('backend.comfy.refused', { status: res.status }))
   return data as T
 }
 
@@ -131,7 +132,7 @@ export async function queuePrompt(url: string, workflow: Record<string, unknown>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt: workflow, client_id: clientId })
   })
-  if (!res.prompt_id) throw new ComfyError('o ComfyUI não devolveu o número do pedido.')
+  if (!res.prompt_id) throw new ComfyError(t('backend.comfy.noPromptId'))
   return res.prompt_id
 }
 
@@ -147,11 +148,11 @@ export async function waitForImages(url: string, promptId: string, signal: Abort
     const entry = history[promptId]
     if (entry?.status?.status_str === 'error') {
       const reason = entry.status.messages?.find(([kind]) => kind === 'execution_error')?.[1]?.exception_message
-      throw new ComfyError(`o ComfyUI falhou ao gerar${reason ? `: ${reason.trim()}` : '.'}`)
+      throw new ComfyError(reason ? t('backend.comfy.generateFailedReason', { reason: reason.trim() }) : t('backend.comfy.generateFailed'))
     }
     if (entry?.outputs && (entry.status?.completed ?? true)) {
       const images = Object.values(entry.outputs).flatMap((o) => o.images ?? []).filter((i) => i.type === 'output')
-      if (images.length === 0) throw new ComfyError('o ComfyUI terminou sem salvar nenhuma imagem.')
+      if (images.length === 0) throw new ComfyError(t('backend.comfy.noImages'))
       return images
     }
     await sleep(POLL_MS, signal)
@@ -161,7 +162,7 @@ export async function waitForImages(url: string, promptId: string, signal: Abort
 export async function download(url: string, image: ComfyImage): Promise<Buffer> {
   const query = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: image.type })
   const res = await call(url, `/view?${query}`)
-  if (!res.ok) throw new ComfyError(`não consegui baixar a imagem ${image.filename} (HTTP ${res.status}).`)
+  if (!res.ok) throw new ComfyError(t('backend.comfy.downloadFailed', { file: image.filename, status: res.status }))
   return Buffer.from(await res.arrayBuffer())
 }
 

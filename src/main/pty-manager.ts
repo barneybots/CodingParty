@@ -19,6 +19,7 @@ import type {
 } from '@shared/ipc'
 import { BYPASS_FLAGS, SETUP_AGENTS } from '@shared/ipc'
 import { Terminal } from '@xterm/headless'
+import { getLanguage, t } from '@shared/i18n'
 import { codexNotifyOverride, parseSignal, type AgentSignal } from './agent-signals'
 import { secondBrainBriefing } from './second-brain'
 import { claudeUsage, openCodeUsage } from './usage'
@@ -43,7 +44,7 @@ export interface SpawnContext {
   // Estado exato dos agentes (ver agent-signals.ts): pasta observada e o .cmd que grava nela
   signalsDir: string
   signalCmd: string
-  // Instruções do CodingParty para os agentes (uma linha)
+  // Instruções do CodingParty para os agentes (uma linha), no idioma atual do app a cada leitura
   agentInstructions: string
   // Versão para terminais por SSH ou Docker, que não têm a CLI spacepart
   remoteInstructions: string
@@ -192,9 +193,10 @@ const RESUME_FLAGS: Partial<Record<AgentKind, string>> = {
 }
 
 // Como instalar cada agente (o mesmo catálogo da janela Primeiros passos)
-const INSTALL_HINTS: Partial<Record<AgentKind, string>> = Object.fromEntries(
-  SETUP_AGENTS.map((a) => [a.id, a.command ?? `veja como instalar em ${a.url}`])
-)
+function installHint(kind: AgentKind): string | undefined {
+  const agent = SETUP_AGENTS.find((a) => a.id === kind)
+  return agent && (agent.command ?? t('agentsetup.installHintUrl', { url: agent.url }))
+}
 
 const AGENT_NAMES: Record<AgentKind, string> = {
   shell: 'Shell',
@@ -231,39 +233,32 @@ function effectivePermissions(role: Role | undefined, ctx: SpawnContext): Requir
 
 function restrictionsText(perms: Required<RolePermissions>): string {
   const blocked = [
-    !perms.commands && 'rodar comandos no terminal',
-    !perms.edit && 'criar ou editar arquivos',
-    !perms.web && 'acessar a internet',
-    perms.commands && !perms.admin && 'rodar nada como administrador do Windows (nada de RunAs, sudo ou janelas de elevação)'
+    !perms.commands && t('agentsetup.block.commands'),
+    !perms.edit && t('agentsetup.block.edit'),
+    !perms.web && t('agentsetup.block.web'),
+    perms.commands && !perms.admin && t('agentsetup.block.admin')
   ].filter(Boolean)
-  return blocked.length ? `Restrições do seu papel: você não pode ${blocked.join(', ')}. Peça a outro agente quando precisar.` : ''
+  return blocked.length ? t('agentsetup.restrictions', { list: blocked.join(', ') }) : ''
 }
 
 // Sem as ferramentas MCP spacepart_* (todos menos Claude Code, OpenCode e Codex no Windows), o agente
 // conversa e delega pelo comando spacepart. "Só coordena" então libera esse comando e nenhum outro.
-const MCP_EQUIVALENTS =
-  'Você não tem as ferramentas spacepart_*: onde o seu papel falar delas, use o comando equivalente no terminal ' +
-  '(spacepart_list → spacepart list, spacepart_send → spacepart send NOME \'mensagem\', spacepart_task_create → ' +
-  'spacepart tarefa nova "título" --detalhe "...", spacepart_plan_propose → grave o array JSON das tarefas num arquivo e rode ' +
-  'spacepart plano ID --arquivo plano.json).'
+// Texto com os comandos equivalentes: agentsetup.mcpEquivalents
 
 function cliOnlyRestrictions(perms: Required<RolePermissions>): string {
-  const extra = [!perms.edit && 'não crie nem edite arquivos', !perms.web && 'não acesse a internet'].filter(Boolean)
-  return (
-    'Restrições do seu papel: no terminal, rode só o comando spacepart (é como você conversa, delega e cria tarefas), ' +
-    `nenhum outro comando${extra.length ? `; ${extra.join('; ')}` : ''}. Peça a outro agente quando precisar.`
-  )
+  const extra = [!perms.edit && t('agentsetup.cliOnly.noEdit'), !perms.web && t('agentsetup.cliOnly.noWeb')].filter(Boolean)
+  return t('agentsetup.cliOnly', { extra: extra.length ? `; ${extra.join('; ')}` : '' })
 }
 
 function agentBriefing(base: string, role: Role | undefined, ctx: SpawnContext, mcp = true): string {
   if (!role) return base
   const brain = brainFor(role, ctx)
-  const parts = [base, `Seu papel nesta equipe: ${role.name}. ${role.instructions}`]
+  const parts = [base, t('agentsetup.roleLine', { name: role.name, instructions: role.instructions })]
   const perms = effectivePermissions(role, ctx)
   // Sem MCP, bloquear comandos tiraria o único jeito de coordenar: fica só o spacepart
   const restrictions = !mcp && !perms.commands ? cliOnlyRestrictions(perms) : restrictionsText(perms)
   if (restrictions) parts.push(restrictions)
-  if (!mcp && /spacepart_/.test(role.instructions)) parts.push(MCP_EQUIVALENTS)
+  if (!mcp && /spacepart_/.test(role.instructions)) parts.push(t('agentsetup.mcpEquivalents'))
   if (brain) parts.push(secondBrainBriefing(brain.dir, brain.entry, Boolean(role.coordinatorOnly)))
   return parts.join(' ')
 }
@@ -376,10 +371,11 @@ function localAgentCommand(
   // Chama o .exe/.cmd direto: o atalho .ps1 do npm é bloqueado pela política padrão do PowerShell
   const exe = ctx.findExecutable(bin)
   if (!exe) {
+    const hint = installHint(kind)
     const lines = [
-      `${AGENT_NAMES[kind]} não foi encontrado neste computador.`,
-      ...(INSTALL_HINTS[kind] ? [`Para instalar, rode neste terminal:  ${INSTALL_HINTS[kind]}`] : []),
-      'Depois clique em ↻ no cabeçalho para reiniciar este terminal.'
+      t('agentsetup.notFound', { name: AGENT_NAMES[kind] }),
+      ...(hint ? [t('agentsetup.installRun', { command: hint })] : []),
+      t('agentsetup.restartTerminal')
     ]
     const command = lines.map((l) => `Write-Host ${psQuote(l)} -ForegroundColor Yellow`).join('; ')
     return { command, running: false, resumed: false, briefed: false }
@@ -485,19 +481,17 @@ interface Launch {
   prompted?: boolean
 }
 
-const MISSING_REMOTE_TOOL: Record<string, string[]> = {
-  ssh: [
-    'O comando ssh não foi encontrado neste computador.',
-    'Instale o Cliente OpenSSH em Configurações > Aplicativos > Recursos opcionais e reinicie este terminal (↻).'
-  ],
-  docker: [
-    'O Docker não foi encontrado neste computador.',
-    'Instale o Docker Desktop, deixe o container rodando e reinicie este terminal (↻).'
-  ],
-  wsl: [
-    'O WSL não foi encontrado neste computador.',
-    'Para instalar, rode num PowerShell como administrador:  wsl --install'
-  ]
+function missingRemoteTool(name: string): string[] {
+  switch (name) {
+    case 'ssh':
+      return [t('agentsetup.missing.ssh'), t('agentsetup.missing.sshHint')]
+    case 'docker':
+      return [t('agentsetup.missing.docker'), t('agentsetup.missing.dockerHint')]
+    case 'wsl':
+      return [t('agentsetup.missing.wsl'), t('agentsetup.missing.wslHint')]
+    default:
+      return [t('agentsetup.notFound', { name })]
+  }
 }
 
 // Prepara um comando do Windows (ssh, docker, wsl) para o node-pty. Um .cmd/.bat precisa
@@ -506,7 +500,7 @@ const MISSING_REMOTE_TOOL: Record<string, string[]> = {
 function resolveExecutable(name: string, args: string[], ctx: SpawnContext): Launch {
   const path = ctx.findExecutable(name)
   if (!path) {
-    const message = (MISSING_REMOTE_TOOL[name] ?? [`${name} não foi encontrado neste computador.`])
+    const message = missingRemoteTool(name)
       .map((l) => `Write-Host ${psQuote(l)} -ForegroundColor Yellow`)
       .join('; ')
     return {
@@ -560,7 +554,7 @@ function launchFor(
       // A CLI chama o CodingParty.exe do Windows pela interoperabilidade do WSL.
       const script = `export PATH="$SPACEPART_BIN:$PATH"; exec ${agent ?? 'bash -l'}`
       const args = [...(host.distro ? ['-d', host.distro] : []), '--cd', cwd || '~', '--', 'bash', '-lc', script]
-      const shared = 'SPACEPART_BIN/p:SPACEPART_EXE/p:SPACEPART_CLI:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID:SPACEPART_AGENT_KIND'
+      const shared = 'SPACEPART_BIN/p:SPACEPART_EXE/p:SPACEPART_CLI:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID:SPACEPART_AGENT_KIND:SPACEPART_LANG'
       const wslenv = process.env.WSLENV ? `${process.env.WSLENV}:${shared}` : shared
       return { ...resolveExecutable('wsl', args, ctx), env: { WSLENV: wslenv, SPACEPART_BIN: ctx.binDir } }
     }
@@ -585,7 +579,7 @@ export class PtyManager {
   ) {}
 
   spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder, bypass }: PtySpawnOptions): PtySpawnResult {
-    if (this.stopping) throw new Error('O CodingParty está encerrando.')
+    if (this.stopping) throw new Error(t('agentsetup.shuttingDown'))
     // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes):
     // devolve o histórico para o terminal ser redesenhado.
     const existing = this.sessions.get(id)
@@ -612,7 +606,9 @@ export class PtyManager {
         ...launch.env,
         SPACEPART_TOKEN: this.ctx.tokenFor(id),
         SPACEPART_TERMINAL_ID: id,
-        SPACEPART_AGENT_KIND: kind
+        SPACEPART_AGENT_KIND: kind,
+        // Idioma do app na abertura: a CLI spacepart e o servidor MCP respondem nele
+        SPACEPART_LANG: getLanguage()
       }
     })
 

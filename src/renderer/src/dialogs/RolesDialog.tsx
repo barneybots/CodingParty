@@ -13,6 +13,7 @@ import {
 import { useWorkspace } from '../store/workspace'
 import { ROLE_PRESETS, type RolePreset } from './rolePresets'
 import { askConfirm } from '../dialogs/ConfirmDialog'
+import { useT } from '../i18n'
 
 const KINDS: AgentKind[] = AI_AGENTS
 
@@ -31,6 +32,7 @@ export function RolesDialog(): React.JSX.Element | null {
 }
 
 function RolesEditor(): React.JSX.Element {
+  const { t } = useT()
   const { roles: saved, setRoles, setRolesDialogOpen } = useWorkspace.getState()
   const [roles, setDraft] = useState<Role[]>(saved)
   const [selectedId, setSelectedId] = useState(saved[0]?.id)
@@ -46,10 +48,10 @@ function RolesEditor(): React.JSX.Element {
     const taken = new Set(roles.map((r) => r.id))
     let id = 'novo-papel'
     for (let i = 2; taken.has(id); i++) id = `novo-papel-${i}`
-    const { summary: _, ...fromPreset } = preset ?? { summary: '' }
+    const { nameKey, summaryKey: _, ...fromPreset }: Partial<RolePreset> = preset ?? {}
     const role: Role = {
       id,
-      name: 'Novo papel',
+      name: t(nameKey ?? 'agents.roles.newRoleName'),
       color: NODE_COLORS[roles.length % NODE_COLORS.length],
       instructions: '',
       ...fromPreset
@@ -66,14 +68,14 @@ function RolesEditor(): React.JSX.Element {
   }
 
   const remove = async (): Promise<void> => {
-    if (!selected || !(await askConfirm({ title: `Apagar o papel "${selected.name}"?`, message: 'Terminais com esse papel ficam sem papel.', confirm: 'Apagar papel', danger: true }))) return
+    if (!selected || !(await askConfirm({ title: t('agents.roles.deleteTitle', { name: selected.name }), message: t('agents.roles.deleteMessage'), confirm: t('agents.roles.deleteConfirm'), danger: true }))) return
     const rest = roles.filter((r) => r.id !== selectedId)
     setDraft(rest)
     setSelectedId(rest[0]?.id)
   }
 
   const restoreDefaults = async (): Promise<void> => {
-    if (!(await askConfirm({ title: 'Restaurar os papéis padrão?', message: 'Papéis criados por você continuam na lista.', confirm: 'Restaurar', icon: 'restart' }))) return
+    if (!(await askConfirm({ title: t('agents.roles.restoreTitle'), message: t('agents.roles.restoreMessage'), confirm: t('agents.roles.restoreConfirm'), icon: 'restart' }))) return
     const defaults = await window.spacepart.roles.defaults()
     const custom = roles.filter((r) => !defaults.some((d) => d.id === r.id))
     setDraft([...defaults, ...custom])
@@ -88,7 +90,7 @@ function RolesEditor(): React.JSX.Element {
       let id = r.id.startsWith('novo-papel') ? slug(r.name) : r.id
       for (let i = 2; taken.has(id); i++) id = `${slug(r.name)}-${i}`
       taken.add(id)
-      return { ...r, id, name: r.name.trim() || 'Sem nome' }
+      return { ...r, id, name: r.name.trim() || t('agents.roles.untitled') }
     })
     await window.spacepart.roles.save(finalRoles)
     setRoles(finalRoles)
@@ -99,10 +101,8 @@ function RolesEditor(): React.JSX.Element {
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog dialog--wide dialog--scroll" onKeyDown={(e) => e.key === 'Escape' && close()}>
-        <h2 className="dialog__title">Papéis</h2>
-        <p className="dialog__subtitle">
-          Instruções reutilizáveis para os agentes. O papel entra nas instruções do agente quando ele inicia.
-        </p>
+        <h2 className="dialog__title">{t('agents.roles.title')}</h2>
+        <p className="dialog__subtitle">{t('agents.roles.subtitle')}</p>
 
         <div className="roles">
           <div className="roles__list">
@@ -113,7 +113,7 @@ function RolesEditor(): React.JSX.Element {
                 onClick={() => setSelectedId(r.id)}
               >
                 <span className="menu__dot" style={{ background: r.color }} />
-                {r.name || 'Sem nome'}
+                {r.name || t('agents.roles.untitled')}
               </button>
             ))}
             <NewRoleButton onPick={add} />
@@ -122,11 +122,11 @@ function RolesEditor(): React.JSX.Element {
           {selected ? (
             <div className="roles__editor">
               <label className="field">
-                <span className="field__label">Nome</span>
+                <span className="field__label">{t('agents.name')}</span>
                 <input className="input" value={selected.name} onChange={(e) => update({ name: e.target.value })} />
               </label>
               <div className="field">
-                <span className="field__label">Cor</span>
+                <span className="field__label">{t('agents.roles.color')}</span>
                 <div className="swatches">
                   {NODE_COLORS.map((c) => (
                     <button
@@ -139,24 +139,24 @@ function RolesEditor(): React.JSX.Element {
                 </div>
               </div>
               <label className="field field--grow">
-                <span className="field__label">Instruções</span>
+                <span className="field__label">{t('agents.roles.instructions')}</span>
                 <textarea
                   className="input textarea"
                   value={selected.instructions}
-                  placeholder="O que esse agente faz, como deve trabalhar e como deve responder."
+                  placeholder={t('agents.roles.instructionsPlaceholder')}
                   onChange={(e) => update({ instructions: e.target.value })}
                 />
               </label>
               <div className="field">
-                <span className="field__label">Tipo e modelo sugeridos</span>
+                <span className="field__label">{t('agents.roles.suggested')}</span>
                 <div className="role-defaults">
                   <select
                     className="input"
-                    aria-label="Tipo sugerido"
+                    aria-label={t('agents.roles.suggestedKind')}
                     value={selected.defaultKind ?? ''}
                     onChange={(e) => update({ defaultKind: (e.target.value || undefined) as AgentKind | undefined })}
                   >
-                    <option value="">Qualquer tipo</option>
+                    <option value="">{t('agents.roles.anyKind')}</option>
                     {KINDS.map((k) => (
                       <option key={k} value={k}>
                         {AGENT_LABELS[k]}
@@ -165,22 +165,22 @@ function RolesEditor(): React.JSX.Element {
                   </select>
                   <select
                     className="input"
-                    aria-label="Modelo sugerido"
+                    aria-label={t('agents.roles.suggestedModel')}
                     value={selected.defaultModel ?? ''}
                     disabled={selected.defaultKind !== 'claude'}
                     onChange={(e) => update({ defaultModel: (e.target.value || undefined) as ClaudeModel | undefined })}
                   >
                     {CLAUDE_MODELS.map((m) => (
                       <option key={m.label} value={m.id ?? ''}>
-                        {m.id ? m.label : 'Modelo padrão'}
+                        {m.id ? m.label : t('agents.roles.defaultModel')}
                       </option>
                     ))}
                   </select>
                 </div>
-                <span className="field__hint">Ao escolher este papel para um agente novo ou numa equipe pronta, o tipo e o modelo já vêm assim.</span>
+                <span className="field__hint">{t('agents.roles.suggestedHint')}</span>
               </div>
               <div className="field">
-                <span className="field__label">O que pode fazer</span>
+                <span className="field__label">{t('agents.roles.canDo')}</span>
                 <div className="perm-grid">
                   {PERMISSION_LABELS.map((p) => {
                     // Quem só coordena não roda comandos (nem como administrador)
@@ -199,10 +199,7 @@ function RolesEditor(): React.JSX.Element {
                     )
                   })}
                 </div>
-                <span className="field__hint">
-                  No Claude Code e no OpenCode vira bloqueio de verdade; no Freebuff e no Codex, vai como instrução. Vale para
-                  agentes iniciados depois da mudança.
-                </span>
+                <span className="field__hint">{t('agents.roles.permHint')}</span>
               </div>
               <label className="check">
                 <input
@@ -211,11 +208,8 @@ function RolesEditor(): React.JSX.Element {
                   onChange={(e) => update({ coordinatorOnly: e.target.checked })}
                 />
                 <span>
-                  <strong>Só coordena</strong>
-                  <span className="field__hint">
-                    No Claude Code, bloqueia comandos e edição de arquivos: o agente só planeja e delega. Com o segundo
-                    cérebro ligado, ele ainda pode escrever nele.
-                  </span>
+                  <strong>{t('agents.roles.coordOnly')}</strong>
+                  <span className="field__hint">{t('agents.roles.coordOnlyHint')}</span>
                 </span>
               </label>
               <label className="check">
@@ -225,30 +219,28 @@ function RolesEditor(): React.JSX.Element {
                   onChange={(e) => update({ usesSecondBrain: e.target.checked })}
                 />
                 <span>
-                  <strong>Usa o segundo cérebro</strong>
-                  <span className="field__hint">
-                    Lê as suas notas (pasta nas Configurações) antes de planejar e registra nelas o que foi feito.
-                  </span>
+                  <strong>{t('agents.roles.secondBrain')}</strong>
+                  <span className="field__hint">{t('agents.roles.secondBrainHint')}</span>
                 </span>
               </label>
               <button className="button button--danger-text" onClick={remove}>
-                Apagar papel
+                {t('agents.roles.deleteConfirm')}
               </button>
             </div>
           ) : (
-            <div className="roles__editor roles__empty">Crie um papel para começar.</div>
+            <div className="roles__editor roles__empty">{t('agents.roles.empty')}</div>
           )}
         </div>
 
         <div className="dialog__actions">
           <button className="button button--left" onClick={restoreDefaults}>
-            Restaurar padrões
+            {t('agents.roles.restoreDefaults')}
           </button>
           <button className="button" onClick={close}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button className="button button--primary" disabled={saving} onClick={save}>
-            Salvar papéis
+            {t('agents.roles.save')}
           </button>
         </div>
       </div>
@@ -258,6 +250,7 @@ function RolesEditor(): React.JSX.Element {
 
 // "+ Novo papel": em branco ou a partir de um modelo pronto
 function NewRoleButton({ onPick }: { onPick(preset?: RolePreset): void }): React.JSX.Element {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -275,19 +268,19 @@ function NewRoleButton({ onPick }: { onPick(preset?: RolePreset): void }): React
   return (
     <div className="roles__new" ref={ref}>
       <button className="roles__add" onClick={() => setOpen((o) => !o)}>
-        + Novo papel
+        {t('agents.roles.newRole')}
       </button>
       {open && (
         <div className="menu roles__presets">
           <button className="menu__item" onClick={() => pick()}>
-            <span>Em branco</span>
+            <span>{t('agents.roles.blank')}</span>
           </button>
-          <div className="menu__label">A partir de um modelo</div>
+          <div className="menu__label">{t('agents.roles.fromPreset')}</div>
           {ROLE_PRESETS.map((p) => (
-            <button key={p.name} className="menu__item" onClick={() => pick(p)}>
+            <button key={p.nameKey} className="menu__item" onClick={() => pick(p)}>
               <span className="menu__dot" style={{ background: p.color }} />
-              <span>{p.name}</span>
-              <span className="menu__hint">{p.summary}</span>
+              <span>{t(p.nameKey)}</span>
+              <span className="menu__hint">{t(p.summaryKey)}</span>
             </button>
           ))}
         </div>

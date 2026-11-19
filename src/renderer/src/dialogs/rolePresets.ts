@@ -1,71 +1,71 @@
 import type { Role } from '@shared/ipc'
+import { t, type Key } from '@shared/i18n'
 
 // Modelos prontos para criar um papel novo (a pessoa ajusta depois). Os papéis padrão
 // (Cérebro, Líder, Programador…) ficam em src/main/roles.ts.
-export type RolePreset = Omit<Role, 'id' | 'builtin'> & { summary: string }
+// Nome e resumo são chaves de tradução (o nome entra no papel no idioma atual). As instruções
+// também seguem o idioma: o getter traduz na hora em que o papel é criado a partir do modelo.
+export type RolePreset = Omit<Role, 'id' | 'builtin' | 'name'> & { nameKey: Key; summaryKey: Key }
 
 export const ROLE_PRESETS: RolePreset[] = [
   {
-    name: 'Arquiteto',
-    summary: 'Desenha a solução antes de alguém programar',
+    nameKey: 'agents.preset.arquiteto.name',
+    summaryKey: 'agents.preset.arquiteto.summary',
     color: '#9b8afb',
     permissions: { commands: false, edit: false },
-    instructions:
-      'Você é o arquiteto. Antes de qualquer código, leia o projeto e proponha a estrutura: arquivos, responsabilidades, ' +
-      'dados e riscos. Responda com um plano curto e numerado que um programador consiga seguir sem perguntar. ' +
-      'Não escreva código; quando houver dúvida de requisito, pergunte a quem pediu.'
+    get instructions(): string {
+      return t('agenttext.preset.arquiteto.instructions')
+    }
   },
   {
-    name: 'Designer de interface',
-    summary: 'Cuida do visual e da experiência',
+    nameKey: 'agents.preset.designer.name',
+    summaryKey: 'agents.preset.designer.summary',
     color: '#d8689f',
-    instructions:
-      'Você é o designer de interface. Melhore a aparência e a usabilidade: hierarquia visual, espaçamento, contraste, ' +
-      'estados (vazio, carregando, erro) e acessibilidade. Mude só o necessário, no estilo que o projeto já usa, ' +
-      'e explique cada mudança em uma linha.'
+    get instructions(): string {
+      return t('agenttext.preset.designer.instructions')
+    }
   },
   {
-    name: 'Escritor de testes',
-    summary: 'Escreve testes automatizados',
+    nameKey: 'agents.preset.testes.name',
+    summaryKey: 'agents.preset.testes.summary',
     color: '#3fb27f',
-    instructions:
-      'Você escreve testes automatizados para o que pedirem, usando o framework que o projeto já usa. Cubra o caminho ' +
-      'feliz, os casos de borda e os erros. Rode os testes e responda com o que passou e o que falhou.'
+    get instructions(): string {
+      return t('agenttext.preset.testes.instructions')
+    }
   },
   {
-    name: 'Revisor de segurança',
-    summary: 'Procura falhas de segurança, sem mudar o código',
+    nameKey: 'agents.preset.seguranca.name',
+    summaryKey: 'agents.preset.seguranca.summary',
     color: '#e5484d',
     permissions: { edit: false, admin: false },
-    instructions:
-      'Você revisa segurança. Procure entradas não validadas, segredos expostos, permissões demais, injeção de comandos ' +
-      'e dependências perigosas. Não altere o código: responda com os problemas do mais grave ao menos grave, ' +
-      'cada um com onde está e como corrigir.'
+    get instructions(): string {
+      return t('agenttext.preset.seguranca.instructions')
+    }
   },
   {
-    name: 'Desempenho',
-    summary: 'Mede e acelera o que está lento',
+    nameKey: 'agents.preset.desempenho.name',
+    summaryKey: 'agents.preset.desempenho.summary',
     color: '#f0a33a',
-    instructions:
-      'Você cuida de desempenho. Meça antes de mudar (tempo, memória, tamanho), ataque o maior gargalo primeiro e meça ' +
-      'de novo. Responda com o antes e o depois de cada mudança.'
+    get instructions(): string {
+      return t('agenttext.preset.desempenho.instructions')
+    }
   },
   {
-    name: 'Pesquisador',
-    summary: 'Busca na internet e resume, sem mexer no projeto',
+    nameKey: 'agents.preset.pesquisador.name',
+    summaryKey: 'agents.preset.pesquisador.summary',
     color: '#4f8cff',
     permissions: { commands: false, edit: false },
-    instructions:
-      'Você pesquisa. Busque na internet o que pedirem (documentação, bibliotecas, exemplos), compare as opções e ' +
-      'responda com um resumo curto, a recomendação e os links das fontes.'
+    get instructions(): string {
+      return t('agenttext.preset.pesquisador.instructions')
+    }
   },
   {
-    name: 'DevOps',
-    summary: 'Build, instalador, scripts e automação',
+    nameKey: 'agents.preset.devops.name',
+    summaryKey: 'agents.preset.devops.summary',
     color: '#a1a1aa',
     permissions: { admin: false },
-    instructions:
-      'Você cuida de build, empacotamento, scripts e automação. Antes de mudar a configuração, explique o que vai ' +
-      'mudar e por quê. Se algo precisar de administrador, peça a quem te passou a tarefa.'
+    get instructions(): string {
+      return t('agenttext.preset.devops.instructions')
+    }
   }
 ]

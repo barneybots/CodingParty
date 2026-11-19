@@ -9,6 +9,7 @@ import type {
   SavedTeam,
   TerminalNodeData
 } from '@shared/ipc'
+import { t } from '@shared/i18n'
 
 // Equipes prontas: agentes com papéis, já ligados ao líder, dentro de um grupo.
 
@@ -39,27 +40,30 @@ export function savedTemplate(t: SavedTeam): TeamTemplate {
   }
 }
 
-export const TEAMS: TeamTemplate[] = [
+// Tudo segue o idioma da interface (por isso é função, chamada ao desenhar), inclusive os
+// títulos dos membros e a nota: os agentes se chamam por esses nomes (spacepart send <nome>),
+// então cada referência dentro do mesmo modelo usa o mesmo título traduzido.
+export const teamPresets = (): TeamTemplate[] => [
   {
     id: 'dupla',
-    name: 'Dupla',
-    description: 'Um líder que planeja e um programador que executa.',
+    name: t('agents.teams.dupla.name'),
+    description: t('agents.teams.dupla.description'),
     members: [
-      { title: 'Líder', roleId: 'lider' },
-      { title: 'Programador', roleId: 'programador' }
+      { title: t('agenttext.member.lider'), roleId: 'lider' },
+      { title: t('agenttext.member.programador'), roleId: 'programador' }
     ]
   },
   {
     id: 'codigo',
-    name: 'Equipe de código',
-    description: 'Líder, programador, revisor e testador, com uma nota de plano.',
+    name: t('agents.teams.codigo.name'),
+    description: t('agents.teams.codigo.description'),
     members: [
-      { title: 'Líder', roleId: 'lider' },
-      { title: 'Programador', roleId: 'programador' },
-      { title: 'Revisor', roleId: 'revisor' },
-      { title: 'Testador', roleId: 'testador' }
+      { title: t('agenttext.member.lider'), roleId: 'lider' },
+      { title: t('agenttext.member.programador'), roleId: 'programador' },
+      { title: t('agenttext.member.revisor'), roleId: 'revisor' },
+      { title: t('agenttext.member.testador'), roleId: 'testador' }
     ],
-    note: { title: 'Plano', text: 'Objetivo:\n\nTarefas:\n- \n\nDecisões:\n' }
+    note: { title: t('agenttext.teams.planTitle'), text: t('agenttext.teams.codigo.planText') }
   }
 ]
 

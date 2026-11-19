@@ -14,9 +14,11 @@ import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
 import { RoleChip } from './RoleChip'
 import { openFocus } from './actions'
+import { useT } from '../i18n'
+import type { Key } from '@shared/i18n'
 
 type MemberState = 'attention' | 'working' | 'idle'
-const STATE_LABEL: Record<MemberState, string> = { attention: 'esperando você', working: 'trabalhando', idle: 'parado' }
+const STATE_LABEL: Record<MemberState, Key> = { attention: 'execution.band.state.attention', working: 'execution.band.state.working', idle: 'execution.band.state.idle' }
 
 // Continuar a conversa ao reabrir o app (mesma regra dos terminais soltos)
 function shouldResume(t: TerminalFlowNode, nodes: AppNode[]): boolean {
@@ -32,6 +34,7 @@ const sharesFolderOf = (t: TerminalFlowNode, nodes: AppNode[]): boolean =>
 // (quem coordena fica no topo); clicar num nome troca o terminal mostrado. Os membros continuam
 // sendo terminais de verdade, cada um com o seu processo, e uma ligação com a banda vale para todos.
 export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps<BandFlowNode>): React.JSX.Element {
+  const { t, tn } = useT()
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const fontSize = useWorkspace((s) => s.prefs.terminalFontSize)
   const fontFamily = useWorkspace((s) => s.prefs.terminalFont)
@@ -99,8 +102,8 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
   const anyLoaded = members.some((m) => !m.data.unloaded)
   const memberIds = members.map((m) => m.id)
 
-  const modelLabel = (t: TerminalFlowNode): string | undefined =>
-    t.data.kind === 'claude' ? CLAUDE_MODELS.find((m) => m.id === t.data.model && m.id)?.label : undefined
+  const modelLabel = (term: TerminalFlowNode): string | undefined =>
+    term.data.kind === 'claude' ? CLAUDE_MODELS.find((m) => m.id === term.data.model && m.id)?.label : undefined
 
   return (
     <div className={`band-node${selected ? ' is-selected' : ''}`}>
@@ -108,41 +111,41 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
       <NodeHandles />
       <header className="node-header node-drag">
         <Icon name="team" size={15} className="band-node__icon" />
-        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <EditableTitle className="node-title" value={data.title} onChange={(title) => renameNode(id, title)} />
         <span className="band-node__summary">
-          {members.length} agentes
-          {working > 0 && <span className="band-node__working"> · {working} trabalhando</span>}
-          {waiting > 0 && <span className="band-node__waiting"> · {waiting} esperando você</span>}
+          {tn('common.agentCount', members.length)}
+          {working > 0 && <span className="band-node__working">{t('execution.band.working', { n: working })}</span>}
+          {waiting > 0 && <span className="band-node__waiting">{t('execution.band.waiting', { n: waiting })}</span>}
         </span>
         <span className="node-spacer" />
         <NodeMenu
           items={[
-            ...outside.map((t) => ({ label: `Pôr ${t.data.title} na banda`, icon: 'plus' as const, onClick: () => addToBand(id, t.id) })),
+            ...outside.map((term) => ({ label: t('execution.band.add', { name: term.data.title }), icon: 'plus' as const, onClick: () => addToBand(id, term.id) })),
             ...(outside.length ? [null] : []),
             ...(active
               ? [
-                  { label: `Tirar ${active.data.title} da banda`, icon: 'arrowRight' as const, onClick: () => removeFromBand(id, active.id) },
+                  { label: t('execution.band.remove', { name: active.data.title }), icon: 'arrowRight' as const, onClick: () => removeFromBand(id, active.id) },
                   null
                 ]
               : []),
             {
-              label: anyLoaded ? 'Descarregar a banda (libera memória)' : 'Recarregar a banda',
+              label: anyLoaded ? t('execution.band.unload') : t('execution.band.reload'),
               icon: 'power' as const,
               onClick: () => useWorkspace.getState().setUnloaded(memberIds, anyLoaded)
             },
             null,
-            { label: 'Desfazer a banda', icon: 'close' as const, danger: true, onClick: () => dissolveBand(id) }
+            { label: t('execution.band.dissolve'), icon: 'close' as const, danger: true, onClick: () => dissolveBand(id) }
           ]}
         />
       </header>
       <div className="band-node__body">
-        <nav className="band-list nodrag nowheel" aria-label="Membros da banda">
+        <nav className="band-list nodrag nowheel" aria-label={t('execution.band.members')}>
           {members.map((m, i) => (
             <button
               key={m.id}
               className={`band-member band-member--${states[i]}${m.id === active?.id ? ' is-active' : ''}`}
               style={{ '--agent-color': AGENT_STYLE[m.data.kind].color } as React.CSSProperties}
-              title={`${m.data.title} · ${AGENT_LABELS[m.data.kind]} · ${STATE_LABEL[states[i]]}`}
+              title={`${m.data.title} · ${AGENT_LABELS[m.data.kind]} · ${t(STATE_LABEL[states[i]])}`}
               onClick={() => setBandActive(id, m.id)}
               onDoubleClick={() => openFocus(m.id)}
             >
@@ -169,23 +172,23 @@ export const BandNode = memo(function BandNode({ id, data, selected }: NodeProps
               )}
               {active.data.kind !== 'shell' && <RoleChip roleId={active.data.roleId} onChange={(roleId) => setTerminalRole(active.id, roleId)} />}
               <span className="node-spacer" />
-              <button className="icon-button nodrag" title="Prompt Composer · Ctrl+Shift+Espaço" onClick={() => openComposer(active.id)}>
+              <button className="icon-button nodrag" title={t('execution.band.composer')} onClick={() => openComposer(active.id)}>
                 <Icon name="pencil" size={15} />
               </button>
-              <button className="icon-button nodrag" title="Abrir grande (modo foco) · Ctrl+Shift+F" onClick={() => openFocus(active.id)}>
+              <button className="icon-button nodrag" title={t('execution.band.focus')} onClick={() => openFocus(active.id)}>
                 <Icon name="focus" size={15} />
               </button>
-              <button className="icon-button nodrag" title="Reiniciar" onClick={restartActive}>
+              <button className="icon-button nodrag" title={t('execution.band.restart')} onClick={restartActive}>
                 <Icon name="restart" size={15} />
               </button>
             </div>
             {focused === active.id || inMesa.includes(active.id) ? (
               <div className="term-node__away">
                 <Icon name={focused === active.id ? 'focus' : 'mesa'} size={28} />
-                <span>{focused === active.id ? 'Aberto em modo foco' : 'Aberto na Mesa'}</span>
+                <span>{focused === active.id ? t('execution.band.inFocus') : t('execution.band.inMesa')}</span>
                 {focused !== active.id && (
                   <button className="button nodrag" onClick={closeMesa}>
-                    Voltar para cá
+                    {t('execution.band.bringBack')}
                   </button>
                 )}
               </div>

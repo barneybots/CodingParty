@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useT } from '../i18n'
 
 interface Props {
   value: string
@@ -8,11 +9,12 @@ interface Props {
 
 // Título que vira campo de texto com duplo clique.
 export function EditableTitle({ value, onChange, className }: Props): React.JSX.Element {
+  const { t } = useT()
   const [draft, setDraft] = useState<string | null>(null)
 
   if (draft === null) {
     return (
-      <span className={className} title="Duplo clique para renomear" onDoubleClick={() => setDraft(value)}>
+      <span className={className} title={t('canvas.renameHint')} onDoubleClick={() => setDraft(value)}>
         {value}
       </span>
     )

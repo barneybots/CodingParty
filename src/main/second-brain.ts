@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import type { BrainNote, SecondBrainInfo } from '@shared/ipc'
+import { t } from '@shared/i18n'
 
 // Segundo cérebro: uma pasta de notas (normalmente um cofre do Obsidian) que agentes com o
 // papel certo leem antes de planejar e onde registram o que foi feito.
@@ -40,13 +41,13 @@ export function inspectSecondBrain(dir: string): SecondBrainInfo {
 
 // Instruções para um agente que usa o segundo cérebro
 export function secondBrainBriefing(dir: string, entry: string | undefined, onlyWritesThere: boolean): string {
-  const start = entry ? `leia a nota ${entry} dessa pasta` : 'leia as notas principais dessa pasta'
+  const start = entry ? t('agentsetup.brain.startEntry', { entry }) : t('agentsetup.brain.startMain')
   return [
-    `O usuário mantém um segundo cérebro (notas do Obsidian) na pasta ${dir}, e você tem acesso a ela.`,
-    `Antes de planejar uma tarefa nova, ${start} e siga o que ela indica (como o usuário gosta de trabalhar e a nota do projeto em questão); respeite essas regras.`,
-    'Quando concluir algo relevante, registre no segundo cérebro seguindo o formato das notas que já existem (decisões, linha do tempo, nota do projeto), com a data de hoje.',
-    'Não apague nem reorganize notas existentes; só acrescente ou atualize o necessário.',
-    ...(onlyWritesThere ? ['Essa é a única pasta em que você mesmo escreve arquivos: o trabalho nos projetos é feito pelos outros agentes.'] : [])
+    t('agentsetup.brain.intro', { dir }),
+    t('agentsetup.brain.before', { start }),
+    t('agentsetup.brain.record'),
+    t('agentsetup.brain.noDelete'),
+    ...(onlyWritesThere ? [t('agentsetup.brain.onlyHere')] : [])
   ].join(' ')
 }
 

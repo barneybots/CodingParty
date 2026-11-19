@@ -1,0 +1,37 @@
+import type pt from '../pt/common'
+
+// Textos em inglês: as mesmas chaves de pt/common.ts (se faltar uma, o typecheck acusa)
+export default {
+  'common.cancel': 'Cancel',
+  'common.save': 'Save',
+  'common.close': 'Close',
+  'common.ok': 'OK',
+  'common.confirm': 'Confirm',
+  'common.delete': 'Delete',
+  'common.remove': 'Remove',
+  'common.edit': 'Edit',
+  'common.open': 'Open',
+  'common.create': 'Create',
+  'common.add': 'Add',
+  'common.back': 'Back',
+  'common.next': 'Next',
+  'common.done': 'Done',
+  'common.yes': 'Yes',
+  'common.no': 'No',
+  'common.choose': 'Choose…',
+  'common.clear': 'Clear',
+  'common.copy': 'Copy',
+  'common.copied': 'Copied',
+  'common.rename': 'Rename',
+  'common.loading': 'Loading…',
+  'common.search': 'Search',
+  'common.workspace': 'Workspace',
+  'common.agent': 'Agent',
+  'common.agents': 'Agents',
+  'common.on': 'On',
+  'common.off': 'Off',
+  'common.minutes.one': '{n} minute',
+  'common.minutes.other': '{n} minutes',
+  'common.agentCount.one': '{n} agent',
+  'common.agentCount.other': '{n} agents'
+} satisfies Record<keyof typeof pt, string>

@@ -2,6 +2,7 @@ import type { ReactFlowInstance, XYPosition } from '@xyflow/react'
 import { bandOf, nodeSize, useWorkspace, type AppNode } from '../store/workspace'
 import { motionOn, travelDuration } from '../motion'
 import { askConfirm } from '../dialogs/ConfirmDialog'
+import { t } from '@shared/i18n'
 
 const ZOOM_DURATION_MS = 300
 
@@ -115,11 +116,11 @@ export async function addTreeFromPicker(at: XYPosition): Promise<void> {
 export function confirmRemove(ids: string[]): boolean | Promise<boolean> {
   const terminals = useWorkspace.getState().nodes.filter((n) => ids.includes(n.id) && n.type === 'terminal')
   if (terminals.length === 0) return true
-  const names = terminals.map((t) => String(t.data.title))
+  const names = terminals.map((n) => String(n.data.title))
   return askConfirm(
     terminals.length === 1
-      ? { title: `Fechar o terminal "${names[0]}"?`, message: 'O processo que está rodando nele será encerrado.', confirm: 'Fechar terminal', danger: true, icon: 'terminal' }
-      : { title: `Fechar ${terminals.length} terminais?`, message: `Os processos que estão rodando neles serão encerrados.\n\n${names.join('\n')}`, confirm: 'Fechar terminais', danger: true, icon: 'terminal' }
+      ? { title: t('canvas.closeOne.title', { name: names[0] }), message: t('canvas.closeOne.message'), confirm: t('canvas.terminal.close'), danger: true, icon: 'terminal' }
+      : { title: t('canvas.closeMany.title', { n: terminals.length }), message: t('canvas.closeMany.message', { names: names.join('\n') }), confirm: t('canvas.closeMany.confirm'), danger: true, icon: 'terminal' }
   )
 }
 

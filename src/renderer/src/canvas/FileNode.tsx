@@ -7,6 +7,8 @@ import { currentTerminalId } from './actions'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { NodeMenu } from './NodeMenu'
+import { useT } from '../i18n'
+import { t as agentText } from '@shared/i18n'
 
 const size = (bytes: number): string =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`
@@ -14,6 +16,7 @@ const size = (bytes: number): string =>
 // Arquivo arrastado para o canvas: nome, caminho, tamanho e uma prévia (texto ou imagem).
 // Ligado a um agente, ele aparece no "spacepart list" dele, com o caminho para ler.
 export const FileNode = memo(function FileNode({ id, data, selected }: NodeProps<FileFlowNode>): React.JSX.Element {
+  const { t } = useT()
   const { renameNode, removeNodes } = useWorkspace.getState()
   const [info, setInfo] = useState<FileInfo | null>(null)
 
@@ -35,7 +38,7 @@ export const FileNode = memo(function FileNode({ id, data, selected }: NodeProps
       ws.nodes.find((n) => n.type === 'terminal')?.id
     if (!target) return
     const draft = ws.drafts[target] ?? ''
-    ws.setDraft(target, `${draft}${draft && !draft.endsWith('\n') ? '\n' : ''}Arquivo: "${data.path}"\n`)
+    ws.setDraft(target, `${draft}${draft && !draft.endsWith('\n') ? '\n' : ''}${agentText('agenttext.cite.file', { path: data.path })}\n`)
     ws.openComposer(target)
   }
 
@@ -45,16 +48,16 @@ export const FileNode = memo(function FileNode({ id, data, selected }: NodeProps
       <NodeHandles />
       <header className="node-header node-drag">
         <Icon name={info?.folder ? 'folder' : 'file'} size={15} className="file-node__icon" />
-        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <EditableTitle className="node-title" value={data.title} onChange={(title) => renameNode(id, title)} />
         <span className="node-spacer" />
         <NodeMenu
           items={[
-            ...(info?.folder ? [] : [{ label: 'Abrir', icon: 'expand' as const, onClick: () => window.spacepart.files.open(data.path) }]),
-            { label: 'Mostrar na pasta', icon: 'folder', onClick: () => window.spacepart.files.reveal(data.path) },
-            { label: 'Copiar o caminho', icon: 'copy', onClick: () => window.spacepart.clipboard.writeText(data.path) },
-            { label: 'Citar no Composer', icon: 'pencil', onClick: cite },
+            ...(info?.folder ? [] : [{ label: t('common.open'), icon: 'expand' as const, onClick: () => window.spacepart.files.open(data.path) }]),
+            { label: t('canvas.showInFolder'), icon: 'folder', onClick: () => window.spacepart.files.reveal(data.path) },
+            { label: t('canvas.copyPath'), icon: 'copy', onClick: () => window.spacepart.clipboard.writeText(data.path) },
+            { label: t('canvas.citeInComposer'), icon: 'pencil', onClick: cite },
             null,
-            { label: 'Tirar do canvas', icon: 'close', danger: true, onClick: () => removeNodes([id]) }
+            { label: t('canvas.removeFromCanvas'), icon: 'close', danger: true, onClick: () => removeNodes([id]) }
           ]}
         />
       </header>
@@ -62,10 +65,10 @@ export const FileNode = memo(function FileNode({ id, data, selected }: NodeProps
         <div className="file-node__path" title={data.path}>
           {data.path}
         </div>
-        {info && !info.exists && <div className="file-node__missing">O arquivo não está mais nesse lugar.</div>}
+        {info && !info.exists && <div className="file-node__missing">{t('canvas.file.missing')}</div>}
         {info?.exists && !info.folder && <div className="file-node__size">{size(info.size)}</div>}
         {info?.image && <img className="file-node__image" src={info.image} alt={data.title} draggable={false} />}
-        {info?.text !== undefined && <pre className="file-node__text nodrag">{info.text || '(vazio)'}</pre>}
+        {info?.text !== undefined && <pre className="file-node__text nodrag">{info.text || t('canvas.file.empty')}</pre>}
       </div>
     </div>
   )

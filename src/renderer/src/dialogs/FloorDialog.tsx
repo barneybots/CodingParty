@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AGENT_LABELS, AI_AGENTS, type AgentKind } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 import { createFloor, startRace } from '../store/persistence'
+import { useT } from '../i18n'
 
 const RACE_KINDS: AgentKind[] = AI_AGENTS
 
@@ -13,6 +14,7 @@ export function FloorDialog(): React.JSX.Element | null {
 // Cria um andar: cópia do workspace em que cada repositório git dos terminais ganha uma
 // worktree numa branch nova. Bom para testar algo arriscado sem mexer no trabalho atual.
 function FloorForm(): React.JSX.Element {
+  const { t } = useT()
   const { name, nodes, setFloorDialogOpen } = useWorkspace.getState()
   const [floorName, setFloorName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -31,11 +33,11 @@ function FloorForm(): React.JSX.Element {
     setError(null)
     try {
       const result = await createFloor(floorName)
-      const copied = result.copied?.length ? ` Copiados do projeto (o git ignora): ${result.copied.join(', ')}.` : ''
+      const copied = result.copied?.length ? t('execution.floor.copied', { list: result.copied.join(', ') }) : ''
       if (result.unchanged.length) {
-        setNotice(`Andar criado. Estas pastas não são repositórios git e foram usadas como estão: ${result.unchanged.join(', ')}.${copied}`)
+        setNotice(t('execution.floor.createdUnchanged', { list: result.unchanged.join(', ') }) + copied)
       } else if (copied) {
-        setNotice(`Andar criado.${copied}`)
+        setNotice(t('execution.floor.created') + copied)
       } else {
         close()
       }
@@ -47,16 +49,18 @@ function FloorForm(): React.JSX.Element {
     }
   }
 
+  const [subtitleBefore, subtitleAfter] = t('execution.floor.subtitle').split('{name}')
+
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <form className="dialog" onSubmit={create} onKeyDown={(e) => e.key === 'Escape' && close()}>
-        <h2 className="dialog__title">{mode === 'race' ? 'Corrida' : 'Novo andar'}</h2>
+        <h2 className="dialog__title">{mode === 'race' ? t('execution.floor.race') : t('execution.floor.newFloor')}</h2>
         <div className="segmented" role="tablist">
           <button type="button" className={`segmented__option${mode === 'floor' ? ' is-active' : ''}`} onClick={() => setMode('floor')}>
-            Andar
+            {t('execution.floor.floor')}
           </button>
           <button type="button" className={`segmented__option${mode === 'race' ? ' is-active' : ''}`} onClick={() => setMode('race')}>
-            Corrida
+            {t('execution.floor.race')}
           </button>
         </div>
         {mode === 'race' ? (
@@ -64,24 +68,23 @@ function FloorForm(): React.JSX.Element {
         ) : (
           <>
         <p className="dialog__subtitle">
-          Uma cópia de <strong>{name}</strong> onde cada repositório git dos terminais ganha uma git worktree numa
-          branch nova. Os agentes do andar trabalham nela sem mexer no código do workspace original.
+          {subtitleBefore}<strong>{name}</strong>{subtitleAfter}
         </p>
 
         <label className="field">
-          <span className="field__label">Nome do andar</span>
+          <span className="field__label">{t('execution.floor.name')}</span>
           <input
             className="input"
             value={floorName}
             autoFocus
-            placeholder="ex.: nova autenticação"
+            placeholder={t('execution.floor.namePlaceholder')}
             onChange={(e) => setFloorName(e.target.value)}
           />
-          <span className="field__hint">Vira o nome da branch (spacepart/…) e da pasta da worktree.</span>
+          <span className="field__hint">{t('execution.floor.nameHint')}</span>
         </label>
 
         <div className="field">
-          <span className="field__label">Pastas dos terminais</span>
+          <span className="field__label">{t('execution.floor.folders')}</span>
           {folders.length ? (
             <ul className="floor-folders">
               {folders.map((f) => (
@@ -89,9 +92,9 @@ function FloorForm(): React.JSX.Element {
               ))}
             </ul>
           ) : (
-            <span className="field__hint">Nenhum terminal local com pasta definida.</span>
+            <span className="field__hint">{t('execution.floor.noFolders')}</span>
           )}
-          <span className="field__hint">A worktree parte do último commit: mudanças não commitadas não vão para o andar.</span>
+          <span className="field__hint">{t('execution.floor.foldersHint')}</span>
         </div>
 
         {error && <p className="dialog__error">{error}</p>}
@@ -99,11 +102,11 @@ function FloorForm(): React.JSX.Element {
 
         <div className="dialog__actions">
           <button type="button" className="button" onClick={close}>
-            {notice ? 'Fechar' : 'Cancelar'}
+            {notice ? t('common.close') : t('common.cancel')}
           </button>
           {!notice && (
             <button type="submit" className="button button--primary" disabled={busy || !floorName.trim() || !folders.length}>
-              {busy ? 'Criando…' : 'Criar andar'}
+              {busy ? t('execution.floor.creating') : t('execution.floor.create')}
             </button>
           )}
         </div>
@@ -117,6 +120,7 @@ function FloorForm(): React.JSX.Element {
 // Corrida: a mesma tarefa para 2 a 4 agentes, cada um num andar só dele, já trabalhando. Depois,
 // compare os andares na barra lateral (o que mudou e o teste) e aterrisse o melhor: os outros saem.
 function RaceForm({ folders, close }: { folders: string[]; close(): void }): React.JSX.Element {
+  const { t } = useT()
   const [task, setTask] = useState('')
   const [cwd, setCwd] = useState(folders[0] ?? '')
   const [kinds, setKinds] = useState<AgentKind[]>([])
@@ -146,15 +150,14 @@ function RaceForm({ folders, close }: { folders: string[]; close(): void }): Rea
   return (
     <>
       <p className="dialog__subtitle">
-        A mesma tarefa para 2 a 4 agentes, cada um num andar só dele (worktree e branch próprias), já trabalhando. Compare na
-        barra lateral o que cada um mudou e o teste, e aterrisse o melhor: os outros andares da corrida saem.
+        {t('execution.floor.raceSubtitle')}
       </p>
       <label className="field">
-        <span className="field__label">Tarefa</span>
-        <textarea className="input" rows={4} value={task} autoFocus placeholder="ex.: corrija o redirect do login" onChange={(e) => setTask(e.target.value)} />
+        <span className="field__label">{t('execution.floor.task')}</span>
+        <textarea className="input" rows={4} value={task} autoFocus placeholder={t('execution.floor.taskPlaceholder')} onChange={(e) => setTask(e.target.value)} />
       </label>
       <div className="field">
-        <span className="field__label">Agentes</span>
+        <span className="field__label">{t('common.agents')}</span>
         <div className="input-row">
           {installed.map((k) => (
             <label key={k} className="check">
@@ -163,10 +166,10 @@ function RaceForm({ folders, close }: { folders: string[]; close(): void }): Rea
             </label>
           ))}
         </div>
-        {installed.length < 2 && <span className="field__hint">Precisa de pelo menos dois agentes instalados.</span>}
+        {installed.length < 2 && <span className="field__hint">{t('execution.floor.needTwoAgents')}</span>}
       </div>
       <label className="field">
-        <span className="field__label">Repositório</span>
+        <span className="field__label">{t('execution.floor.repository')}</span>
         <select className="input" value={cwd} onChange={(e) => setCwd(e.target.value)}>
           {folders.map((f) => (
             <option key={f} value={f}>
@@ -174,12 +177,12 @@ function RaceForm({ folders, close }: { folders: string[]; close(): void }): Rea
             </option>
           ))}
         </select>
-        <span className="field__hint">A pasta precisa estar num repositório git. A worktree parte do último commit.</span>
+        <span className="field__hint">{t('execution.floor.repositoryHint')}</span>
       </label>
       {error && <p className="dialog__error">{error}</p>}
       <div className="dialog__actions">
         <button type="button" className="button" onClick={close}>
-          Cancelar
+          {t('common.cancel')}
         </button>
         <button
           type="button"
@@ -187,7 +190,7 @@ function RaceForm({ folders, close }: { folders: string[]; close(): void }): Rea
           disabled={busy || !task.trim() || kinds.length < 2 || !cwd}
           onClick={() => void start()}
         >
-          {busy ? 'Criando os andares…' : `Começar a corrida (${kinds.length})`}
+          {busy ? t('execution.floor.creatingFloors') : t('execution.floor.startRace', { n: kinds.length })}
         </button>
       </div>
     </>

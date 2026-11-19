@@ -10,6 +10,7 @@ import {
   type SavedNode,
   type WorkspaceMeta
 } from '@shared/ipc'
+import { t } from '@shared/i18n'
 import { applyTheme } from '../components/theme'
 import { travel, type TravelKind } from '../motion'
 import { clearHistory, initHistory } from './history'
@@ -72,7 +73,7 @@ export async function initWorkspace(): Promise<void> {
   // Rotina num workspace que não está aberto: só o que está à vista entra na atividade
   api().routines.onFired((e) => {
     if (e.workspaceId !== useWorkspace.getState().workspaceId) return
-    useWorkspace.getState().logActivity({ from: 'voce', to: e.targetId, kind: 'composer', summary: `Rotina ${e.name}: ${e.text}` })
+    useWorkspace.getState().logActivity({ from: 'voce', to: e.targetId, kind: 'composer', summary: t('panels.routineActivity', { name: e.name, text: e.text }) })
   })
   applyTheme(prefs.theme, prefs.accent)
   useWorkspace.setState({ prefs, dashboardOpen: prefs.dashboardOnStart })
@@ -84,10 +85,11 @@ export async function initWorkspace(): Promise<void> {
   else await openWorkspace(current)
   initHistory()
   // Título da janela (aparece na barra de tarefas): quantos agentes esperam você
+  // (escreve de novo também quando o idioma muda)
   useWorkspace.subscribe((s, prev) => {
-    if (s.attention === prev.attention) return
+    if (s.attention === prev.attention && s.prefs.language === prev.prefs.language) return
     const waiting = Object.keys(s.attention).length
-    document.title = waiting ? `(${waiting}) CodingParty · esperando você` : 'CodingParty'
+    document.title = waiting ? t('panels.windowTitleWaiting', { n: waiting }) : 'CodingParty'
   })
   // Fechou a tela inicial sem escolher (Esc, Ctrl+Shift+H, Início): abre o último workspace
   useWorkspace.subscribe((s, prev) => {
@@ -169,13 +171,13 @@ export async function initWorkspace(): Promise<void> {
 function createLedAgent(r: AgentRequest): AgentRequestResult {
   const s = useWorkspace.getState()
   if (r.workspaceId !== s.workspaceId) {
-    return { error: 'O workspace deste agente não está aberto no CodingParty: peça para a pessoa abrir e tente de novo.' }
+    return { error: t('agenttext.newAgent.workspaceClosed') }
   }
   const leader = s.nodes.find((n): n is TerminalFlowNode => n.id === r.leaderId && n.type === 'terminal')
-  if (!leader) return { error: 'Você não foi encontrado no canvas.' }
+  if (!leader) return { error: t('agenttext.newAgent.notFound') }
   const wanted = r.role?.trim().toLowerCase()
   const role = wanted ? s.roles.find((x) => x.id.toLowerCase() === wanted || x.name.toLowerCase() === wanted) : undefined
-  if (wanted && !role) return { error: `Não existe o papel "${r.role}". Papéis: ${s.roles.map((x) => x.name).join(', ')}.` }
+  if (wanted && !role) return { error: t('agenttext.newAgent.unknownRole', { role: r.role, roles: s.roles.map((x) => x.name).join(', ') }) }
   // Ao lado do líder (a posição de um nó dentro de um grupo é relativa ao grupo)
   const parent = leader.parentId ? s.nodes.find((n) => n.id === leader.parentId) : undefined
   const x = leader.position.x + (parent?.position.x ?? 0)
@@ -207,7 +209,7 @@ function createLedAgent(r: AgentRequest): AgentRequestResult {
     ]
   })
   const title = useWorkspace.getState().nodes.find((n) => n.id === id)?.data.title ?? r.title ?? AGENT_LABELS[r.kind]
-  useWorkspace.getState().logActivity({ from: leader.id, to: id, kind: 'message', summary: `Novo agente: ${r.prompt}` })
+  useWorkspace.getState().logActivity({ from: leader.id, to: id, kind: 'message', summary: t('panels.newAgentActivity', { prompt: r.prompt }) })
   pushTopology()
   return { id, title }
 }
@@ -271,7 +273,7 @@ export async function switchWorkspace(id: string, arrival?: TravelKind): Promise
 
 export async function openExecution(workspaceId: string, location: ExecutionLocation): Promise<void> {
   await switchWorkspace(workspaceId)
-  if (useWorkspace.getState().workspaceId !== workspaceId) throw new Error('O workspace da execução não está disponível.')
+  if (useWorkspace.getState().workspaceId !== workspaceId) throw new Error(t('panels.executionUnavailable'))
   useWorkspace.setState({ attentionTarget: { workspaceId, nodeId: location.boardId, taskId: location.taskId } })
 }
 
@@ -283,7 +285,7 @@ export async function cycleWorkspace(step: 1 | -1): Promise<void> {
 }
 
 export async function createWorkspace(name: string): Promise<void> {
-  const meta = await api().workspace.create(name.trim() || 'Novo workspace')
+  const meta = await api().workspace.create(name.trim() || t('panels.newWorkspace'))
   await refreshList()
   await switchWorkspace(meta.id)
 }
@@ -380,17 +382,15 @@ export async function startCrossReview(repos: FloorRepoStatus[]): Promise<string
   if (!kind) return null
   const parts = repos.flatMap((r) => {
     const base = r.base?.slice(0, 12)
-    return base && !r.missing ? [`na pasta ${r.path}, compare com o commit base ${base} (git diff ${base} e git status para os arquivos novos)`] : []
+    return base && !r.missing ? [t('agenttext.crossReview.repo', { path: r.path, base })] : []
   })
   if (!parts.length) return null
-  const prompt =
-    `Revise o trabalho feito neste andar (branch ${s.floor.branch}) sem alterar nenhum arquivo: ${parts.join('; ')}. ` +
-    'Liste bugs, riscos, casos não tratados e testes que faltam, do mais grave ao menos grave, com arquivo e linha. ' +
-    'No fim, diga se dá para aterrissar.'
-  const reviewer = s.roles.find((r) => r.name.toLowerCase() === 'revisor')
+  const prompt = t('agenttext.crossReview.prompt', { branch: s.floor.branch, parts: parts.join('; ') })
+  // O papel padrão pelo id (o nome pode estar traduzido); o nome continua valendo para papéis antigos
+  const reviewer = s.roles.find((r) => r.id === 'revisor') ?? s.roles.find((r) => r.name.toLowerCase() === 'revisor')
   const { x, y, zoom } = s.viewport
   const center = { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom }
-  const id = s.addTerminal({ title: `Revisão ${AGENT_LABELS[kind]}`, kind, cwd: repos[0].path, roleId: reviewer?.id, center })
+  const id = s.addTerminal({ title: t('panels.reviewTitle', { agent: AGENT_LABELS[kind] }), kind, cwd: repos[0].path, roleId: reviewer?.id, center })
   setPendingPrompt(id, prompt)
   s.setDashboardOpen(false)
   return id

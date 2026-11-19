@@ -6,6 +6,7 @@ import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from '../components/AgentGlyph'
 import { Icon } from '../components/Icon'
 import { useWorkspace, type AppNode, type TerminalFlowNode } from '../store/workspace'
+import { useT, type Translator } from '../i18n'
 import { focusTerminal } from './actions'
 
 const LIMITS_POLL_MS = 30_000
@@ -61,29 +62,34 @@ function pendingAlert(limits: AgentLimits[]): LimitAlert | undefined {
 
 const level = (percent: number): 'low' | 'warn' | 'danger' => (percent >= DANGER_AT ? 'danger' : percent >= WARN_AT ? 'warn' : 'low')
 
-const tokens = (n: number): string =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.', ',')} mi` : n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n)
+// Tokens abreviados: "1,2 mi" / "34 mil" em português, "1.2M" / "34K" em inglês
+export function formatTokens(n: number, { t, locale }: Pick<Translator, 't' | 'locale'>): string {
+  if (n >= 1_000_000) return t('panels.tokensMillion', { n: (n / 1_000_000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })
+  if (n >= 1000) return t('panels.tokensThousand', { n: Math.round(n / 1000) })
+  return String(n)
+}
 
-function resetsIn(at: number, now: number): string {
+function resetsIn(at: number, now: number, t: Translator['t']): string {
   const minutes = Math.max(1, Math.round((at - now) / 60_000))
-  if (minutes < 60) return `renova em ${minutes} min`
+  if (minutes < 60) return t('panels.resetsMin', { n: minutes })
   const hours = Math.round(minutes / 60)
-  if (hours < 48) return `renova em ${hours} h`
-  return `renova em ${Math.round(hours / 24)} dias`
+  if (hours < 48) return t('panels.resetsHours', { n: hours })
+  return t('panels.resetsDays', { n: Math.round(hours / 24) })
 }
 
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
-function readAgo(at: number, now: number): string {
+function readAgo(at: number, now: number, t: Translator['t']): string {
   const minutes = Math.round((now - at) / 60_000)
-  if (minutes < 1) return 'lido agora'
-  if (minutes < 60) return `lido há ${minutes} min`
+  if (minutes < 1) return t('panels.readNow')
+  if (minutes < 60) return t('panels.readMin', { n: minutes })
   const hours = Math.round(minutes / 60)
-  return hours < 48 ? `lido há ${hours} h` : `lido há ${Math.round(hours / 24)} dias`
+  return hours < 48 ? t('panels.readHours', { n: hours }) : t('panels.readDays', { n: Math.round(hours / 24) })
 }
 
 // Botão do canto inferior direito: um anel com o maior limite em uso, e o painel acima dele
 export function UsageButton(): React.JSX.Element {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const [limits, setLimits] = useState<AgentLimits[]>([])
   const wrap = useRef<HTMLDivElement>(null)
@@ -118,7 +124,7 @@ export function UsageButton(): React.JSX.Element {
     if (alert) markAlertSeen(alert.key)
     setSeenTick((n) => n + 1)
   }
-  const tip = highest >= 0 ? `Uso dos agentes · maior limite em ${Math.round(highest)}%` : 'Uso dos agentes'
+  const tip = highest >= 0 ? t('panels.usageTip', { n: Math.round(highest) }) : t('panels.usageTitle')
 
   return (
     <div className="usage-wrap" ref={wrap}>
@@ -161,14 +167,14 @@ export function UsageButton(): React.JSX.Element {
             }}
           >
             <strong>
-              {AGENT_LABELS[alert.kind]}: {alert.window.label} em {Math.round(alert.window.usedPercent)}%
+              {t('panels.limitAlert', { agent: AGENT_LABELS[alert.kind], limit: alert.window.label, n: Math.round(alert.window.usedPercent) })}
             </strong>
             <span>
-              {alert.window.usedPercent >= DANGER_AT ? 'Quase no fim do limite.' : 'Passou de 80% do limite do plano.'}
-              {alert.window.resetsAt ? ` ${capitalize(resetsIn(alert.window.resetsAt, Date.now()))}.` : ''}
+              {alert.window.usedPercent >= DANGER_AT ? t('panels.limitAlmostOut') : t('panels.limitOver80')}
+              {alert.window.resetsAt ? ` ${capitalize(resetsIn(alert.window.resetsAt, Date.now(), t))}.` : ''}
             </span>
           </button>
-          <button className="usage-alert__close" aria-label="Fechar aviso" onClick={dismissAlert}>
+          <button className="usage-alert__close" aria-label={t('panels.dismissAlert')} onClick={dismissAlert}>
             <Icon name="close" size={12} />
           </button>
         </div>
@@ -178,6 +184,7 @@ export function UsageButton(): React.JSX.Element {
 }
 
 function UsagePop({ limits, refreshLimits, close }: { limits: AgentLimits[]; refreshLimits(): void; close(): void }): React.JSX.Element {
+  const { t, tn } = useT()
   const rf = useReactFlow<AppNode>()
   const [scan, setScan] = useState<UsageScan | null>(null)
   const [busy, setBusy] = useState(true)
@@ -209,13 +216,13 @@ function UsagePop({ limits, refreshLimits, close }: { limits: AgentLimits[]; ref
     .slice(0, MAX_CONTEXT_ROWS)
 
   return (
-    <div className="usage-pop nowheel" role="dialog" aria-label="Uso dos agentes">
+    <div className="usage-pop nowheel" role="dialog" aria-label={t('panels.usageTitle')}>
       <header className="usage-pop__head">
-        <span className="usage-pop__title">Uso dos agentes</span>
+        <span className="usage-pop__title">{t('panels.usageTitle')}</span>
         <button
           className={`icon-button${busy ? ' usage-pop__refresh--busy' : ''}`}
-          title="Ler de novo"
-          aria-label="Ler de novo"
+          title={t('panels.readAgain')}
+          aria-label={t('panels.readAgain')}
           disabled={busy}
           onClick={() => {
             refreshLimits()
@@ -235,38 +242,38 @@ function UsagePop({ limits, refreshLimits, close }: { limits: AgentLimits[]; ref
               <h3 className="usage-agent__head">
                 <AgentGlyph kind={kind} size={14} />
                 <span className="usage-agent__name">{AGENT_LABELS[kind]}</span>
-                {limit?.readAt && limit.windows.length > 0 && <span className="usage-agent__read">{readAgo(limit.readAt, now)}</span>}
+                {limit?.readAt && limit.windows.length > 0 && <span className="usage-agent__read">{readAgo(limit.readAt, now, t)}</span>}
               </h3>
               {limit?.windows.map((w) => <LimitRow key={w.label} window={w} now={now} />)}
               {limit?.note && <p className="usage-agent__note">{limit.note}</p>}
-              {kind === 'opencode' && <p className="usage-agent__note">O OpenCode não informa limite: aqui só os tokens que ele gastou.</p>}
+              {kind === 'opencode' && <p className="usage-agent__note">{t('panels.opencodeNoLimit')}</p>}
               <TokenRow spent={spent} loading={busy && !scan} />
             </section>
           )
         })}
 
-        {silent.length > 0 && <p className="usage-agent__note usage-pop__silent">{silent.map((k) => AGENT_LABELS[k]).join(' e ')} não {silent.length > 1 ? 'informam' : 'informa'} consumo.</p>}
+        {silent.length > 0 && <p className="usage-agent__note usage-pop__silent">{tn('panels.silent', silent.length, { agents: silent.map((k) => AGENT_LABELS[k]).join(` ${t('panels.listAnd')} `) })}</p>}
 
         {contexts.length > 0 && (
           <section className="usage-agent">
             <h3 className="usage-agent__head">
-              <span className="usage-agent__name">Contexto neste workspace</span>
+              <span className="usage-agent__name">{t('panels.contextHere')}</span>
             </h3>
-            {contexts.map((t) => (
+            {contexts.map((term) => (
               <button
-                key={t.id}
+                key={term.id}
                 className="usage-context"
-                title="Ir até o agente"
+                title={t('panels.goToAgent')}
                 onClick={() => {
                   close()
-                  focusTerminal(rf, t.id)
+                  focusTerminal(rf, term.id)
                 }}
               >
-                <span className="usage-context__name">{t.data.title}</span>
+                <span className="usage-context__name">{term.data.title}</span>
                 <span className="usage-bar usage-bar--thin">
-                  <span className={`usage-bar__fill usage-bar__fill--${level(usage[t.id].percent)}`} style={{ width: `${Math.max(2, usage[t.id].percent)}%` }} />
+                  <span className={`usage-bar__fill usage-bar__fill--${level(usage[term.id].percent)}`} style={{ width: `${Math.max(2, usage[term.id].percent)}%` }} />
                 </span>
-                <span className="usage-context__percent">{usage[t.id].percent}%</span>
+                <span className="usage-context__percent">{usage[term.id].percent}%</span>
               </button>
             ))}
           </section>
@@ -274,7 +281,7 @@ function UsagePop({ limits, refreshLimits, close }: { limits: AgentLimits[]; ref
       </div>
 
       <footer className="usage-pop__foot">
-        <span className="usage-pop__privacy">Lido só deste computador. Tokens sem contar a leitura de cache.</span>
+        <span className="usage-pop__privacy">{t('panels.usagePrivacy')}</span>
         <button
           className="usage-pop__link"
           onClick={() => {
@@ -282,7 +289,7 @@ function UsagePop({ limits, refreshLimits, close }: { limits: AgentLimits[]; ref
             useWorkspace.getState().setSidePanel('economy')
           }}
         >
-          Economia
+          {t('panels.economy')}
         </button>
       </footer>
     </div>
@@ -290,6 +297,7 @@ function UsagePop({ limits, refreshLimits, close }: { limits: AgentLimits[]; ref
 }
 
 function LimitRow({ window: w, now }: { window: LimitWindow; now: number }): React.JSX.Element {
+  const { t } = useT()
   const percent = Math.round(w.usedPercent)
   return (
     <div className="usage-limit">
@@ -300,23 +308,26 @@ function LimitRow({ window: w, now }: { window: LimitWindow; now: number }): Rea
       <span className="usage-bar">
         <span className={`usage-bar__fill usage-bar__fill--${level(percent)}`} style={{ width: `${Math.max(1, percent)}%` }} />
       </span>
-      {w.resetsAt && <span className="usage-limit__reset">{resetsIn(w.resetsAt, now)}</span>}
+      {w.resetsAt && <span className="usage-limit__reset">{resetsIn(w.resetsAt, now, t)}</span>}
     </div>
   )
 }
 
 function TokenRow({ spent, loading }: { spent: TokenTotals | null | undefined; loading: boolean }): React.JSX.Element | null {
-  if (loading) return <p className="usage-agent__note">Somando os tokens…</p>
+  const tr = useT()
+  const { t } = tr
+  const tokens = (n: number): string => formatTokens(n, tr)
+  if (loading) return <p className="usage-agent__note">{t('panels.summingTokens')}</p>
   if (!spent) return null
   return (
     <>
       <dl className="usage-tokens">
         <div>
-          <dt>Hoje</dt>
+          <dt>{t('panels.today')}</dt>
           <dd>{tokens(spent.today)}</dd>
         </div>
         <div>
-          <dt>7 dias</dt>
+          <dt>{t('panels.sevenDays')}</dt>
           <dd>{tokens(spent.week)}</dd>
         </div>
       </dl>

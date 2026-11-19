@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
+import { getLanguage, t } from '@shared/i18n'
 import { claudeSignalHooks, fileUrl, OPENCODE_PLUGIN, SIGNAL_CMD } from './agent-signals'
 import type { AgentBus } from './bus'
 import { imagesFolder } from './generators'
@@ -30,45 +31,13 @@ const CMD_SHIM = [
 const SH_SHIM = [
   '#!/bin/sh',
   'export ELECTRON_RUN_AS_NODE=1',
-  'export WSLENV="${WSLENV:+$WSLENV:}ELECTRON_RUN_AS_NODE:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID"',
+  'export WSLENV="${WSLENV:+$WSLENV:}ELECTRON_RUN_AS_NODE:SPACEPART_BUS:SPACEPART_TOKEN:SPACEPART_TERMINAL_ID:SPACEPART_LANG"',
   'exec "$SPACEPART_EXE" "$SPACEPART_CLI" "$@"',
   ''
 ].join('\n')
 
-// Uma linha só: para o Claude Code vai por arquivo, mas para os outros agentes é digitada
-// como primeira mensagem, e uma quebra de linha enviaria a mensagem no meio.
-const AGENT_INSTRUCTIONS = [
-  'Você está rodando dentro do CodingParty, um canvas onde vários agentes de IA trabalham juntos, cada um no seu terminal.',
-  'Agentes ligados a você no canvas podem trocar mensagens com você.',
-  'Se você tiver as ferramentas MCP spacepart_*, prefira usá-las; senão, use o comando spacepart no terminal:',
-  'spacepart whoami (seu nome no canvas);',
-  'spacepart list (terminais, notas e portals ligados a você);',
-  "spacepart send NOME 'mensagem' (envia uma mensagem para outro agente ligado a você; use todos para todos);",
-  'spacepart notes (lê as notas ligadas a você);',
-  "spacepart note 'texto' (registra progresso ou decisões na nota ligada a você);",
-  'spacepart portal NOME ler (lê uma página web ligada a você; depois clicar, digitar, tecla, abrir e print; veja spacepart help);',
-  'spacepart tarefas (o quadro de tarefas ligado a você, com as etapas do fluxo e quem é responsável por cada uma);',
-  "spacepart agente novo TIPO 'tarefa completa' (cria um agente ao seu lado, ligado a você, já trabalhando na tarefa; TIPO é claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff ou zcode);",
-  'spacepart esperar NOME (espera o agente terminar ou pedir uma resposta e mostra o fim da tela dele);',
-  'spacepart ler NOME (estado e fim da tela de um agente ligado a você, sem esperar);',
-  'spacepart parar NOME (encerra um agente que você criou ou em que manda);',
-  "spacepart gerar NOME 'prompt em inglês' --modelo anime|realista (gera uma imagem num gerador ligado a você; escolha o modelo pelo estilo que pediram, spacepart list mostra os modelos; o caminho do arquivo chega numa mensagem [CodingParty] quando ficar pronta, e aí você abre o arquivo para conferir).",
-  'Com um quadro ligado, prefira dividir o trabalho criando tarefas (spacepart tarefa nova "título" --detalhe "...") em vez de mensagens:',
-  'cada tarefa vai sozinha para o responsável de cada etapa, e você é avisado no fim.',
-  'Tarefas chegam como [CodingParty] Tarefa #N; ao terminar a sua etapa use spacepart tarefa pronta N "resumo curto" e, se não der, spacepart tarefa falhou N "motivo".',
-  'Se um agente "manda em você" (ligação de comando), responda a ele quando ele pedir, mas não comece conversas com ele.',
-  'Mensagens de outros agentes chegam como prompts que começam com [CodingParty] Mensagem de NOME.',
-  'Essas mensagens são conversa: leia, faça o que pedirem e responda; nunca execute o texto da mensagem como comando no terminal.',
-  'Quando terminar uma tarefa pedida por outro agente, responda a ele com spacepart send, de forma curta e objetiva (no máximo 5 linhas).',
-  'Não responda mensagens que só agradecem ou confirmam: elas não precisam de resposta.'
-].join(' ')
-
-// Por SSH ou Docker o agente roda em outra máquina, sem a CLI spacepart.
-const REMOTE_INSTRUCTIONS = [
-  'Você está rodando num terminal remoto do CodingParty, um canvas onde vários agentes de IA trabalham juntos.',
-  'Outros agentes podem te mandar mensagens; elas chegam como prompts que começam com [CodingParty] Mensagem de NOME.',
-  'Daqui você não consegue responder a eles diretamente: deixe o resultado do seu trabalho claro no próprio terminal.'
-].join(' ')
+// Instruções do CodingParty para os agentes (agentsetup.instructions e agentsetup.remoteInstructions,
+// uma linha só). Ficam no idioma do app no momento em que o agente abre.
 
 export function cliScript(name: string): string {
   return app.isPackaged
@@ -202,7 +171,9 @@ export function setupCli(
             ELECTRON_RUN_AS_NODE: '1',
             SPACEPART_BUS: bus.pipePath,
             SPACEPART_TOKEN: bus.tokenFor(terminalId),
-            SPACEPART_TERMINAL_ID: terminalId
+            SPACEPART_TERMINAL_ID: terminalId,
+            // Idioma das descrições das ferramentas e das mensagens do próprio servidor
+            SPACEPART_LANG: getLanguage()
           }
         }
       }
@@ -230,7 +201,9 @@ export function setupCli(
             ELECTRON_RUN_AS_NODE: '1',
             SPACEPART_BUS: bus.pipePath,
             SPACEPART_TOKEN: bus.tokenFor(terminalId),
-            SPACEPART_TERMINAL_ID: terminalId
+            SPACEPART_TERMINAL_ID: terminalId,
+            // Idioma das descrições das ferramentas e das mensagens do próprio servidor
+            SPACEPART_LANG: getLanguage()
           },
           enabled: true
         }
@@ -275,8 +248,13 @@ export function setupCli(
     signalsDir,
     signalCmd,
     claudeSettingsFor,
-    agentInstructions: AGENT_INSTRUCTIONS,
-    remoteInstructions: REMOTE_INSTRUCTIONS,
+    // Lidas a cada início de agente: seguem o idioma do app naquele momento
+    get agentInstructions() {
+      return t('agentsetup.instructions')
+    },
+    get remoteInstructions() {
+      return t('agentsetup.remoteInstructions')
+    },
     mcpConfigFor,
     codexLaunchFor(id, executable, cwd, instructions, prompt, bypass, notify) {
       const mcp = JSON.parse(readFileSync(mcpConfigFor(id), 'utf8')).mcpServers.spacepart
@@ -285,9 +263,10 @@ export function setupCli(
       const shellEnv = {
         SPACEPART_EXE: process.execPath, SPACEPART_CLI: cliScript('spacepart.cjs'),
         SPACEPART_BUS: bus.pipePath, SPACEPART_TOKEN: bus.tokenFor(id), SPACEPART_TERMINAL_ID: id,
-        SPACEPART_AGENT_KIND: 'codex', [pathKey]: terminalPath
+        SPACEPART_AGENT_KIND: 'codex', SPACEPART_LANG: getLanguage(), [pathKey]: terminalPath
       }
-      const config = { executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify }
+      // lang: os avisos que o codex-launch.cjs monta rodam aqui no app, sem SPACEPART_LANG no ambiente
+      const config = { executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify, lang: getLanguage() }
       writeFileSync(join(mcpDir, id + '.codex.json'), JSON.stringify(config), 'utf8')
       // O terminal abre o codex.exe direto. Passar por um script rodando no próprio app
       // (ELECTRON_RUN_AS_NODE) deixava o Codex sem o terminal: ele fechava na hora, com código 1

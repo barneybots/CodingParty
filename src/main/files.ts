@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { shell } from 'electron'
 import type { DirListing, FileInfo } from '@shared/ipc'
+import { localeOf } from '@shared/i18n'
 
 // Arquivos arrastados para o canvas: prévia (texto ou imagem), mostrar na pasta e abrir.
 // Abrir nunca executa programas nem scripts: esses só aparecem na pasta.
@@ -33,7 +34,7 @@ export async function listFolder(path: string): Promise<DirListing> {
   if (typeof path !== 'string' || !existsSync(path)) return { exists: false, entries: [], truncated: false }
   try {
     const found = (await readdir(path, { withFileTypes: true })).filter((e) => !TREE_HIDDEN.has(e.name))
-    found.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }))
+    found.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name, localeOf(), { numeric: true }))
     return {
       exists: true,
       truncated: found.length > TREE_LIMIT,

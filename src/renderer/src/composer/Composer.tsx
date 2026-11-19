@@ -7,6 +7,8 @@ import { expandMentions, fold, mentionables } from './mentions'
 import { Icon } from '../components/Icon'
 import { AGENT_STYLE } from '../agents'
 import { promptsFor, savePrompt } from '../dialogs/PromptsDialog'
+import { useT } from '../i18n'
+import { t as agentText } from '@shared/i18n'
 
 const IMAGE_EXT: Record<string, string> = {
   'image/png': 'png',
@@ -30,7 +32,10 @@ function nativeCall(kind: AgentKind, skill: SkillInfo): string {
 
 // Skill de outro agente: pede para ler o arquivo e seguir (nada é instalado)
 const foreignCall = (skill: SkillInfo): string =>
-  `Leia o arquivo ${skill.path.replace(/\\/g, '/')} e siga as instruções dessa ${skill.type === 'skill' ? 'skill' : 'instrução'} (${skill.name}). `
+  agentText(skill.type === 'skill' ? 'agenttext.composer.foreignSkill' : 'agenttext.composer.foreignInstruction', {
+    path: skill.path.replace(/\\/g, '/'),
+    name: skill.name
+  })
 
 // Editor flutuante para escrever prompts maiores: @ cita terminais e notas, imagens coladas
 // viram arquivos, e cada terminal guarda seu próprio rascunho.
@@ -87,6 +92,7 @@ function useAnchor(targetId: string): React.CSSProperties | undefined {
 
 function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | null {
   const rf = useReactFlow<AppNode>()
+  const { t } = useT()
   const anchor = useAnchor(targetId)
   const nodes = useWorkspace((s) => s.nodes)
   const draft = useWorkspace((s) => s.drafts[targetId] ?? '')
@@ -221,7 +227,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
     setUploading(true)
     try {
       const path = await window.spacepart.app.saveAttachment(new Uint8Array(await file.arrayBuffer()), IMAGE_EXT[image.type])
-      insertAt(start, end, `[imagem: ${path}] `)
+      insertAt(start, end, agentText('agenttext.composer.image', { path }))
     } finally {
       setUploading(false)
     }
@@ -294,7 +300,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
   return (
     <div className={`composer${anchor ? ' composer--anchored' : ''}`} style={anchor} onMouseDown={(e) => e.stopPropagation()}>
       <header className="composer__header">
-        <span className="composer__label">Para</span>
+        <span className="composer__label">{t('agents.composer.to')}</span>
         <select
           className="composer__target"
           value={targetId}
@@ -306,18 +312,18 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
             </option>
           ))}
           {groups.length > 0 && (
-            <optgroup label="Grupos (todos os agentes dentro)">
+            <optgroup label={t('agents.composer.groups')}>
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>
-                  {g.data.title} · {terminalsInside(g, nodes).length} agentes
+                  {t('agents.composer.groupOption', { name: g.data.title, n: terminalsInside(g, nodes).length })}
                 </option>
               ))}
             </optgroup>
           )}
         </select>
         <span className="node-spacer" />
-        <span className="composer__saved">{draft ? 'rascunho salvo' : ''}</span>
-        <button className="icon-button" title="Fechar (Esc). O rascunho fica salvo." onClick={closeComposer}>
+        <span className="composer__saved">{draft ? t('agents.composer.draftSaved') : ''}</span>
+        <button className="icon-button" title={t('agents.composer.close')} onClick={closeComposer}>
           <Icon name="close" size={14} />
         </button>
       </header>
@@ -329,7 +335,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
           value={draft}
           autoFocus
           spellCheck={false}
-          placeholder={`Escreva para ${target.data.title}… Use @ para citar agentes e notas. Cole imagens com Ctrl+V.`}
+          placeholder={t('agents.composer.placeholder', { name: target.data.title })}
           onChange={(e) => {
             setDraft(targetId, e.target.value)
             updateMention(e.target)
@@ -361,7 +367,7 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
               <button
                 key={s.path}
                 className={`menu__item${i === skillPick.index ? ' is-active' : ''}`}
-                title={`${s.path}${s.owner !== targetKind ? ' (de outro agente: vai como "leia o arquivo e siga")' : ''}`}
+                title={`${s.path}${s.owner !== targetKind ? t('agents.composer.foreignSkill') : ''}`}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   pickSkill(s)
@@ -401,14 +407,16 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
       <footer className="composer__footer">
         {naming === null ? (
           <span className="composer__hints">
-            <kbd>Ctrl+Enter</kbd> envia · <kbd>@</kbd> cita · <kbd>$</kbd> prompts · <kbd>/</kbd> skills · <kbd>Esc</kbd> fecha
-            {uploading && ' · salvando imagem…'}
+            <kbd>Ctrl+Enter</kbd> {t('agents.composer.hintSend')} · <kbd>@</kbd> {t('agents.composer.hintMention')} ·{' '}
+            <kbd>$</kbd> {t('agents.composer.hintPrompts')} · <kbd>/</kbd> {t('agents.composer.hintSkills')} ·{' '}
+            <kbd>Esc</kbd> {t('agents.composer.hintClose')}
+            {uploading && t('agents.composer.savingImage')}
           </span>
         ) : (
           <input
             className="input composer__prompt-name"
             autoFocus
-            placeholder="Nome do prompt (Enter guarda)"
+            placeholder={t('agents.composer.promptName')}
             value={naming}
             onChange={(e) => setNaming(e.target.value)}
             onKeyDown={(e) => {
@@ -421,11 +429,11 @@ function ComposerPanel({ targetId }: { targetId: string }): React.JSX.Element | 
             }}
           />
         )}
-        <button className="button" disabled={!draft.trim() || naming !== null} title="Guardar este texto como prompt salvo" onClick={() => setNaming('')}>
-          Salvar como prompt
+        <button className="button" disabled={!draft.trim() || naming !== null} title={t('agents.composer.saveAsPromptTitle')} onClick={() => setNaming('')}>
+          {t('agents.composer.saveAsPrompt')}
         </button>
         <button className="button button--primary" disabled={!draft.trim() || sending} onClick={send}>
-          Enviar
+          {t('agents.composer.send')}
         </button>
       </footer>
     </div>

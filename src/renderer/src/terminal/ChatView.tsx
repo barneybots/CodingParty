@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import type { ChatEntry } from '@shared/ipc'
+import { useT } from '../i18n'
 
 const POLL_MS = 1500
 
@@ -11,10 +12,11 @@ export function renderMarkdown(text: string): string {
   return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] })
 }
 
-const time = (at: number): string =>
-  at ? new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
+const time = (at: number, locale: string): string =>
+  at ? new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : ''
 
 function Entry({ e }: { e: ChatEntry }): React.JSX.Element {
+  const { t, locale } = useT()
   const html = useMemo(() => (e.role === 'assistant' ? renderMarkdown(e.text) : ''), [e.role, e.text])
   const [open, setOpen] = useState(false)
   if (e.role === 'tool') {
@@ -32,7 +34,7 @@ function Entry({ e }: { e: ChatEntry }): React.JSX.Element {
   return (
     <div className={`chat-msg chat-msg--${e.role}`}>
       <div className="chat-msg__meta">
-        {e.role === 'user' ? 'Você' : e.role === 'spacepart' ? 'CodingParty' : 'Claude'} · {time(e.at)}
+        {e.role === 'user' ? t('canvas.chat.you') : e.role === 'spacepart' ? 'CodingParty' : 'Claude'} · {time(e.at, locale)}
       </div>
       {e.role === 'assistant' ? (
         // eslint-disable-next-line react/no-danger
@@ -48,6 +50,7 @@ function Entry({ e }: { e: ChatEntry }): React.JSX.Element {
 // as ferramentas usadas (clique para ver o resultado) e um campo para escrever. É a mesma
 // conversa do terminal, lida do arquivo que o Claude Code grava.
 export function ChatView({ id, cwd, working }: { id: string; cwd: string; working: boolean }): React.JSX.Element {
+  const { t } = useT()
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [draft, setDraft] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
@@ -94,19 +97,19 @@ export function ChatView({ id, cwd, working }: { id: string; cwd: string; workin
         }}
       >
         {entries.length === 0 && (
-          <p className="chat-view__empty">A conversa aparece aqui depois da primeira mensagem para este Claude Code.</p>
+          <p className="chat-view__empty">{t('canvas.chat.empty')}</p>
         )}
         {entries.map((e, i) => (
           <Entry key={i} e={e} />
         ))}
-        {working && <div className="chat-view__working">Claude está trabalhando…</div>}
+        {working && <div className="chat-view__working">{t('canvas.chat.working')}</div>}
       </div>
       <div className="chat-view__compose">
         <textarea
           className="input chat-view__input"
           rows={2}
           value={draft}
-          placeholder="Escreva para o Claude… (Enter envia, Shift+Enter quebra linha)"
+          placeholder={t('canvas.chat.placeholder')}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -116,7 +119,7 @@ export function ChatView({ id, cwd, working }: { id: string; cwd: string; workin
           }}
         />
         <button className="button button--primary" disabled={!draft.trim()} onClick={send}>
-          Enviar
+          {t('canvas.chat.send')}
         </button>
       </div>
     </div>

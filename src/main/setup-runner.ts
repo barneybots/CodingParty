@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { SETUP_AGENTS, SETUP_TOOLS, type SetupItemId, type SetupRunEvent } from '@shared/ipc'
 import { stopChildTree } from './stop-child'
+import { t } from '@shared/i18n'
 
 // Instala ou atualiza um agente (ou o Node.js e o Git) fora do canvas: o comando roda aqui, sem
 // terminal e sem workspace, e a saída vai para a janela de instalação da interface. A interface só
@@ -27,9 +28,9 @@ export function runSetup(
   env: Record<string, string>,
   emit: (ev: SetupRunEvent) => void
 ): { runId: string; command: string } | { error: string } {
-  if (current) return { error: 'Já tem uma instalação em andamento. Espere ela terminar.' }
+  if (current) return { error: t('backend.setup.busy') }
   const command = commandFor(id, action)
-  if (!command) return { error: 'Nada para rodar neste item.' }
+  if (!command) return { error: t('backend.setup.nothing') }
   return start(`${id}-${Date.now()}`, command, command, env, emit)
 }
 
@@ -78,12 +79,15 @@ export function takeToolsPending(): boolean {
 }
 
 export type AgentTool = 'node' | 'git'
-const TOOL_LABEL: Record<AgentTool, string> = { node: 'Node.js LTS', git: 'Git para Windows' }
+const toolLabel = (tool: AgentTool): string => (tool === 'node' ? 'Node.js LTS' : t('backend.setup.git'))
+
+// Texto entre aspas simples do PowerShell (a aspa simples dobra)
+const ps = (text: string): string => `'${text.replace(/'/g, "''")}'`
 
 // Cada ferramenta: tenta o winget; sem ele (ou se falhar), baixa o instalador oficial e roda
 // sem perguntas, pedindo administrador ao Windows. $falhou marca o que não deu certo.
-const TOOL_SCRIPT: Record<AgentTool, string> = {
-  node: `
+// Montado na hora, para as mensagens saírem no idioma atual.
+const toolScript = (tool: AgentTool): string => tool === 'node' ? `
 Write-Host ''
 Write-Host '== Node.js LTS =='
 $ok = $false
@@ -93,7 +97,7 @@ if (Get-Command winget -ErrorAction SilentlyContinue) {
 }
 if (-not $ok) {
   try {
-    Write-Host 'Baixando o instalador oficial do nodejs.org...'
+    Write-Host ${ps(t('backend.setup.downloadingNode'))}
     $lts = (Invoke-RestMethod 'https://nodejs.org/dist/index.json') | Where-Object { $_.lts } | Select-Object -First 1
     $msi = Join-Path $env:TEMP ('node-' + $lts.version + '-x64.msi')
     Invoke-WebRequest ('https://nodejs.org/dist/' + $lts.version + '/node-' + $lts.version + '-x64.msi') -OutFile $msi -UseBasicParsing
@@ -101,11 +105,10 @@ if (-not $ok) {
     $ok = ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010)
   } catch { Write-Host $_.Exception.Message }
 }
-if ($ok) { Write-Host 'Node.js instalado.' } else { Write-Host 'Nao deu para instalar o Node.js. Tente de novo nos Primeiros passos.'; $falhou = $true }
-`,
-  git: `
+if ($ok) { Write-Host ${ps(t('backend.setup.nodeInstalled'))} } else { Write-Host ${ps(t('backend.setup.nodeFailed'))}; $falhou = $true }
+` : `
 Write-Host ''
-Write-Host '== Git para Windows =='
+Write-Host ${ps(`== ${toolLabel('git')} ==`)}
 $ok = $false
 if (Get-Command winget -ErrorAction SilentlyContinue) {
   winget install -e --id Git.Git --silent --accept-source-agreements --accept-package-agreements
@@ -113,7 +116,7 @@ if (Get-Command winget -ErrorAction SilentlyContinue) {
 }
 if (-not $ok) {
   try {
-    Write-Host 'Baixando o instalador oficial do Git para Windows (GitHub)...'
+    Write-Host ${ps(t('backend.setup.downloadingGit'))}
     $rel = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'CodingParty' }
     $asset = $rel.assets | Where-Object { $_.name -match '^Git-.*-64-bit\\.exe$' } | Select-Object -First 1
     $exe = Join-Path $env:TEMP $asset.name
@@ -122,25 +125,24 @@ if (-not $ok) {
     $ok = ($p.ExitCode -eq 0)
   } catch { Write-Host $_.Exception.Message }
 }
-if ($ok) { Write-Host 'Git instalado.' } else { Write-Host 'Nao deu para instalar o Git. Tente de novo nos Primeiros passos.'; $falhou = $true }
+if ($ok) { Write-Host ${ps(t('backend.setup.gitInstalled'))} } else { Write-Host ${ps(t('backend.setup.gitFailed'))}; $falhou = $true }
 `
-}
 
 export function runToolsSetup(
   missing: AgentTool[],
   env: Record<string, string>,
   emit: (ev: SetupRunEvent) => void
 ): { runId: string; command: string } | { error: string } {
-  if (current) return { error: 'Já tem uma instalação em andamento. Espere ela terminar.' }
+  if (current) return { error: t('backend.setup.busy') }
   const script = [
     '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
     "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'",
     "$ProgressPreference = 'SilentlyContinue'",
     '$falhou = $false',
-    ...missing.map((t) => TOOL_SCRIPT[t]),
+    ...missing.map(toolScript),
     'if ($falhou) { exit 1 }'
   ].join('\n')
-  return start(`ferramentas-${Date.now()}`, script, `Instalar ${missing.map((t) => TOOL_LABEL[t]).join(' e ')} (winget ou o instalador oficial)`, env, emit)
+  return start(`ferramentas-${Date.now()}`, script, t('backend.setup.installTools', { tools: missing.map(toolLabel).join(t('backend.setup.listAnd')) }), env, emit)
 }
 
 export function cancelSetup(): void {

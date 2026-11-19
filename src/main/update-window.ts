@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { localeOf, t } from '@shared/i18n'
 import { getPrefs } from './app-settings'
 import { mascotSvg, paletteCss, windowPalette, type WindowPalette } from './window-theme'
 
@@ -39,12 +40,10 @@ function pageHtml(o: { version: string; current: string; sections: UpdateSection
       <ul>${s.items.map(itemHtml).join('')}</ul></section>`
         )
         .join('')
-    : '<p class="empty">Melhorias e correções.</p>'
-  const foot = o.portable
-    ? 'A versão portátil não se atualiza sozinha: baixe a nova na página de versões.'
-    : 'Leva menos de um minuto e o app reabre sozinho.'
+    : `<p class="empty">${esc(t('main.update.empty'))}</p>`
+  const foot = o.portable ? t('main.update.portableNote') : t('main.update.quickNote')
   return `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>Atualização do CodingParty</title>
+<html lang="${localeOf()}"><head><meta charset="utf-8"><title>${esc(t('main.update.windowTitle'))}</title>
 <style>
   ${paletteCss(p)}
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
@@ -110,20 +109,20 @@ function pageHtml(o: { version: string; current: string; sections: UpdateSection
     <header>
       ${mascotSvg('mascot')}
       <div>
-        <div class="pill">Nova versão</div>
+        <div class="pill">${esc(t('main.update.newVersion'))}</div>
         <h1 id="t">CodingParty ${esc(o.version)}</h1>
-        <div class="from">Você está na <code>${esc(o.current)}</code>. Veja o que muda:</div>
+        <div class="from">${esc(t('main.update.from')).replace('{version}', `<code>${esc(o.current)}</code>`)}</div>
       </div>
     </header>
     <main>${sections}</main>
     <footer>
       <div class="note">${esc(foot)}</div>
       <div class="actions">
-        <button class="later" id="later">Depois</button>
-        <button class="now" id="now" autofocus>${o.portable ? 'Abrir a página' : 'Atualizar agora'}</button>
+        <button class="later" id="later">${esc(t('main.update.later'))}</button>
+        <button class="now" id="now" autofocus>${esc(o.portable ? t('main.update.openPage') : t('main.update.now'))}</button>
       </div>
-      <div class="progress"><div class="ptext"><span id="ptext">Baixando a atualização…</span><b id="pct"></b></div><div class="bar"><div id="fill"></div></div></div>
-      <div class="error"><p id="etext"></p><div class="actions"><button class="now" id="cont">Continuar na versão atual</button></div></div>
+      <div class="progress"><div class="ptext"><span id="ptext">${esc(t('main.update.downloading'))}</span><b id="pct"></b></div><div class="bar"><div id="fill"></div></div></div>
+      <div class="error"><p id="etext"></p><div class="actions"><button class="now" id="cont">${esc(t('main.update.continue'))}</button></div></div>
     </footer>
   </div>
   <script>
@@ -162,7 +161,7 @@ export class UpdateWindow {
       parent,
       modal: Boolean(parent?.isVisible()),
       backgroundColor: '#00000000',
-      title: 'Atualização do CodingParty',
+      title: t('main.update.windowTitle'),
       icon: app.isPackaged ? undefined : `${__dirname}/../../build/icon.png`,
       webPreferences: { sandbox: true, contextIsolation: true }
     })

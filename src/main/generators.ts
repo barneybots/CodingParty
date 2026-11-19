@@ -4,6 +4,7 @@ import { extname, join } from 'node:path'
 import { app } from 'electron'
 import type { ComfyStatus, GeneratorEvent, GeneratorRun } from '@shared/ipc'
 import { cancelPrompt, ComfyError, download, queuePrompt, textToImage, waitForImages } from './comfy'
+import { t } from '@shared/i18n'
 
 // Fila dos geradores de imagem do canvas. Cada nó Gerador tem a sua: os pedidos (da pessoa ou
 // de agentes) rodam um de cada vez no ComfyUI, e as imagens vão para Imagens\CodingParty.
@@ -73,7 +74,7 @@ export class GeneratorManager {
   cancel(nodeId: string): void {
     const q = this.queues.get(nodeId)
     if (!q) return
-    for (const job of q.jobs.splice(0)) job.onDone?.({ error: 'a geração foi cancelada.' })
+    for (const job of q.jobs.splice(0)) job.onDone?.({ error: t('backend.generator.canceled') })
     if (q.promptId) void cancelPrompt(this.comfyUrl(), q.promptId)
     q.abort?.abort()
   }
@@ -116,7 +117,7 @@ export class GeneratorManager {
       result = { images: await this.generate(job.run, q) }
     } catch (err) {
       canceled = q.abort.signal.aborted
-      result = { error: canceled ? 'a geração foi cancelada (ou passou de 20 minutos).' : (err as Error).message }
+      result = { error: canceled ? t('backend.generator.canceledOrTimeout') : (err as Error).message }
     } finally {
       clearTimeout(timer)
       q.running = false
@@ -132,16 +133,16 @@ export class GeneratorManager {
   private async generate(run: GeneratorRun, q: NodeQueue): Promise<string[]> {
     const url = this.comfyUrl()
     const s = run.settings
-    if (!s.prompt.trim()) throw new ComfyError('escreva o que a imagem deve mostrar (o prompt está vazio).')
+    if (!s.prompt.trim()) throw new ComfyError(t('backend.generator.emptyPrompt'))
     // Liga o ComfyUI se ele estiver desligado (e der para ligar)
     const status = await this.ensureComfy()
-    if (q.abort?.signal.aborted) throw new ComfyError('cancelado')
-    if (!status.ok) throw new ComfyError(status.error ?? 'o ComfyUI não respondeu.')
+    if (q.abort?.signal.aborted) throw new ComfyError(t('backend.comfy.canceled'))
+    if (!status.ok) throw new ComfyError(status.error ?? t('backend.comfy.noResponse'))
     let checkpoint = s.checkpoint
     if (!checkpoint) {
       checkpoint = status.checkpoints[0] ?? ''
       if (!checkpoint) {
-        throw new ComfyError('o ComfyUI não tem nenhum modelo. Coloque um arquivo .safetensors na pasta ComfyUI/models/checkpoints e reinicie o ComfyUI.')
+        throw new ComfyError(t('backend.comfy.noModels'))
       }
     }
     // Semente aleatória: até 2^48, para caber com folga num número do JavaScript
@@ -150,7 +151,7 @@ export class GeneratorManager {
     // Cancelado enquanto o pedido ia para a fila: tira de lá também
     if (q.abort!.signal.aborted) {
       await cancelPrompt(url, q.promptId)
-      throw new ComfyError('cancelado')
+      throw new ComfyError(t('backend.comfy.canceled'))
     }
     const images = await waitForImages(url, q.promptId, q.abort!.signal)
 

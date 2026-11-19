@@ -51,8 +51,9 @@ import {
   type Topology,
   type WorkspaceFile
 } from '@shared/ipc'
+import { onLanguageChange, t } from '@shared/i18n'
 import { discardTaskCheckout, prepareTaskCheckouts, readDeliveryDiff } from './delivery-git'
-import { getPrefs, getWindowState, setPrefs, setWindowState } from './app-settings'
+import { getPrefs, getWindowState, initLanguage, setPrefs, setWindowState } from './app-settings'
 import { BackgroundWindow } from './background-window'
 import { attentionHasNotice } from '@shared/attention'
 import { taskExecution } from '@shared/execution-plan'
@@ -158,7 +159,7 @@ const bus = new AgentBus({
   bandRequest: (r) => send(IPC.bandRequest, r),
   agentRequest: (r) => {
     if (mainWindow && !mainWindow.isDestroyed()) send(IPC.agentRequest, r)
-    else bus.resolveAgentRequest(r.requestId, { error: 'A janela do CodingParty está fechada.' })
+    else bus.resolveAgentRequest(r.requestId, { error: t('agentsetup.windowClosed') })
   },
   guardRequest: (r) => {
     send(IPC.guardRequest, r)
@@ -169,7 +170,7 @@ const bus = new AgentBus({
     if (chime) send(IPC.chime, 'waiting')
     if (!Notification.isSupported()) return
     // Com o som do app ligado, a notificação fica muda (senão tocam dois sons)
-    const n = new Notification({ title: `${r.title} pede permissão`, body: `${r.reason}. Clique para responder.`, silent: chime })
+    const n = new Notification({ title: t('main.notify.permissionTitle', { title: r.title }), body: t('main.notify.permissionBody', { reason: r.reason }), silent: chime })
     n.on('click', openAttention)
     n.show()
   }
@@ -277,13 +278,13 @@ function ensureAttentionWorkspace(workspaceId: string, workspace: WorkspaceFile)
 
 function phoneReview(itemId: string, receiptId: string) {
   const item = attention.find((entry) => entry.id === itemId && entry.kind === 'review' && entry.deliveryId === receiptId)
-  if (item?.taskId === undefined) throw new Error('A entrega mudou. Abra a lista novamente.')
+  if (item?.taskId === undefined) throw new Error(t('main.error.deliveryChanged'))
   const workspace = peekWorkspace(item.workspaceId)
   const node = workspace?.nodes.find((candidate) => candidate.id === item.nodeId && candidate.type === 'board')
   const board = node?.data as BoardNodeData | undefined
   const task = board?.tasks.find((candidate) => candidate.id === item.taskId)
   const delivery = board && task && taskExecution(board, task)?.control?.state !== 'cancelled' ? pendingGitDelivery(task) : undefined
-  if (!workspace || delivery?.id !== receiptId) throw new Error('A entrega já foi revisada ou substituída.')
+  if (!workspace || delivery?.id !== receiptId) throw new Error(t('main.error.deliveryReviewed'))
   return { item, workspace, delivery, taskId: item.taskId }
 }
 
@@ -320,7 +321,7 @@ function saveStoppedTerminals(): void {
 // O andar de um workspace, lido do arquivo salvo (a interface só diz qual workspace é)
 function floorOf(id: string): NonNullable<WorkspaceFile['floor']> {
   const floor = peekWorkspace(id)?.floor
-  if (!floor) throw new Error('Este workspace não é um andar.')
+  if (!floor) throw new Error(t('main.error.notFloor'))
   return floor
 }
 
@@ -330,16 +331,16 @@ function notifyIdle(ev: PtyStatusEvent): void {
   if (!ev.notify || !mainWindow || mainWindow.isFocused()) return
   const { notifications, chime } = getPrefs()
   if (!notifications && !chime) return
-  const title = bus.titleOf(ev.id) ?? 'Um agente'
+  const title = bus.titleOf(ev.id) ?? t('main.notify.someAgent')
   mainWindow.flashFrame(true)
   if (chime) send(IPC.chime, ev.reason === 'waiting' ? 'waiting' : 'done')
   if (!notifications || !Notification.isSupported()) return
   const text =
     ev.reason === 'waiting'
-      ? { title: `${title} espera você`, body: 'Pediu uma permissão ou fez uma pergunta. Clique para responder.' }
+      ? { title: t('main.notify.waitingTitle', { title }), body: t('main.notify.waitingBody') }
       : ev.reason === 'done'
-        ? { title: `${title} terminou`, body: 'Clique para ver o que ele fez.' }
-        : { title: `${title} parou`, body: 'Terminou ou está esperando você. Clique para ver.' }
+        ? { title: t('main.notify.doneTitle', { title }), body: t('main.notify.doneBody') }
+        : { title: t('main.notify.stoppedTitle', { title }), body: t('main.notify.stoppedBody') }
   const n = new Notification({ ...text, silent: chime })
   n.on('click', () => {
     if (ev.reason === 'waiting') {
@@ -446,7 +447,7 @@ function createWindow(): void {
     else reveal()
   }
   mainWindow.once('ready-to-show', () => {
-    splash?.status('Carregando seu workspace…')
+    splash?.status(t('main.splash.loadingWorkspace'))
     setTimeout(() => revealMain?.(), 10_000)
   })
   mainWindow.on('focus', () => mainWindow?.flashFrame(false))
@@ -587,12 +588,12 @@ function registerIpc(): void {
   handleIpc(IPC.ptySpawn, (_e, opts: PtySpawnOptions, topology?: Topology) => {
     if (topology) {
       if (!topology.terminals.some((terminal) => terminal.id === opts.id && terminal.kind === opts.kind)) {
-        throw new Error('O terminal precisa estar no canvas antes de iniciar.')
+        throw new Error(t('main.error.terminalNotOnCanvas'))
       }
       bus.setTopology(opts.workspaceId, topology)
       savedAttention.delete(opts.workspaceId)
     }
-    if (!bus.terminalInWorkspace(opts.workspaceId, opts.id)) throw new Error('O terminal ainda não foi registrado neste projeto.')
+    if (!bus.terminalInWorkspace(opts.workspaceId, opts.id)) throw new Error(t('main.error.terminalNotRegistered'))
     return ptys.spawn(opts)
   })
   onIpc(IPC.ptyWrite, (_e, id: string, data: string) => ptys.userWrite(id, data))
@@ -694,18 +695,18 @@ function registerIpc(): void {
 
   handleIpc(IPC.executionCreate, async (_e, workspaceId: string, boardId: string, request: ExecutionRequest, ws: WorkspaceFile, topology: Topology) => {
     if (!peekWorkspace(workspaceId) || !ws.nodes.some((node) => node.id === boardId && node.type === 'board')) {
-      throw new Error('O projeto ou o quadro da execução não está disponível.')
+      throw new Error(t('main.error.executionUnavailable'))
     }
     const existing = bus.findExecution(workspaceId, request.id)
     if (existing) return existing
-    if (creatingExecutions.has(workspaceId)) throw new Error('Esta execução já está sendo preparada.')
+    if (creatingExecutions.has(workspaceId)) throw new Error(t('main.error.executionPreparing'))
     creatingExecutions.add(workspaceId)
     let checkouts = new Map<string, TaskCheckout>()
     let rollback: WorkspaceFile | undefined
     try {
       checkouts = await prepareTaskCheckouts(workspaceId, ws.nodes, request, (id) => ptys.has(id))
       const previous = peekWorkspace(workspaceId)
-      if (!previous) throw new Error('O projeto da execução foi fechado.')
+      if (!previous) throw new Error(t('main.error.executionClosed'))
       const nodes = ws.nodes.map((node) => {
         const checkout = checkouts.get(node.id)
         return checkout ? { ...node, data: { ...node.data, cwd: checkout.cwd, unloaded: true } } : node
@@ -727,7 +728,7 @@ function registerIpc(): void {
     }
   })
   handleIpc(IPC.executionPlanRequest, (_e, workspaceId: string, request: ExecutionPlanningRequest, topology: Topology) => {
-    if (!peekWorkspace(workspaceId)) throw new Error('O projeto do plano não está disponível.')
+    if (!peekWorkspace(workspaceId)) throw new Error(t('main.error.planUnavailable'))
     bus.setTopology(workspaceId, topology)
     return bus.requestExecutionPlan(workspaceId, request)
   })
@@ -767,8 +768,8 @@ function registerIpc(): void {
     const allowed: AgentKind[] = AI_AGENTS
     const kinds = (Array.isArray(req.kinds) ? req.kinds : []).filter((k) => allowed.includes(k)).slice(0, 4)
     const task = String(req.task ?? '').trim()
-    if (kinds.length < 2) throw new Error('Escolha de 2 a 4 agentes.')
-    if (!task) throw new Error('Escreva a tarefa.')
+    if (kinds.length < 2) throw new Error(t('main.error.raceAgents'))
+    if (!task) throw new Error(t('main.error.raceTask'))
     const race = { id: `corrida-${Date.now().toString(36)}`, task }
     const short = task.split(/\s+/).slice(0, 4).join(' ')
     const created: WorkspaceMeta[] = []
@@ -904,7 +905,7 @@ function registerIpc(): void {
 
   handleIpc(IPC.pickFolder, async (_e, defaultPath?: string) => {
     const result = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Pasta do agente',
+      title: t('main.pickFolder.title'),
       defaultPath,
       properties: ['openDirectory', 'createDirectory']
     })
@@ -917,9 +918,10 @@ function registerIpc(): void {
 app.setAppUserModelId(app.isPackaged ? 'com.spacepart.app' : 'com.spacepart.app.dev')
 
 app.whenReady().then(async () => {
+  initLanguage()
   splash = new Splash()
   // Versão nova antes de abrir: se a pessoa quiser atualizar, o app fecha e reabre já atualizado
-  splash.status('Procurando atualizações…')
+  splash.status(t('main.splash.checkingUpdates'))
   if (await offerUpdate(await checkForUpdate(), splash.window, (text) => splash?.status(text))) return
   await bus.start()
   cleanupTempFiles()
@@ -929,7 +931,7 @@ app.whenReady().then(async () => {
     if (items?.length) savedAttention.set(id, items)
   }
   scheduleAttention()
-  splash.status('Preparando os terminais…')
+  splash.status(t('main.splash.preparingTerminals'))
   spawnContext = setupCli(bus, findRole, getPrefs)
   floorTools = new FloorTools(join(app.getPath('userData'), 'testes-aprovados.json'))
   phone = new PhoneBridge(join(app.getPath('userData'), 'celular.json'), {
@@ -937,14 +939,14 @@ app.whenReady().then(async () => {
       const names = new Map(listWorkspaces().map((w) => [w.id, w.name]))
       return ptys
         .list()
-        .filter((t) => t.kind !== 'shell')
-        .map((t) => ({
-          id: t.id,
-          title: bus.titleOf(t.id) ?? AGENT_LABELS[t.kind],
-          kind: t.kind,
-          workspace: names.get(t.workspaceId) ?? 'Workspace',
-          state: t.state,
-          reason: bus.reasonOf(t.id)
+        .filter((s) => s.kind !== 'shell')
+        .map((s) => ({
+          id: s.id,
+          title: bus.titleOf(s.id) ?? AGENT_LABELS[s.kind],
+          kind: s.kind,
+          workspace: names.get(s.workspaceId) ?? t('common.workspace'),
+          state: s.state,
+          reason: bus.reasonOf(s.id)
         }))
     },
     items: () => {
@@ -988,7 +990,9 @@ app.whenReady().then(async () => {
   routines.start()
   registerIpc()
   background.start(app.isPackaged ? join(process.resourcesPath, 'tray.ico') : join(__dirname, '../../build/icon.ico'))
-  splash.status('Abrindo a janela…')
+  // Trocar o idioma nas Configurações refaz o menu da bandeja na hora
+  onLanguageChange(() => background.updateMenu())
+  splash.status(t('main.splash.openingWindow'))
   createWindow()
 
   app.on('activate', showMainWindow)

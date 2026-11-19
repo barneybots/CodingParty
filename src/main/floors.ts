@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import type { FloorInfo, FloorResult, LandPreview, LandRepoPreview, LandResult, SavedNode, TerminalNodeData, WorkspaceFile } from '@shared/ipc'
 import { copyIgnoredFiles, worktreePath } from './floor-tools'
 import { saveWorkspaceSync } from './workspace-store'
+import { t } from '@shared/i18n'
 
 // Andares: cópias isoladas de um workspace. Cada repositório git usado pelos terminais ganha uma
 // git worktree numa branch nova (a partir do commit atual), e o workspace copiado aponta os
@@ -63,7 +64,7 @@ export async function createFloor(
   }
   const roots = [...new Set([...rootOf.values()].filter((r): r is string => r !== null))]
   if (roots.length === 0) {
-    throw new Error('Nenhum terminal deste workspace está numa pasta com repositório git.')
+    throw new Error(t('backend.floors.noRepo'))
   }
 
   // Um nome livre em todos os repositórios: branch e pasta ainda não existem
@@ -92,7 +93,7 @@ export async function createFloor(
       // Desfaz o que já foi criado, para não deixar meio andar para trás
       await removeFloor({ baseWorkspaceId: sourceId, branch, worktrees })
       const detail = (err as { stderr?: string }).stderr?.trim() || String(err)
-      throw new Error(`Não consegui criar a worktree de ${repo}: ${detail}`)
+      throw new Error(t('backend.floors.worktreeFailed', { repo, detail }))
     }
     worktrees.push({ repo, path })
   }
@@ -159,8 +160,8 @@ async function previewRepo(wt: FloorInfo['worktrees'][number], branch: string): 
   const empty = { commits: [], files: [], dirty: [], targetDirty: false, conflicts: [] }
   try {
     const target = await git(wt.repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
-    if (target === 'HEAD') return { repo: wt.repo, target, ...empty, error: 'O repositório original não está em nenhuma branch.' }
-    if (target === branch) return { repo: wt.repo, target, ...empty, error: 'O repositório original já está na branch deste andar.' }
+    if (target === 'HEAD') return { repo: wt.repo, target, ...empty, error: t('backend.floors.detachedHead') }
+    if (target === branch) return { repo: wt.repo, target, ...empty, error: t('backend.floors.sameBranch') }
     return {
       repo: wt.repo,
       target,
@@ -206,8 +207,8 @@ export async function landFloor(floor: FloorInfo): Promise<LandResult> {
   const { repos } = await previewLanding(floor)
   const blocked = repos.flatMap((r) => {
     if (r.error) return [`${r.repo}: ${r.error}`]
-    if (r.targetDirty) return [`${r.repo}: há mudanças sem commit na branch ${r.target}.`]
-    return r.conflicts.length ? [`${r.repo}: conflito em ${r.conflicts.join(', ')}.`] : []
+    if (r.targetDirty) return [t('backend.floors.targetDirty', { repo: r.repo, target: r.target })]
+    return r.conflicts.length ? [t('backend.floors.conflict', { repo: r.repo, files: r.conflicts.join(', ') })] : []
   })
   if (blocked.length) return { merged: [], failures: blocked }
 
@@ -215,7 +216,7 @@ export async function landFloor(floor: FloorInfo): Promise<LandResult> {
   for (const r of repos) {
     if (!r.commits.length) continue
     try {
-      await git(r.repo, [...(await identityArgs(r.repo)), 'merge', '--no-ff', '-m', `Aterrissa o andar ${floor.branch.replace(/^spacepart\//, '')}`, floor.branch])
+      await git(r.repo, [...(await identityArgs(r.repo)), 'merge', '--no-ff', '-m', t('agentsetup.floor.mergeMessage', { name: floor.branch.replace(/^spacepart\//, '') }), floor.branch])
       result.merged.push(`${basename(r.repo)} → ${r.target}`)
     } catch (err) {
       result.failures.push(`${r.repo}: ${(err as { stderr?: string }).stderr?.trim() || String(err)}`)

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import type { LandPreview, LandResult } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 import { discardRace, finishLanding } from '../store/persistence'
+import { useT } from '../i18n'
+import { t as tGlobal } from '@shared/i18n'
 
 export function LandDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.landDialogOpen)
@@ -13,13 +15,14 @@ const errorText = (err: unknown): string => String(err).replace(/^.*Error: /, ''
 // Aterrissar o andar: mostra o que entra em cada repositório e junta na branch aberta nele. Só
 // entra o que tem commit; com conflito ou mudança sem commit no original, nada é forçado.
 function LandForm(): React.JSX.Element {
+  const { t, tn } = useT()
   // O andar de quando a janela abriu: aterrissar troca o workspace aberto antes de ela fechar
   const [{ workspaceId, name, floor }] = useState(() => useWorkspace.getState())
   const race = floor?.race
   const [dropOthers, setDropOthers] = useState(true)
   const { setLandDialogOpen } = useWorkspace.getState()
   const [preview, setPreview] = useState<LandPreview | null>(null)
-  const [message, setMessage] = useState('Trabalho do andar')
+  const [message, setMessage] = useState(() => tGlobal('execution.land.defaultMessage'))
   const [keep, setKeep] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -76,15 +79,17 @@ function LandForm(): React.JSX.Element {
     setBusy(false)
   }
 
+  const [subtitleBefore, subtitleAfter] = t('execution.land.subtitle').split('{name}')
+
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog dialog--scroll" onKeyDown={(e) => e.key === 'Escape' && close()}>
-        <h2 className="dialog__title">Aterrissar o andar</h2>
+        <h2 className="dialog__title">{t('execution.land.title')}</h2>
         <p className="dialog__subtitle">
-          Traz o trabalho de <strong>{name}</strong> para a branch aberta em cada repositório original, com um merge. Só entra o que tem commit.
+          {subtitleBefore}<strong>{name}</strong>{subtitleAfter}
         </p>
 
-        {!preview && !error && <span className="field__hint">Conferindo os repositórios…</span>}
+        {!preview && !error && <span className="field__hint">{t('execution.land.checking')}</span>}
 
         {repos.map((r) => (
           <div key={r.repo} className="land-repo">
@@ -95,14 +100,14 @@ function LandForm(): React.JSX.Element {
               {r.target && <span className="land-repo__target">→ {r.target}</span>}
             </div>
             {r.error && <p className="dialog__error">{r.error}</p>}
-            {r.targetDirty && <p className="dialog__error">Há mudanças sem commit em {r.target}. Faça o commit delas no original antes de aterrissar.</p>}
+            {r.targetDirty && <p className="dialog__error">{t('execution.land.targetDirty', { target: r.target ?? '' })}</p>}
             {r.conflicts.length > 0 && (
-              <p className="dialog__error">Daria conflito em: {r.conflicts.join(', ')}. Resolva no andar e aterrisse de novo.</p>
+              <p className="dialog__error">{t('execution.land.conflicts', { files: r.conflicts.join(', ') })}</p>
             )}
-            {r.dirty.length > 0 && <p className="dialog__notice">{r.dirty.length} arquivo(s) sem commit neste andar não entrariam.</p>}
+            {r.dirty.length > 0 && <p className="dialog__notice">{tn('execution.land.dirtyFiles', r.dirty.length)}</p>}
             {!r.error && (
               <span className="field__hint">
-                {r.commits.length} commit(s) · {r.files.length} arquivo(s) alterado(s)
+                {t('execution.land.summary', { commits: r.commits.length, files: r.files.length })}
               </span>
             )}
             {r.files.length > 0 && (
@@ -110,7 +115,7 @@ function LandForm(): React.JSX.Element {
                 {r.files.slice(0, 40).map((f) => (
                   <li key={f}>{f}</li>
                 ))}
-                {r.files.length > 40 && <li>… e mais {r.files.length - 40}</li>}
+                {r.files.length > 40 && <li>{t('execution.land.more', { n: r.files.length - 40 })}</li>}
               </ul>
             )}
           </div>
@@ -118,11 +123,11 @@ function LandForm(): React.JSX.Element {
 
         {dirty && (
           <div className="field">
-            <span className="field__label">Commitar o que falta no andar</span>
+            <span className="field__label">{t('execution.land.commitRest')}</span>
             <div className="input-row">
               <input className="input" value={message} onChange={(e) => setMessage(e.target.value)} />
               <button className="button" disabled={busy || !message.trim()} onClick={() => void commit()}>
-                Commitar
+                {t('execution.land.commit')}
               </button>
             </div>
           </div>
@@ -132,8 +137,8 @@ function LandForm(): React.JSX.Element {
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
           <span className="toggle__switch" />
           <span className="toggle__text">
-            <span className="toggle__label">Manter este andar depois de aterrissar</span>
-            <span className="field__hint">Desligado, o andar sai: terminais, worktrees e a branch já juntada. O arquivo do workspace vai para a Lixeira.</span>
+            <span className="toggle__label">{t('execution.land.keep')}</span>
+            <span className="field__hint">{t('execution.land.keepHint')}</span>
           </span>
         </label>
 
@@ -142,22 +147,22 @@ function LandForm(): React.JSX.Element {
             <input type="checkbox" checked={dropOthers} onChange={(e) => setDropOthers(e.target.checked)} />
             <span className="toggle__switch" />
             <span className="toggle__text">
-              <span className="toggle__label">Apagar os outros andares desta corrida</span>
-              <span className="field__hint">Este é o vencedor: os outros saem com as worktrees e as branches (o trabalho deles é descartado).</span>
+              <span className="toggle__label">{t('execution.land.dropOthers')}</span>
+              <span className="field__hint">{t('execution.land.dropOthersHint')}</span>
             </span>
           </label>
         )}
         {error && <p className="dialog__error">{error}</p>}
-        {result && result.merged.length > 0 && <p className="dialog__notice">Juntado: {result.merged.join(', ')}.</p>}
+        {result && result.merged.length > 0 && <p className="dialog__notice">{t('execution.land.merged', { list: result.merged.join(', ') })}</p>}
         {result && result.failures.length > 0 && <p className="dialog__error">{result.failures.join('\n')}</p>}
 
         <div className="dialog__actions">
           <button type="button" className="button" onClick={close}>
-            {result ? 'Fechar' : 'Cancelar'}
+            {result ? t('common.close') : t('common.cancel')}
           </button>
           {!result && (
             <button type="button" className="button button--primary" disabled={busy || !preview || blocked || nothing} onClick={() => void land()}>
-              {busy ? 'Aterrissando…' : 'Aterrissar'}
+              {busy ? t('execution.land.landing') : t('execution.land.land')}
             </button>
           )}
         </div>

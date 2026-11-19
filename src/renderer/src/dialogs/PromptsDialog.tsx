@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { SavedPrompt } from '@shared/ipc'
 import { Icon } from '../components/Icon'
 import { useWorkspace } from '../store/workspace'
+import { useT } from '../i18n'
 
 export function PromptsDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.promptsDialogOpen)
@@ -24,6 +25,7 @@ type Draft = { id?: string; name: string; text: string; onlyHere: boolean }
 
 // Mensagens prontas, inseridas no Composer digitando $
 function PromptsManager(): React.JSX.Element {
+  const { t } = useT()
   const prompts = useWorkspace((s) => s.prefs.savedPrompts)
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const workspaces = useWorkspace((s) => s.workspaces)
@@ -39,47 +41,49 @@ function PromptsManager(): React.JSX.Element {
   }
 
   const scope = (p: SavedPrompt): string =>
-    p.workspaceId ? `só em ${workspaces.find((w) => w.id === p.workspaceId)?.name ?? 'um workspace apagado'}` : 'todos os workspaces'
+    p.workspaceId
+      ? t('agents.prompts.onlyIn', { name: workspaces.find((w) => w.id === p.workspaceId)?.name ?? t('agents.prompts.deletedWorkspace') })
+      : t('agents.prompts.allWorkspaces')
 
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog dialog--scroll" onKeyDown={(e) => e.key === 'Escape' && (draft ? setDraft(null) : close())}>
-        <h2 className="dialog__title">Prompts salvos</h2>
+        <h2 className="dialog__title">{t('agents.prompts.title')}</h2>
         <p className="dialog__subtitle">
-          Mensagens que você usa sempre. No Prompt Composer, digite <kbd>$</kbd> para escolher uma.
+          {t('agents.prompts.subtitleBefore')} <kbd>$</kbd> {t('agents.prompts.subtitleAfter')}
         </p>
 
         {draft ? (
           <form onSubmit={submit}>
             <label className="field">
-              <span className="field__label">Nome</span>
-              <input className="input" autoFocus value={draft.name} placeholder="ex.: revisar antes do commit" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+              <span className="field__label">{t('agents.name')}</span>
+              <input className="input" autoFocus value={draft.name} placeholder={t('agents.prompts.namePlaceholder')} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </label>
             <label className="field">
-              <span className="field__label">Mensagem</span>
+              <span className="field__label">{t('agents.prompts.message')}</span>
               <textarea className="input routine-form__text" value={draft.text} spellCheck={false} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
             </label>
             <label className="toggle">
               <input type="checkbox" checked={draft.onlyHere} onChange={(e) => setDraft({ ...draft, onlyHere: e.target.checked })} />
               <span className="toggle__switch" />
               <span className="toggle__text">
-                <span className="toggle__label">Só neste workspace</span>
-                <span className="field__hint">Desligado, aparece em todos.</span>
+                <span className="toggle__label">{t('agents.prompts.onlyHere')}</span>
+                <span className="field__hint">{t('agents.prompts.onlyHereHint')}</span>
               </span>
             </label>
             <div className="dialog__actions">
               <button type="button" className="button" onClick={() => setDraft(null)}>
-                Cancelar
+                {t('common.cancel')}
               </button>
               <button type="submit" className="button button--primary" disabled={!draft.name.trim() || !draft.text.trim()}>
-                Salvar
+                {t('common.save')}
               </button>
             </div>
           </form>
         ) : (
           <>
             {prompts.length === 0 ? (
-              <p className="dialog__notice">Nenhum prompt salvo ainda.</p>
+              <p className="dialog__notice">{t('agents.prompts.empty')}</p>
             ) : (
               <ul className="routine-list">
                 {prompts.map((p) => (
@@ -88,12 +92,12 @@ function PromptsManager(): React.JSX.Element {
                       <span className="routine-list__name">{p.name}</span>
                       <span className="routine-list__meta">{scope(p)}</span>
                     </span>
-                    <button className="icon-button" title="Editar" onClick={() => setDraft({ id: p.id, name: p.name, text: p.text, onlyHere: Boolean(p.workspaceId) })}>
+                    <button className="icon-button" title={t('common.edit')} onClick={() => setDraft({ id: p.id, name: p.name, text: p.text, onlyHere: Boolean(p.workspaceId) })}>
                       <Icon name="pencil" size={14} />
                     </button>
                     <button
                       className="icon-button icon-button--danger"
-                      title="Apagar"
+                      title={t('agents.delete')}
                       onClick={() => setPrefs({ savedPrompts: prompts.filter((other) => other.id !== p.id) })}
                     >
                       <Icon name="close" size={14} />
@@ -104,10 +108,10 @@ function PromptsManager(): React.JSX.Element {
             )}
             <div className="dialog__actions">
               <button type="button" className="button button--left" onClick={() => setDraft({ name: '', text: '', onlyHere: false })}>
-                + Novo prompt
+                {t('agents.prompts.new')}
               </button>
               <button type="button" className="button button--primary" autoFocus onClick={close}>
-                Fechar
+                {t('common.close')}
               </button>
             </div>
           </>

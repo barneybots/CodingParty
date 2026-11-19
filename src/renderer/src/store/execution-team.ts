@@ -1,4 +1,5 @@
 import { isolatedPlanKeys, validateExecutionPlan } from '@shared/execution-plan'
+import { t } from '@shared/i18n'
 import type { ExecutionLocation, ExecutionRequest, TerminalNodeData } from '@shared/ipc'
 import { applyRolePlan, planRoles } from '../canvas/partituras'
 import { buildTeam, savedTemplate, type TeamItem } from '../canvas/teams'
@@ -19,7 +20,7 @@ export async function createAutomaticExecution(
   }
   const steps = validateExecutionPlan(setup.steps, new Set(setup.team.members.filter((member) => member.kind !== 'shell').map((member) => member.key)))
   const cwd = setup.cwd.trim()
-  if (!cwd || !(await window.spacepart.files.info(cwd)).folder) throw new Error('Escolha uma pasta de trabalho existente.')
+  if (!cwd || !(await window.spacepart.files.info(cwd)).folder) throw new Error(t('execution.auto.pickFolder'))
 
   const roles = useWorkspace.getState().roles
   const rolePlan = planRoles({
@@ -36,7 +37,7 @@ export async function createAutomaticExecution(
   for (const member of team.members) if (member.roleId) await ensureRole(member.roleId)
 
   const state = useWorkspace.getState()
-  if (state.workspaceId !== workspaceId) throw new Error('O projeto da execução foi trocado.')
+  if (state.workspaceId !== workspaceId) throw new Error(t('execution.auto.workspaceChanged'))
   const blueprint = buildTeam(savedTemplate(team), [], cwd)
   const originalBoard = blueprint.items.find((item) => item.type === 'board')
   const board: TeamItem = {
@@ -44,9 +45,9 @@ export async function createAutomaticExecution(
     x: originalBoard?.x ?? 0, y: originalBoard?.y ?? Math.max(...blueprint.items.map((item) => item.y + item.height)) + 60,
     width: originalBoard?.width ?? 1060, height: Math.max(originalBoard?.height ?? 0, 460),
     data: {
-      title: 'Plano · ' + request.title.trim(),
+      title: t('agenttext.execution.planBoard', { title: request.title.trim() }),
       executionBoard: true, tasks: [], nextId: 1,
-      stages: [{ id: 'work', name: 'Executar' }, { id: 'done', name: 'Concluída' }]
+      stages: [{ id: 'work', name: t('agenttext.stage.execute') }, { id: 'done', name: t('agenttext.stage.done') }]
     }
   }
   blueprint.items = [...blueprint.items.filter((item) => item !== originalBoard), board].map((item) =>
@@ -62,7 +63,7 @@ export async function createAutomaticExecution(
     assigned.set(step.key, step.assignee)
     if (!isolated.has(step.key)) continue
     const template = blueprint.items.find((item) => item.key === step.assignee && item.type === 'terminal')!
-    const data = { ...(template.data as TerminalNodeData), title: template.data.title + ' · Tarefa ' + (index + 1) }
+    const data = { ...(template.data as TerminalNodeData), title: t('agenttext.execution.taskTitle', { title: template.data.title, n: index + 1 }) }
     if (!occupied.has(step.assignee)) {
       occupied.add(step.assignee)
       blueprint.items = blueprint.items.map((item) => item === template ? { ...item, data } : item)
@@ -71,7 +72,7 @@ export async function createAutomaticExecution(
     const original = team.members.find((member) => member.key === step.assignee)!
     const key = crypto.randomUUID()
     blueprint.items.push({ ...template, key, x: (index % 3) * (template.width + 60),
-      y: bottom + 60 + Math.floor(index / 3) * (template.height + 60), data: { ...data, title: original.title + ' · Tarefa ' + (index + 1) } })
+      y: bottom + 60 + Math.floor(index / 3) * (template.height + 60), data: { ...data, title: t('agenttext.execution.taskTitle', { title: original.title, n: index + 1 }) } })
     const links = templateLinks.filter(([a, b]) => a === template.key || b === template.key)
     for (const [a, b, edge] of links) blueprint.links.push([a === template.key ? key : a, b === template.key ? key : b, edge])
     assigned.set(step.key, key)

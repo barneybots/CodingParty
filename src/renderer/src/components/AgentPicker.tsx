@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AGENT_LABELS, type AgentKind } from '@shared/ipc'
 import { AGENT_STYLE } from '../agents'
 import { AgentGlyph } from './AgentGlyph'
+import { useT } from '../i18n'
 
 // Escolha do tipo de agente com o logotipo de cada um (um <select> não mostra os símbolos).
 // O menu abre por cima de tudo, abaixo do botão ou acima se não couber.
@@ -10,7 +11,7 @@ export function AgentPicker({
   kinds,
   onChange,
   label,
-  placeholder = 'Escolher'
+  placeholder
 }: {
   value?: AgentKind
   kinds: AgentKind[]
@@ -18,6 +19,7 @@ export function AgentPicker({
   label: string
   placeholder?: string
 }): React.JSX.Element {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number }>()
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -75,7 +77,7 @@ export function AgentPicker({
             <span className="agent-pick__name">{AGENT_LABELS[value]}</span>
           </>
         ) : (
-          <span className="agent-pick__name agent-pick__name--empty">{placeholder}</span>
+          <span className="agent-pick__name agent-pick__name--empty">{placeholder ?? t('shell.agentPicker.placeholder')}</span>
         )}
         <svg className="agent-pick__chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="M6 9l6 6 6-6" />

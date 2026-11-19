@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { AgentLimits, LimitWindow, TokenTotals, UsageScan } from '@shared/ipc'
+import { t } from '@shared/i18n'
 
 // Painel de uso: limites do plano e tokens gastos por agente. Lê só o que os agentes guardam neste
 // computador: nunca credenciais, e nada sai daqui.
@@ -16,7 +17,9 @@ const SCAN_FRESH_MS = 60_000
 const SCAN_TIMEOUT_MS = 60_000
 const TAIL_BYTES = 256 * 1024
 
-const WINDOW_NAMES: Record<number, string> = { 300: 'Sessão de 5 horas', 10080: 'Semana' }
+// Nome da janela de limite pelos minutos dela (lido na hora, no idioma atual)
+const windowName = (minutes: number | undefined): string =>
+  minutes === 300 ? t('backend.usage.fiveHours') : minutes === 10080 ? t('backend.usage.week') : t('backend.usage.window', { minutes: minutes ?? '?' })
 
 export const limitsFile = (): string => join(app.getPath('userData'), 'limites-claude.json')
 
@@ -41,21 +44,21 @@ export function hasOwnStatusLine(): boolean {
 function claudeLimits(now: number): AgentLimits {
   const result: AgentLimits = { kind: 'claude', windows: [] }
   if (hasOwnStatusLine()) {
-    result.note = 'Você usa uma barra de status própria no Claude Code, então o limite do plano não é medido aqui.'
+    result.note = t('backend.usage.ownStatusLine')
     return result
   }
   try {
     const saved = JSON.parse(readFileSync(limitsFile(), 'utf8'))
     result.readAt = typeof saved.at === 'number' ? saved.at : undefined
     const windows = [
-      usableWindow(WINDOW_NAMES[300], saved.five_hour?.used_percentage, saved.five_hour?.resets_at, now),
-      usableWindow(WINDOW_NAMES[10080], saved.seven_day?.used_percentage, saved.seven_day?.resets_at, now)
+      usableWindow(windowName(300), saved.five_hour?.used_percentage, saved.five_hour?.resets_at, now),
+      usableWindow(windowName(10080), saved.seven_day?.used_percentage, saved.seven_day?.resets_at, now)
     ]
     result.windows = windows.filter((w): w is LimitWindow => w !== null)
   } catch {
     // Ainda não houve leitura
   }
-  if (!result.windows.length) result.note = 'O limite aparece depois da primeira resposta de um Claude Code aberto aqui.'
+  if (!result.windows.length) result.note = t('backend.usage.firstReply')
   return result
 }
 
@@ -108,10 +111,10 @@ function codexLimits(now: number): AgentLimits {
     const entry = JSON.parse(line)
     const limits = entry.payload?.rate_limits
     result.readAt = Date.parse(entry.timestamp) || undefined
-    const name = (w?: { window_minutes?: number }): string => WINDOW_NAMES[w?.window_minutes ?? 0] ?? `Janela de ${w?.window_minutes ?? '?'} min`
+    const name = (w?: { window_minutes?: number }): string => windowName(w?.window_minutes)
     const windows = [limits?.primary, limits?.secondary].map((w) => usableWindow(name(w), w?.used_percent, w?.resets_at, now))
     result.windows = windows.filter((w): w is LimitWindow => w !== null)
-    if (!result.windows.length) result.note = 'Os limites renovaram desde a última sessão; o valor novo aparece na próxima resposta do Codex.'
+    if (!result.windows.length) result.note = t('backend.usage.codexRenewed')
   } catch {
     // Formato desconhecido ou arquivo em uso: aparece sem limite
   }

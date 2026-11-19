@@ -1,4 +1,5 @@
 import type { AgentKind } from '@shared/ipc'
+import { t } from '@shared/i18n'
 import type { AppNode } from '../store/workspace'
 
 // Normaliza para comparar sem acento e sem diferença de maiúsculas.
@@ -29,15 +30,15 @@ export function expandMentions(text: string, nodes: AppNode[], targetKind: Agent
   const agents = cited.filter((n) => n.type === 'terminal')
   let out = text
   for (const note of notes) {
-    const body = (note.data.text as string) || '(vazia)'
-    out += `\n\n[Conteúdo da nota ${note.data.title}]\n${body}`
+    const body = (note.data.text as string) || t('agenttext.mention.emptyNote')
+    out += `\n\n${t('agenttext.mention.note', { title: note.data.title })}\n${body}`
   }
   if (agents.length) {
-    out += `\n\n[Agentes citados: ${agents.map((a) => a.data.title).join(', ')}. Para falar com eles use spacepart send <nome>.]`
+    out += `\n\n${t('agenttext.mention.agents', { names: agents.map((a) => a.data.title).join(', ') })}`
   }
   for (const portal of cited.filter((n) => n.type === 'portal')) {
-    const url = (portal.data.url as string) || 'sem endereço'
-    out += `\n\n[Portal ${portal.data.title} (${url}): use spacepart portal ${portal.data.title} ler para ver a página.]`
+    const url = (portal.data.url as string) || t('agenttext.mention.noUrl')
+    out += `\n\n${t('agenttext.mention.portal', { title: portal.data.title, url })}`
   }
   return out
 }

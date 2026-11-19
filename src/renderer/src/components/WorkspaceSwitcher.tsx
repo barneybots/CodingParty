@@ -3,9 +3,11 @@ import { useWorkspace } from '../store/workspace'
 import { createWorkspace, deleteWorkspace, renameWorkspace, switchWorkspace, unloadWorkspace } from '../store/persistence'
 import { Icon } from './Icon'
 import { askConfirm, showAlert } from '../dialogs/ConfirmDialog'
+import { useT } from '../i18n'
 
 // Nome do workspace na barra de título; clicar abre a lista para trocar, criar, renomear ou apagar.
 export function WorkspaceSwitcher(): React.JSX.Element {
+  const { t } = useT()
   const name = useWorkspace((s) => s.name)
   const workspaces = useWorkspace((s) => s.workspaces)
   const currentId = useWorkspace((s) => s.workspaceId)
@@ -35,22 +37,22 @@ export function WorkspaceSwitcher(): React.JSX.Element {
   }
 
   const remove = async (id: string, wsName: string, isFloor: boolean): Promise<void> => {
-    if (!(await askConfirm({ title: `Apagar o workspace "${wsName}"?`, message: 'Os terminais dele serão encerrados e o arquivo vai para a Lixeira.', confirm: 'Apagar workspace', danger: true }))) return
+    if (!(await askConfirm({ title: t('shell.ws.deleteTitle', { name: wsName }), message: t('shell.ws.deleteMessage'), confirm: t('shell.ws.deleteConfirm'), danger: true }))) return
     // Num andar, pergunta também pelas worktrees (as branches ficam, podem ter trabalho para juntar)
     const removeWorktrees =
       isFloor &&
-      (await askConfirm({ title: 'Remover também as pastas das worktrees?', message: 'As pastas das git worktrees deste andar serão apagadas. As branches continuam no repositório.', confirm: 'Remover pastas', cancel: 'Manter pastas', danger: true, icon: 'tree' }))
+      (await askConfirm({ title: t('shell.ws.worktreesTitle'), message: t('shell.ws.worktreesMessage'), confirm: t('shell.ws.worktreesConfirm'), cancel: t('shell.ws.worktreesKeep'), danger: true, icon: 'tree' }))
     const failures = await deleteWorkspace(id, removeWorktrees)
     if (failures.length) {
-      await showAlert('Algumas worktrees não foram removidas', `Talvez tenham mudanças não commitadas.\n\n${failures.join('\n')}`)
+      await showAlert(t('shell.ws.worktreesFailed'), `${t('shell.ws.worktreesFailedDetail')}\n\n${failures.join('\n')}`)
     }
   }
 
   return (
     <div className="ws-switcher" ref={ref}>
-      <button className="ws-switcher__button" title="Trocar de workspace · Ctrl+Shift+PageUp/PageDown" onClick={() => setOpen((o) => !o)}>
+      <button className="ws-switcher__button" title={t('shell.switcher.tip')} onClick={() => setOpen((o) => !o)}>
         {floor && (
-          <span className="floor-badge" title={`Andar na branch ${floor.branch}`}>
+          <span className="floor-badge" title={t('shell.floorBranch', { branch: floor.branch })}>
             ⎇ {floor.branch.replace(/^spacepart\//, '')}
           </span>
         )}
@@ -77,7 +79,7 @@ export function WorkspaceSwitcher(): React.JSX.Element {
                 {workspaces.length > 1 && (
                   <button
                     className="icon-button"
-                    title="Descarregar: encerra os processos e libera memória. Voltam ao abrir de novo."
+                    title={t('shell.switcher.unloadTip')}
                     onClick={() => {
                       void unloadWorkspace(w.id)
                       setOpen(false)
@@ -86,11 +88,11 @@ export function WorkspaceSwitcher(): React.JSX.Element {
                     <Icon name="power" size={14} />
                   </button>
                 )}
-                <button className="icon-button" title="Renomear" onClick={() => setEditing({ id: w.id, value: w.name })}>
+                <button className="icon-button" title={t('common.rename')} onClick={() => setEditing({ id: w.id, value: w.name })}>
                   <Icon name="pencil" size={14} />
                 </button>
                 {workspaces.length > 1 && (
-                  <button className="icon-button icon-button--danger" title="Apagar" onClick={() => remove(w.id, w.name, Boolean(w.floor))}>
+                  <button className="icon-button icon-button--danger" title={t('shell.delete')} onClick={() => remove(w.id, w.name, Boolean(w.floor))}>
                     <Icon name="close" size={14} />
                   </button>
                 )}
@@ -102,40 +104,40 @@ export function WorkspaceSwitcher(): React.JSX.Element {
             <WorkspaceNameInput editing={editing} setEditing={setEditing} commit={commit} />
           ) : (
             <button className="menu__item" onClick={() => setEditing({ id: null, value: '' })}>
-              + Novo workspace
+              + {t('shell.newWorkspace')}
             </button>
           )}
           <button
             className="menu__item"
-            title="Cópia deste workspace em git worktrees, numa branch nova"
+            title={t('shell.switcher.floorTip')}
             onClick={() => {
               setOpen(false)
               useWorkspace.getState().setFloorDialogOpen(true)
             }}
           >
-            ⎇ Novo andar deste workspace…
+            ⎇ {t('shell.switcher.newFloor')}
           </button>
           {floor && (
             <button
               className="menu__item"
-              title="Trazer o trabalho do andar de volta ao projeto"
+              title={t('shell.landTip')}
               onClick={() => {
                 setOpen(false)
                 useWorkspace.getState().setLandDialogOpen(true)
               }}
             >
-              ⤓ Aterrissar este andar…
+              ⤓ {t('shell.switcher.land')}
             </button>
           )}
           <button
             className="menu__item"
-            title="Uma cópia por dia, as 7 últimas"
+            title={t('shell.switcher.backupsTip')}
             onClick={() => {
               setOpen(false)
               useWorkspace.getState().setBackupsDialogOpen(true)
             }}
           >
-            ↺ Voltar a uma cópia deste workspace…
+            ↺ {t('shell.palette.backups')}
           </button>
         </div>
       )}
@@ -152,11 +154,12 @@ function WorkspaceNameInput({
   setEditing(e: { id: string | null; value: string } | null): void
   commit(): void
 }): React.JSX.Element {
+  const { t } = useT()
   return (
     <input
       className="input menu__input"
       autoFocus
-      placeholder="Nome do workspace"
+      placeholder={t('shell.workspaceName')}
       value={editing.value}
       onChange={(e) => setEditing({ ...editing, value: e.target.value })}
       onKeyDown={(e) => {

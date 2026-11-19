@@ -5,7 +5,11 @@
 
 const { request } = require('./bus-client.cjs')
 
-const HELP = `spacepart: colabore com outros agentes do canvas CodingParty
+// Textos no idioma do app quando o agente abriu (SPACEPART_LANG, padrão português).
+// Os comandos e opções em português continuam valendo nos dois idiomas.
+const TEXT = {
+  pt: {
+    help: `spacepart: colabore com outros agentes do canvas CodingParty
 
 Uso:
   spacepart whoami                      Seu nome e papel no canvas
@@ -55,7 +59,71 @@ Uso:
   spacepart parar <agente>              Encerra um agente que você criou ou em que manda
   spacepart help                        Mostra esta ajuda
 
-Só terminais, notas, portals, quadros e geradores ligados no canvas podem ser usados.`
+Só terminais, notas, portals, quadros e geradores ligados no canvas podem ser usados.`,
+    blocked: 'Bloqueado pela trava de segurança do CodingParty: ',
+    context: 'contexto',
+    week: 'semana',
+    noFile: 'informe o caminho do arquivo depois de --arquivo.'
+  },
+  en: {
+    help: `spacepart: work with other agents on the CodingParty canvas
+
+Usage:
+  spacepart whoami                      Your name and role on the canvas
+  spacepart list                        Terminals and notes connected to you
+  spacepart send <name> "<message>"     Sends a message to a connected terminal
+  spacepart send all "<message>"        Sends to every terminal connected to you
+  spacepart notes                       Reads the notes connected to you
+  spacepart note "<text>" [--to <note>]
+                                        Writes to the note connected to you
+  spacepart portal <portal> read        Snapshot of the page: text and numbered elements
+  spacepart portal <portal> click <no. or text>
+  spacepart portal <portal> type <no. or text> "<text>"
+  spacepart portal <portal> key <Enter | Tab | Esc | ...>
+  spacepart portal <portal> open <address>
+  spacepart portal <portal> screenshot  Saves a screenshot of the page and shows the path
+  spacepart tasks                       Task board connected to you: stages and tasks
+  spacepart task new "<title>" [--detalhe "<text>"] [--etapa <stage>]
+                                        Creates a task; it goes to the owner on its own
+  spacepart task accept <no.> --tentativa <id>  Confirms the stage you received
+  spacepart plan <request-id> --file <plan.json>
+                                        Proposes the requested plan (JSON array of tasks in a file;
+                                        the JSON can also be passed directly as one argument)
+  spacepart task done <no.> "<summary>" [--commit <hash>] [--base <hash>]
+                                        Finished your stage: the task moves on to the next one
+  spacepart task fail <no.> "<reason>"
+                                        Did not pass: the task goes back, with the reason
+  spacepart task move <no.> <stage>     Moves the task to a stage
+  spacepart task assign <no.> <agent>   Hands the task to another agent
+  Use --tentativa <id> on replies and --quadro <name or id> when told to.
+  spacepart task show <no.>             Task details and history
+                                        (with more than one board: --quadro <name>)
+  spacepart generate <generator> "<prompt>" [--modelo anime|realistic|<file>] [--negativo "<text>"]
+                  [--tamanho 512x768] [--seed <no.>] [--passos <no.>]
+                                        Generates an image in the generator connected to you (ComfyUI);
+                                        the path arrives in a message when it is ready.
+                                        spacepart list shows the models and the style of each one
+  spacepart band "<name>" <agent> <agent> [...]
+                                        Groups agents connected to you into one node on the canvas
+  spacepart agent new <kind> "<task>" [--name <name>] [--role <role>] [--cwd <folder>]
+                                        (kind: claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff, zcode)
+                                        Creates an agent next to you, connected to you (you command it),
+                                        that starts working on the task right away
+  spacepart wait <agent> [--max <seconds>]
+                                        Waits for the agent to finish its turn or ask for an answer
+                                        (default 600 s, max 1800) and shows the end of its screen
+  spacepart read <agent> [--lines <n>]  State and last lines of the screen of a connected agent
+  spacepart stop <agent>                Stops an agent you created or that you command
+  spacepart help                        Shows this help
+
+Only terminals, notes, portals, boards and generators connected on the canvas can be used.`,
+    blocked: 'Blocked by the CodingParty safety guard: ',
+    context: 'context',
+    week: 'week',
+    noFile: 'give the file path after --file.'
+  }
+}
+const L = TEXT[process.env.SPACEPART_LANG === 'en' ? 'en' : 'pt']
 
 // Gancho da trava de segurança (PreToolUse do Claude Code): lê o pedido da ferramenta no stdin.
 // Comando arriscado espera a pessoa aprovar no CodingParty; bloqueado sai com código 2.
@@ -77,7 +145,7 @@ async function guard() {
   try {
     await request('guard', [JSON.stringify({ ...verdict, command })], GUARD_WAIT_MS)
   } catch (err) {
-    process.stderr.write('Bloqueado pela trava de segurança do CodingParty: ' + err.message + '\n')
+    process.stderr.write(L.blocked + err.message + '\n')
     process.exitCode = 2
   }
 }
@@ -109,9 +177,9 @@ async function statusLine() {
   const percent = (value) => `${Math.round(value)}%`
   const parts = []
   const context = data.context_window && data.context_window.used_percentage
-  if (typeof context === 'number') parts.push(`contexto ${percent(context)}`)
+  if (typeof context === 'number') parts.push(`${L.context} ${percent(context)}`)
   if (five_hour && typeof five_hour.used_percentage === 'number') parts.push(`5 h ${percent(five_hour.used_percentage)}`)
-  if (seven_day && typeof seven_day.used_percentage === 'number') parts.push(`semana ${percent(seven_day.used_percentage)}`)
+  if (seven_day && typeof seven_day.used_percentage === 'number') parts.push(`${L.week} ${percent(seven_day.used_percentage)}`)
   if (parts.length) process.stdout.write(parts.join(' · ') + '\n')
 }
 
@@ -131,7 +199,7 @@ async function main() {
   if (cmd === 'guard') return guard()
   if (cmd === 'status-line') return statusLine()
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
-    process.stdout.write(HELP + '\n')
+    process.stdout.write(L.help + '\n')
     return
   }
   try {
@@ -139,7 +207,7 @@ async function main() {
     if ((cmd === 'plano' || cmd === 'plan') && (args.includes('--arquivo') || args.includes('--file'))) {
       const at = Math.max(args.indexOf('--arquivo'), args.indexOf('--file'))
       const file = args[at + 1]
-      if (!file) throw new Error('informe o caminho do arquivo depois de --arquivo.')
+      if (!file) throw new Error(L.noFile)
       const text = require('node:fs').readFileSync(file, 'utf8').replace(/^﻿/, '')
       args.splice(at, 2)
       args[1] = text

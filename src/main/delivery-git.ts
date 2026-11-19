@@ -7,6 +7,7 @@ import { isolatedPlanKeys, validateExecutionPlan } from '@shared/execution-plan'
 import type { DeliveryDiff, DeliveryTestResult, ExecutionIntegration, ExecutionRequest, GitDelivery, SavedNode, TaskCheckout, TerminalNodeData } from '@shared/ipc'
 import { copyIgnoredFiles, parseProjectConfig, worktreePath } from './floor-tools'
 import { stopChildTree } from './stop-child'
+import { t } from '@shared/i18n'
 
 const exec = promisify(execFile)
 const REF = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i
@@ -26,23 +27,23 @@ async function git(folder: string, args: string[], maxBuffer = 2 * 1024 * 1024):
 
 async function resolveCommit(repo: string, ref: string): Promise<string> {
   const result = (await git(repo, ['rev-parse', '--verify', ref + '^{commit}'])).trim()
-  if (!REF.test(result)) throw new Error('O Git não retornou um identificador de commit válido.')
+  if (!REF.test(result)) throw new Error(t('backend.git.badCommitId'))
   return result
 }
 
 export async function captureRevision(folder: string, requested?: string, baseRef?: string): Promise<Pick<GitDelivery, 'repo' | 'commit' | 'base' | 'branch' | 'testCommand'>> {
-  if (!isAbsolute(folder)) throw new Error('Escolha um agente com pasta local em um repositório Git.')
+  if (!isAbsolute(folder)) throw new Error(t('backend.git.needLocalAgent'))
   if ((requested && !REF.test(requested)) || (baseRef && !REF.test(baseRef))) {
-    throw new Error('Use hashes completos. Em branco, vale HEAD e seu primeiro pai.')
+    throw new Error(t('backend.git.fullHashes'))
   }
   const repo = (await git(folder, ['rev-parse', '--show-toplevel'])).trim()
   const commit = await resolveCommit(repo, requested || 'HEAD')
   const base = await resolveCommit(repo, baseRef || commit + '^1').catch(() => {
-    throw new Error('A entrega precisa de um commit base existente no histórico.')
+    throw new Error(t('backend.git.needBase'))
   })
-  if (base === commit) throw new Error('O commit da entrega e a base precisam ser diferentes.')
+  if (base === commit) throw new Error(t('backend.git.sameCommit'))
   await git(repo, ['merge-base', '--is-ancestor', base, commit]).catch(() => {
-    throw new Error('A base precisa ser uma revisão anterior que pertence ao histórico da entrega.')
+    throw new Error(t('backend.git.baseNotAncestor'))
   })
   const testCommand = await configuredTest(repo, commit)
   return { repo, commit, base, testCommand }
@@ -50,7 +51,7 @@ export async function captureRevision(folder: string, requested?: string, baseRe
 
 export async function readDeliveryDiff(delivery: GitDelivery): Promise<DeliveryDiff> {
   const { repo, base, commit } = delivery
-  if (!REF.test(base) || !REF.test(commit)) throw new Error('Os commits salvos não são válidos.')
+  if (!REF.test(base) || !REF.test(commit)) throw new Error(t('backend.git.savedInvalid'))
   const options = ['--no-ext-diff', '--no-textconv', '--no-color']
   const stats = await git(repo, ['diff', ...options, '--stat', base, commit, '--'])
   try {
@@ -68,7 +69,7 @@ export async function prepareTaskCheckouts(
 ): Promise<Map<string, TaskCheckout>> {
   const checkouts = new Map<string, TaskCheckout>()
   if (request.mode !== 'automatic' || !request.plan?.steps.some((step) => step.requireGit)) return checkouts
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request.id)) throw new Error('Identificador da execução inválido.')
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request.id)) throw new Error(t('backend.git.badRunId'))
   const folders = new Map<string, string>()
   for (const node of nodes) {
     if (node.type !== 'terminal') continue
@@ -79,14 +80,14 @@ export async function prepareTaskCheckouts(
   const keys = isolatedPlanKeys(steps)
   const isolated = steps.filter((step) => keys.has(step.key))
   if (isolated.some((step) => steps.some((other) => other !== step && other.assignee === step.assignee))) {
-    throw new Error('Cada tarefa isolada precisa de um terminal próprio.')
+    throw new Error(t('backend.git.ownTerminal'))
   }
   const first = await taskProject(folders.get(isolated[0].assignee)!)
   try {
     for (const [index, step] of isolated.entries()) {
       const project = await taskProject(folders.get(step.assignee)!)
-      if (project.repo !== first.repo) throw new Error('Escolha um repositório comum para as tarefas da execução.')
-      if (terminalRunning(step.assignee)) throw new Error('Feche o terminal antes de criar o andar da tarefa.')
+      if (project.repo !== first.repo) throw new Error(t('backend.git.commonRepo'))
+      if (terminalRunning(step.assignee)) throw new Error(t('backend.git.closeTerminal'))
       const checkout = await createTaskCheckout({ ...project, base: first.base }, 'tarefa-' + request.id + '-' + (index + 1))
       checkouts.set(step.assignee, { ...checkout, workspaceId })
     }
@@ -101,7 +102,7 @@ const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 const MERGE_IDENTITY = ['-c', 'user.name=CodingParty', '-c', 'user.email=codingparty@localhost']
 
 async function taskProject(folder: string): Promise<{ repo: string; base: string; subfolder: string }> {
-  if (!isAbsolute(folder)) throw new Error('Escolha uma pasta local em um repositório Git.')
+  if (!isAbsolute(folder)) throw new Error(t('backend.git.localFolder'))
   const cwd = await realpath(folder)
   const repo = await realpath((await git(cwd, ['rev-parse', '--show-toplevel'])).trim())
   return { repo, base: await resolveCommit(repo, 'HEAD'), subfolder: relative(repo, cwd) }
@@ -115,7 +116,7 @@ async function createTaskCheckout(project: Awaited<ReturnType<typeof taskProject
   await mkdir(dirname(path), { recursive: true })
   await git(repo, [...NO_HOOKS, 'worktree', 'add', '-b', branch, '--', path, base])
   try {
-    if (!(await stat(checkout.cwd)).isDirectory()) throw new Error('A pasta do agente precisa existir no commit base.')
+    if (!(await stat(checkout.cwd)).isDirectory()) throw new Error(t('backend.git.agentFolder'))
     await copyIgnoredFiles(repo, path)
     return checkout
   } catch (error) {
@@ -146,13 +147,13 @@ async function configuredTest(repo: string, commit: string): Promise<string | un
 }
 
 export async function captureTaskRevision(checkout: TaskCheckout, requested?: string, base?: string): Promise<Awaited<ReturnType<typeof captureRevision>>> {
-  if (!checkout.seed) throw new Error('O andar ainda precisa ser preparado pelo CodingParty.')
-  if (base && base.toLowerCase() !== checkout.seed) throw new Error('Use o commit base registrado no cartão da tarefa.')
+  if (!checkout.seed) throw new Error(t('backend.git.notSeeded'))
+  if (base && base.toLowerCase() !== checkout.seed) throw new Error(t('backend.git.useSeed'))
   const branch = (await git(checkout.path, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim()
-  if (branch !== checkout.branch) throw new Error('Abra a branch da tarefa no seu andar.')
+  if (branch !== checkout.branch) throw new Error(t('backend.git.openTaskBranch'))
   const revision = await captureRevision(checkout.path, requested, checkout.seed)
   if (!await isAncestor(checkout.repo, revision.commit, await resolveCommit(checkout.path, 'HEAD'))) {
-    throw new Error('O commit entregue precisa pertencer à branch da tarefa.')
+    throw new Error(t('backend.git.commitOnBranch'))
   }
   await git(checkout.repo, ['update-ref', 'refs/codingparty/deliveries/' + revision.commit, revision.commit])
   return { ...revision, repo: checkout.repo, branch }
@@ -165,7 +166,7 @@ async function temporaryCheckout<T>(repo: string, commit: string, use: (checkout
   try {
     await git(repo, ['-c', 'core.hooksPath=' + temp, 'worktree', 'add', '--detach', '--', checkout, commit])
     added = true
-    if (await resolveCommit(checkout, 'HEAD') !== commit) throw new Error('A pasta temporária está em outro commit.')
+    if (await resolveCommit(checkout, 'HEAD') !== commit) throw new Error(t('backend.git.tempOtherCommit'))
     return await use(checkout)
   } finally {
     try {
@@ -179,7 +180,7 @@ async function temporaryCheckout<T>(repo: string, commit: string, use: (checkout
 
 // Cada merge tem como entrada o hash revisado, nunca o HEAD mutável da branch do agente.
 export async function combineRevisions(repo: string, base: string, deliveries: string[]): Promise<string> {
-  if (![base, ...deliveries].every((commit) => REF.test(commit))) throw new Error('A combinação precisa de hashes completos.')
+  if (![base, ...deliveries].every((commit) => REF.test(commit))) throw new Error(t('backend.git.combineHashes'))
   if (!deliveries.length) return base
   return temporaryCheckout(repo, base, async (checkout) => {
     for (const commit of deliveries) {
@@ -187,7 +188,7 @@ export async function combineRevisions(repo: string, base: string, deliveries: s
         await git(checkout, [...NO_HOOKS, ...MERGE_IDENTITY, 'merge', '--no-edit', '--no-gpg-sign', '--no-autostash', commit])
       } catch (error) {
         const detail = (error as { stdout?: string; stderr?: string })
-        throw new Error('Falha ao combinar ' + commit.slice(0, 12) + '. ' + (detail.stdout || detail.stderr || String(error)).trim())
+        throw new Error(t('backend.git.combineFailed', { commit: commit.slice(0, 12), detail: (detail.stdout || detail.stderr || String(error)).trim() }))
       }
     }
     const commit = await resolveCommit(checkout, 'HEAD')
@@ -198,7 +199,7 @@ export async function combineRevisions(repo: string, base: string, deliveries: s
 
 async function cleanCheckout(folder: string): Promise<void> {
   if ((await git(folder, ['status', '--porcelain', '--untracked-files=all'])).trim()) {
-    throw new Error('Há mudanças sem commit em ' + folder + '. Guarde-as antes de continuar.')
+    throw new Error(t('backend.git.dirty', { folder }))
   }
 }
 
@@ -208,10 +209,10 @@ async function updateCheckout(folder: string, commit: string): Promise<void> {
 
 export async function seedTaskCheckout(checkout: TaskCheckout, commit: string): Promise<void> {
   const branch = (await git(checkout.path, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim()
-  if (branch !== checkout.branch) throw new Error('Abra a branch da tarefa no seu andar.')
+  if (branch !== checkout.branch) throw new Error(t('backend.git.openTaskBranch'))
   const head = await resolveCommit(checkout.path, 'HEAD')
   if (await isAncestor(checkout.path, commit, head)) return
-  if (head !== checkout.base) throw new Error('O andar tem commits feitos antes da chegada das dependências.')
+  if (head !== checkout.base) throw new Error(t('backend.git.earlyCommits'))
   await cleanCheckout(checkout.path)
   await updateCheckout(checkout.path, commit)
 }
@@ -228,17 +229,17 @@ export async function prepareIntegration(repo: string, receipts: GitDelivery[], 
 
 export async function landIntegration(integration: ExecutionIntegration, beforeWrite: () => void): Promise<void> {
   const { repo, branch, base, commit } = integration
-  if (![base, commit].every((hash) => REF.test(hash))) throw new Error('A integração precisa de hashes completos.')
+  if (![base, commit].every((hash) => REF.test(hash))) throw new Error(t('backend.git.integrationHashes'))
   const currentBranch = (await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim()
-  if (branch !== currentBranch) throw new Error('Abra a branch de destino ' + branch + ' antes de integrar.')
+  if (branch !== currentBranch) throw new Error(t('backend.git.openTarget', { branch }))
   const head = await resolveCommit(repo, 'HEAD')
   // A branch pode ter avançado depois de uma integração cujo checkpoint falhou.
   if (await isAncestor(repo, commit, head)) return
-  if (head !== base) throw new Error('O destino avançou. Prepare e teste uma nova combinação.')
+  if (head !== base) throw new Error(t('backend.git.targetMoved'))
   await cleanCheckout(repo)
   beforeWrite()
   await updateCheckout(repo, commit)
-  if (await resolveCommit(repo, 'HEAD') !== commit) throw new Error('Confira o estado da branch de destino e prepare novamente.')
+  if (await resolveCommit(repo, 'HEAD') !== commit) throw new Error(t('backend.git.checkTarget'))
 }
 
 export class DeliveryTests {
@@ -252,11 +253,11 @@ export class DeliveryTests {
 
   async run(delivery: Pick<GitDelivery, 'repo' | 'commit' | 'testCommand'>): Promise<DeliveryTestResult> {
     const { repo, commit, testCommand } = delivery
-    if (!testCommand || !REF.test(commit)) throw new Error('Esta revisão não tem um teste válido configurado.')
+    if (!testCommand || !REF.test(commit)) throw new Error(t('backend.git.noTest'))
     this.active += 1
     try {
       return await temporaryCheckout(repo, commit, (checkout) => {
-        if (this.stopped) throw new Error('O CodingParty está encerrando.')
+        if (this.stopped) throw new Error(t('backend.git.shuttingDown'))
         return this.execute(checkout, testCommand)
       })
     } finally {
@@ -289,7 +290,7 @@ export class DeliveryTests {
       child.once('close', (exitCode) => {
         clearTimeout(timer)
         this.children.delete(child)
-        if (timedOut) append('\nO teste excedeu o tempo limite.')
+        if (timedOut) append('\n' + t('backend.git.testTimeout'))
         resolve({ state: !timedOut && exitCode === 0 ? 'pass' : 'fail', exitCode, output })
       })
     })

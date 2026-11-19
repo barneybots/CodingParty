@@ -14,6 +14,7 @@ import {
 } from '@shared/ipc'
 import { defaultComfyParent, findComfyInstall } from './comfy-launcher'
 import { writeLog } from './log'
+import { t } from '@shared/i18n'
 
 // Instala a geração de imagens no computador de quem usa o app: o ComfyUI portátil (a versão
 // certa para a placa de vídeo) e os modelos escolhidos, baixados das páginas oficiais. A escolha
@@ -93,30 +94,30 @@ export class ComfySetup {
       const missing = models.filter((m) => !install || !existsSync(join(install, 'ComfyUI', 'models', 'checkpoints', m.file)))
       const needGB = (install ? 0 : COMFY_DOWNLOAD_GB + COMFY_INSTALLED_GB) + missing.reduce((sum, m) => sum + m.sizeGB, 0)
       if (freeGB(parent) < needGB + 1) {
-        throw new Error(`falta espaço: precisa de uns ${Math.ceil(needGB + 1)} GB livres em ${parent.slice(0, 3)} e há ${freeGB(parent).toFixed(1)} GB.`)
+        throw new Error(t('backend.imageSetup.noSpace', { need: Math.ceil(needGB + 1), drive: parent.slice(0, 3), free: freeGB(parent).toFixed(1) }))
       }
 
       if (!install) {
         step = 1
         const gpu = detectGpu()
-        say('Procurando a versão do ComfyUI…')
+        say(t('backend.imageSetup.findingVersion'))
         const release = (await (await fetch(COMFY_RELEASES, { signal })).json()) as { assets?: { name: string; browser_download_url: string }[] }
         const asset = release.assets?.find((a) => a.name === assetFor(gpu))
-        if (!asset) throw new Error(`não achei o pacote ${assetFor(gpu)} na última versão do ComfyUI.`)
+        if (!asset) throw new Error(t('backend.imageSetup.noPackage', { name: assetFor(gpu) }))
         mkdirSync(parent, { recursive: true })
         const archive = join(parent, asset.name)
-        await download(asset.browser_download_url, archive, signal, (pct) => say(`Baixando o ComfyUI (${gpu === 'cpu' ? 'sem placa de vídeo compatível: vai usar o processador' : gpu.toUpperCase()})…`, pct))
+        await download(asset.browser_download_url, archive, signal, (pct) => say(t('backend.imageSetup.downloadingComfy', { gpu: gpu === 'cpu' ? t('backend.imageSetup.cpuOnly') : gpu.toUpperCase() }), pct))
         step = 2
         // Extrai numa pasta à parte e só depois põe no lugar: meio extraído, o app não pode
         // achar que o ComfyUI já está instalado e tentar ligá-lo
         const staging = join(parent, '.extraindo')
         rmSync(staging, { recursive: true, force: true })
-        await extract(archive, staging, signal, (pct) => say('Extraindo o ComfyUI…', pct))
+        await extract(archive, staging, signal, (pct) => say(t('backend.imageSetup.extracting'), pct))
         install = join(parent, 'ComfyUI_windows_portable')
         renameSync(join(staging, 'ComfyUI_windows_portable'), install)
         rmSync(staging, { recursive: true, force: true })
         rmSync(archive, { force: true })
-        if (!findComfyInstall(install)) throw new Error('o pacote do ComfyUI veio diferente do esperado (sem python_embeded).')
+        if (!findComfyInstall(install)) throw new Error(t('backend.imageSetup.badPackage'))
         // Sem placa compatível: o app liga o ComfyUI com --cpu (ver comfy-launcher)
         writeFileSync(join(install, 'spacepart.json'), JSON.stringify({ gpu }, null, 2))
       }
@@ -127,15 +128,15 @@ export class ComfySetup {
         step++
         const file = join(checkpoints, m.file)
         if (existsSync(file)) continue
-        await download(m.url, file, signal, (pct) => say(`Baixando o modelo ${m.label}…`, pct))
+        await download(m.url, file, signal, (pct) => say(t('backend.imageSetup.downloadingModel', { model: m.label }), pct))
       }
-      this.emit({ state: 'done', label: 'Pronto: a geração de imagens está instalada.', step: steps, steps })
+      this.emit({ state: 'done', label: t('backend.imageSetup.done'), step: steps, steps })
       writeLog('INFO', `Geração de imagens instalada em ${install} (${models.map((m) => m.id).join(', ') || 'sem modelos novos'})`)
     } catch (err) {
       const canceled = signal.aborted
       this.emit({
         state: canceled ? 'canceled' : 'error',
-        label: canceled ? 'Instalação cancelada. O que já baixou fica guardado para a próxima vez.' : 'A instalação parou.',
+        label: canceled ? t('backend.imageSetup.canceled') : t('backend.imageSetup.stopped'),
         error: canceled ? undefined : (err as Error).message,
         step,
         steps
@@ -153,7 +154,7 @@ async function download(url: string, file: string, signal: AbortSignal, progress
   const part = `${file}.part`
   const already = existsSync(part) ? statSync(part).size : 0
   const res = await fetch(url, { signal, headers: already ? { Range: `bytes=${already}-` } : {} })
-  if (!res.ok || !res.body) throw new Error(`o download falhou (HTTP ${res.status}): ${url}`)
+  if (!res.ok || !res.body) throw new Error(t('backend.imageSetup.downloadHttp', { status: res.status, url }))
   const resumed = res.status === 206
   const total = Number(res.headers.get('content-length') ?? 0) + (resumed ? already : 0)
   let done = resumed ? already : 0
@@ -180,6 +181,6 @@ function extract(archive: string, into: string, signal: AbortSignal, progress: (
       if (m) progress(Number(m[1]))
     })
     child.on('error', reject)
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`o 7-Zip parou com o código ${code} ao extrair o ComfyUI.`))))
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(t('backend.imageSetup.sevenZip', { code: String(code) })))))
   })
 }

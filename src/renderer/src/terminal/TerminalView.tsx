@@ -9,6 +9,8 @@ import { Icon } from '../components/Icon'
 import { token, useThemeKey } from '../components/theme'
 import { takePendingPrompt, takeReloading, useWorkspace } from '../store/workspace'
 import { terminalTheme } from './xterm-theme'
+import { t as translate } from '@shared/i18n'
+import { useT } from '../i18n'
 
 // Terminais abertos, para depuração e para a verificação automática (tests/e2e) lerem o texto:
 // com o renderizador WebGL, o texto do terminal não existe no HTML.
@@ -158,6 +160,7 @@ export function TerminalView({
   onCols,
   hidden
 }: Props): React.JSX.Element {
+  const { t } = useT()
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -276,7 +279,7 @@ export function TerminalView({
       else queued.push([data, offset])
     })
     const offExit = pty.onExit(id, (code) => {
-      term.write(`\r\n\x1b[90m[processo encerrado com código ${code}]\x1b[0m\r\n`)
+      term.write(`\r\n\x1b[90m${translate('canvas.terminal.exitedLine', { code })}\x1b[0m\r\n`)
       latest.current.onExit?.(code)
     })
     const input = term.onData((data) => pty.write(id, data))
@@ -372,9 +375,9 @@ export function TerminalView({
     return (
       <div className="term-unloaded nodrag" style={hidden ? { display: 'none' } : undefined}>
         <Icon name="power" size={26} />
-        <span>Descarregado para liberar memória</span>
+        <span>{t('canvas.terminal.unloadedBody')}</span>
         <button className="button" onClick={() => useWorkspace.getState().setUnloaded([id], false)}>
-          Recarregar
+          {t('canvas.reload')}
         </button>
       </div>
     )
@@ -406,6 +409,7 @@ export function TerminalView({
 
 // Barra de busca no terminal: Enter vai para a próxima, Shift+Enter para a anterior, Esc fecha
 function TerminalFind({ search, onClose }: { search: React.RefObject<SearchAddon | null>; onClose(): void }): React.JSX.Element {
+  const { t } = useT()
   const [query, setQuery] = useState('')
   const [caseSensitive, setCaseSensitive] = useState(false)
   const [result, setResult] = useState<{ index: number; count: number }>({ index: -1, count: 0 })
@@ -453,19 +457,19 @@ function TerminalFind({ search, onClose }: { search: React.RefObject<SearchAddon
       <input
         ref={inputRef}
         className="term-find__input"
-        placeholder="Buscar no terminal"
-        aria-label="Buscar no terminal"
+        placeholder={t('canvas.find.placeholder')}
+        aria-label={t('canvas.find.placeholder')}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)
           go(false, e.target.value)
         }}
       />
-      <span className="term-find__count">{query ? (result.count ? `${result.index + 1} de ${result.count}` : 'nada') : ''}</span>
+      <span className="term-find__count">{query ? (result.count ? t('canvas.find.count', { i: result.index + 1, n: result.count }) : t('canvas.find.none')) : ''}</span>
       <button
         type="button"
         className={`term-find__btn${caseSensitive ? ' is-on' : ''}`}
-        title="Diferenciar maiúsculas"
+        title={t('canvas.find.matchCase')}
         aria-pressed={caseSensitive}
         onClick={() => {
           setCaseSensitive((v) => !v)
@@ -474,13 +478,13 @@ function TerminalFind({ search, onClose }: { search: React.RefObject<SearchAddon
       >
         Aa
       </button>
-      <button type="button" className="term-find__btn" title="Anterior (Shift+Enter)" onClick={() => go(true)}>
+      <button type="button" className="term-find__btn" title={t('canvas.find.previous')} onClick={() => go(true)}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 15l-6-6-6 6" /></svg>
       </button>
-      <button type="button" className="term-find__btn" title="Próxima (Enter)" onClick={() => go()}>
+      <button type="button" className="term-find__btn" title={t('canvas.find.next')} onClick={() => go()}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
-      <button type="button" className="term-find__btn" title="Fechar (Esc)" onClick={onClose}>
+      <button type="button" className="term-find__btn" title={t('canvas.find.close')} onClick={onClose}>
         <Icon name="close" size={12} />
       </button>
     </div>

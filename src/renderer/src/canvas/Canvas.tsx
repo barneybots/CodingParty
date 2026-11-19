@@ -56,6 +56,7 @@ import { TerminalNode } from './TerminalNode'
 import { TreeNode } from './TreeNode'
 import { SelectionBar, Toolbar, ZoomBar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
+import { useT } from '../i18n'
 
 // "frame" e não "group": o React Flow já tem um tipo "group" com estilo próprio
 const nodeTypes = {
@@ -133,6 +134,7 @@ function CanvasInner(): React.JSX.Element {
   const { nodes, edges, viewport, onNodesChange, onEdgesChange, onConnect, setViewport, setPositions } = useWorkspace()
   const colors = useThemeColors()
   const minimapOpen = useWorkspace((s) => s.prefs.minimapOpen)
+  const { t } = useT()
 
   // Membros de uma banda ficam escondidos: as ligações deles são desenhadas a partir da banda
   // (mesmo id, então selecionar e apagar continuam valendo); as de dentro da banda não aparecem.
@@ -422,29 +424,29 @@ function CanvasInner(): React.JSX.Element {
       {menu && (
         <div className="menu context-menu" style={{ left: menu.screen.x, top: menu.screen.y }}>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().openNewAgentDialog(p))}>
-            Novo agente aqui
+            {t('canvas.menu.newAgent')}
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addNote(p))}>
-            Nova nota aqui
+            {t('canvas.menu.newNote')}
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addPortal(p))}>
-            Novo portal aqui
+            {t('canvas.menu.newPortal')}
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addBoard(p))}>
-            Novo quadro de tarefas aqui
+            {t('canvas.menu.newBoard')}
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGenerator(p))}>
-            Novo gerador de imagens aqui
+            {t('canvas.menu.newGenerator')}
           </button>
           <button className="menu__item" onClick={menuAction((p) => void addTreeFromPicker(p))}>
-            Nova árvore de arquivos aqui
+            {t('canvas.menu.newTree')}
           </button>
           <button className="menu__item" onClick={menuAction((p) => useWorkspace.getState().addGroup(p))}>
-            Novo grupo aqui
+            {t('canvas.menu.newGroup')}
           </button>
           <div className="menu__divider" />
           <button className="menu__item" onClick={menuAction(() => useWorkspace.getState().setPaletteOpen(true))}>
-            Paleta de comandos <span className="menu__hint">Ctrl+Shift+P</span>
+            {t('canvas.menu.palette')} <span className="menu__hint">Ctrl+Shift+P</span>
           </button>
         </div>
       )}
@@ -511,6 +513,7 @@ function useInertia(rf: ReturnType<typeof useReactFlow<AppNode>>): {
 function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> }): React.JSX.Element {
   const status = useWorkspace((s) => s.status)
   const attention = useWorkspace((s) => s.attention)
+  const { t } = useT()
   const colorOf = (n: AppNode): string => {
     if (n.type === 'terminal') return attention[n.id] ? colors.warning : status[n.id] === 'working' ? colors.accent : colors.muted
     return colors.dim
@@ -531,7 +534,7 @@ function StateMiniMap({ colors }: { colors: ReturnType<typeof useThemeColors> })
       nodeStrokeWidth={2}
       nodeBorderRadius={6}
       maskColor={colors.mask}
-      ariaLabel="Minimapa"
+      ariaLabel={t('canvas.minimap')}
     />
   )
 }
@@ -558,29 +561,27 @@ function SnapGuides({ guides }: { guides: Guide[] }): React.JSX.Element | null {
 
 function EmptyState(): React.JSX.Element {
   const { openNewAgentDialog, setTeamsDialogOpen } = useWorkspace.getState()
+  const { t } = useT()
   return (
     <div className="empty-state">
       <Logo className="empty-state__logo" />
-      <h1 className="empty-state__title">Monte sua equipe de agentes</h1>
-      <p className="empty-state__text">
-        Cada agente roda no seu terminal. Ligue um ao outro e eles conversam, dividem tarefas e registram o
-        progresso em notas.
-      </p>
+      <h1 className="empty-state__title">{t('canvas.empty.title')}</h1>
+      <p className="empty-state__text">{t('canvas.empty.text')}</p>
       <div className="empty-state__choices">
         <button className="choice choice--primary" onClick={() => setTeamsDialogOpen(true)}>
           <Icon name="team" size={26} />
-          <span className="choice__title">Equipe pronta</span>
-          <span className="choice__text">Líder, programador, revisor… já ligados e com papéis.</span>
+          <span className="choice__title">{t('canvas.empty.teamTitle')}</span>
+          <span className="choice__text">{t('canvas.empty.teamText')}</span>
         </button>
         <button className="choice" onClick={() => openNewAgentDialog()}>
           <Icon name="plus" size={26} />
-          <span className="choice__title">Agente avulso</span>
-          <span className="choice__text">Um Claude Code, OpenCode, Freebuff, Codex ou shell.</span>
+          <span className="choice__title">{t('canvas.empty.agentTitle')}</span>
+          <span className="choice__text">{t('canvas.empty.agentText')}</span>
         </button>
       </div>
       <p className="empty-state__keys">
-        <kbd>Ctrl+Shift+T</kbd> novo agente · <kbd>Ctrl+Shift+N</kbd> nova nota · <kbd>Ctrl+Shift+P</kbd> todos os
-        comandos
+        <kbd>Ctrl+Shift+T</kbd> {t('canvas.empty.keyAgent')} · <kbd>Ctrl+Shift+N</kbd> {t('canvas.empty.keyNote')} ·{' '}
+        <kbd>Ctrl+Shift+P</kbd> {t('canvas.empty.keyCommands')}
       </p>
     </div>
   )

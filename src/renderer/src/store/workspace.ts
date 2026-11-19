@@ -48,6 +48,7 @@ import {
   type WorkspaceFile,
   type WorkspaceMeta
 } from '@shared/ipc'
+import { t } from '@shared/i18n'
 import { terminalSizeFor } from '../agents'
 import { applyTheme } from '../components/theme'
 import { celebrateBoard, flashNode, flashTaskCard, ghostOut, motionOn } from '../motion'
@@ -120,11 +121,11 @@ export function defaultStages(): FlowStage[] {
   const id = (): string => newId('s')
   const [todo, code, review, test, done] = [id(), id(), id(), id(), id()]
   return [
-    { id: todo, name: 'A fazer' },
-    { id: code, name: 'Programar', done: 'o código pronto e rodando' },
-    { id: review, name: 'Revisar', done: 'nenhum problema grave no código', onFail: code },
-    { id: test, name: 'Testar', done: 'os testes passando', onFail: code },
-    { id: done, name: 'Feito' }
+    { id: todo, name: t('panels.stageTodo') },
+    { id: code, name: t('panels.stageCode'), done: t('panels.stageCodeDone') },
+    { id: review, name: t('panels.stageReview'), done: t('panels.stageReviewDone'), onFail: code },
+    { id: test, name: t('panels.stageTest'), done: t('panels.stageTestDone'), onFail: code },
+    { id: done, name: t('panels.stageDone') }
   ]
 }
 const GROUP_PADDING = 40
@@ -421,7 +422,7 @@ function uniqueTitle(base: string, nodes: AppNode[], exceptId?: string): string 
   const taken = new Set(
     nodes.filter((n) => n.id !== exceptId).map((n) => n.data.title.trim().toLowerCase())
   )
-  const clean = base.trim() || 'Sem nome'
+  const clean = base.trim() || t('panels.untitled')
   if (!taken.has(clean.toLowerCase())) return clean
   for (let i = 2; ; i++) {
     const candidate = `${clean} ${i}`
@@ -434,7 +435,7 @@ function nextDefaultTitle(prefix: string, nodes: AppNode[]): string {
 }
 
 export function defaultAgentTitle(nodes: AppNode[]): string {
-  return nextDefaultTitle('Agente', nodes)
+  return nextDefaultTitle(t('panels.defaultAgent'), nodes)
 }
 
 // Procura, em espiral a partir do centro pedido, um lugar onde o nó novo não cubra nenhum outro.
@@ -795,7 +796,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       type: 'board',
       position: freeSpot(center, BOARD_SIZE, get().nodes),
       ...BOARD_SIZE,
-      data: { title: nextDefaultTitle('Quadro', get().nodes), stages: defaultStages(), tasks: [], nextId: 1 }
+      data: { title: nextDefaultTitle(t('panels.defaultBoard'), get().nodes), stages: defaultStages(), tasks: [], nextId: 1 }
     })
     set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), node] })
     return id
@@ -814,7 +815,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       type: 'generator',
       position: freeSpot(center, GENERATOR_SIZE, get().nodes),
       ...GENERATOR_SIZE,
-      data: { title: nextDefaultTitle('Gerador', get().nodes), ...DEFAULT_GENERATOR, images: [] }
+      data: { title: nextDefaultTitle(t('panels.defaultGenerator'), get().nodes), ...DEFAULT_GENERATOR, images: [] }
     })
     set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), node] })
     return id
@@ -963,7 +964,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       type: 'note',
       position: freeSpot(center, NOTE_SIZE, get().nodes),
       ...NOTE_SIZE,
-      data: { title: nextDefaultTitle('Nota', get().nodes), text: '' }
+      data: { title: nextDefaultTitle(t('panels.defaultNote'), get().nodes), text: '' }
     })
     set({ nodes: [...get().nodes, node] })
     return id
@@ -978,7 +979,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       position: { x: center.x - GROUP_SIZE.width / 2, y: center.y - GROUP_SIZE.height / 2 },
       ...GROUP_SIZE,
       data: {
-        title: nextDefaultTitle('Grupo', nodes),
+        title: nextDefaultTitle(t('panels.defaultGroup'), nodes),
         color: NODE_COLORS[nodes.filter((n) => n.type === 'frame').length % NODE_COLORS.length]
       }
     })
@@ -1004,7 +1005,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       width: maxX - minX + GROUP_PADDING * 2,
       height: maxY - minY + GROUP_PADDING * 2 + GROUP_HEADER,
       data: {
-        title: nextDefaultTitle('Grupo', nodes),
+        title: nextDefaultTitle(t('panels.defaultGroup'), nodes),
         color: NODE_COLORS[nodes.filter((n) => n.type === 'frame').length % NODE_COLORS.length]
       }
     })
@@ -1055,7 +1056,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       position: side.pos,
       ...T,
       data: {
-        title: uniqueTitle(`Regente ${group.data.title}`, nodes),
+        title: uniqueTitle(t('panels.conductorTitle', { group: group.data.title }), nodes),
         kind,
         cwd: members[0]?.data.cwd ?? lastCwd ?? '',
         roleId: 'regente'
@@ -1148,7 +1149,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       type: 'portal',
       position: freeSpot(center, PORTAL_SIZE, get().nodes),
       ...PORTAL_SIZE,
-      data: { title: nextDefaultTitle('Portal', get().nodes), url }
+      data: { title: nextDefaultTitle(t('panels.defaultPortal'), get().nodes), url }
     })
     set({ nodes: [...get().nodes, node] })
     return id
@@ -1171,7 +1172,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       data: {
         shape,
         color: get().drawColor,
-        title: nextDefaultTitle('Desenho', get().nodes),
+        title: nextDefaultTitle(t('panels.defaultShape'), get().nodes),
         ...(points ? { points } : {}),
         ...(shape === 'text' ? { text: '' } : {})
       }
@@ -1330,7 +1331,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   logActivity({ from, to, kind, summary, image }) {
     const { nodes, activity, activityOpen, activityUnread } = get()
     // Guarda os nomes do momento (o nó pode ser renomeado ou apagado depois)
-    const titleOf = (id: string): string => (id === 'voce' ? 'Você' : nodes.find((n) => n.id === id)?.data.title ?? '?')
+    const titleOf = (id: string): string => (id === 'voce' ? t('panels.you') : nodes.find((n) => n.id === id)?.data.title ?? '?')
     const entry: ActivityEntry = {
       id: ++activitySeq,
       at: Date.now(),
@@ -1420,7 +1421,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       mesa: {
         groupId: options.groupId,
         execution: options.execution,
-        title: options.title ?? 'Mesa',
+        title: options.title ?? t('panels.mesa'),
         ids: valid,
         layout: options.layout ?? 'auto',
         max: null
@@ -1511,7 +1512,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       type: 'band',
       position: { x, y },
       ...BAND_SIZE,
-      data: { title: uniqueTitle(title ?? nextDefaultTitle('Banda', nodes), nodes), members: ordered.map((t) => t.id), active: ordered[0].id }
+      data: { title: uniqueTitle(title ?? nextDefaultTitle(t('panels.defaultBand'), nodes), nodes), members: ordered.map((t) => t.id), active: ordered[0].id }
     })
     set({
       nodes: withBandVisibility([...cleaned.map((n) => ({ ...n, selected: false })), band]),

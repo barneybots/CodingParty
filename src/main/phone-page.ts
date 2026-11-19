@@ -1,8 +1,67 @@
+import { t, type Key } from '@shared/i18n'
+
 // Página do celular (servida por phone.ts). Sem bibliotecas: o navegador só libera o crypto.subtle
 // em HTTPS, então o SHA-256 e o HMAC que assinam cada pedido estão aqui em JavaScript puro.
 // O segredo vem no QR depois do "#" (nunca vai pela rede) e fica guardado no celular.
+// Os textos vêm de phonePage(), no idioma do app: __CP_LANG__ e __CP_LOADING__ no HTML e o objeto L
+// (var L = {};) no script. PHONE_PAGE é o modelo, sem os textos.
+
+const PAGE_TEXTS = {
+  loading: 'backend.phonePage.loading',
+  error: 'backend.phonePage.error',
+  needsYou: 'backend.phonePage.needsYou',
+  draft: 'backend.phonePage.draft',
+  blocked: 'backend.phonePage.blocked',
+  uncertain: 'backend.phonePage.uncertain',
+  returned: 'backend.phonePage.returned',
+  review: 'backend.phonePage.review',
+  integration: 'backend.phonePage.integration',
+  progress: 'backend.phonePage.progress',
+  completed: 'backend.phonePage.completed',
+  testRunning: 'backend.phonePage.testRunning',
+  testPass: 'backend.phonePage.testPass',
+  testFail: 'backend.phonePage.testFail',
+  testInterrupted: 'backend.phonePage.testInterrupted',
+  working: 'backend.phonePage.working',
+  waiting: 'backend.phonePage.waiting',
+  done: 'backend.phonePage.done',
+  idle: 'backend.phonePage.idle',
+  workCenter: 'backend.phonePage.workCenter',
+  viewDelivery: 'backend.phonePage.viewDelivery',
+  viewAgent: 'backend.phonePage.viewAgent',
+  empty: 'backend.phonePage.empty',
+  loadingChanges: 'backend.phonePage.loadingChanges',
+  test: 'backend.phonePage.test',
+  testPending: 'backend.phonePage.testPending',
+  noTestCommand: 'backend.phonePage.noTestCommand',
+  noDiff: 'backend.phonePage.noDiff',
+  truncated: 'backend.phonePage.truncated',
+  approve: 'backend.phonePage.approve',
+  confirmApprove: 'backend.phonePage.confirmApprove',
+  loadingScreen: 'backend.phonePage.loadingScreen',
+  interrupt: 'backend.phonePage.interrupt',
+  confirmInterrupt: 'backend.phonePage.confirmInterrupt',
+  messageFor: 'backend.phonePage.messageFor',
+  send: 'backend.phonePage.send',
+  emptyScreen: 'backend.phonePage.emptyScreen',
+  openQr: 'backend.phonePage.openQr'
+} satisfies Record<string, Key>
+
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+// A página pronta, com os textos no idioma atual do app
+export function phonePage(): string {
+  const texts = Object.fromEntries(Object.entries(PAGE_TEXTS).map(([name, key]) => [name, t(key)]))
+  // Dentro do <script>: o "<" escapado impede um "</script>" no meio do texto
+  const json = JSON.stringify(texts).replace(/</g, '\\u003c')
+  return PHONE_PAGE.replace('__CP_LANG__', () => escapeHtml(t('backend.phonePage.htmlLang')))
+    .replace('__CP_LOADING__', () => escapeHtml(texts.loading))
+    .replace('var L = {};', () => 'var L = ' + json + ';')
+}
+
 export const PHONE_PAGE = String.raw`<!doctype html>
-<html lang="pt-BR">
+<html lang="__CP_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -42,10 +101,12 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
 </head>
 <body>
 <header><button id="back" hidden>‹</button><h1 id="title">CodingParty</h1><span id="sub" class="note"></span></header>
-<main id="main"><p class="empty">Carregando…</p></main>
+<main id="main"><p class="empty">__CP_LOADING__</p></main>
 <script>
 (function () {
   'use strict';
+  var L = {};
+  function f(text, vars) { return text.replace(/\{(\w+)\}/g, function (all, k) { return k in vars ? String(vars[k]) : all; }); }
   // ---------- SHA-256 e HMAC (FIPS 180-4 / RFC 2104) ----------
   var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
   function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
@@ -104,17 +165,17 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
     var text = JSON.stringify(body), t = String(Date.now()), nonce = randomHex(16);
     var sig = hex(hmac(unhex(secret), new TextEncoder().encode(device + '.' + t + '.' + nonce + '.' + text)));
     return fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Time': t, 'X-Nonce': nonce, 'X-Sig': sig, 'X-Device': device }, body: text })
-      .then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.error || 'Erro ' + r.status); return data; }); });
+      .then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.error || f(L.error, { status: r.status })); return data; }); });
   }
 
   var main = document.getElementById('main'), title = document.getElementById('title'), sub = document.getElementById('sub'), back = document.getElementById('back');
   var current = null, timer = null, draft = '';
-  var labels = { permission: 'Precisa de você', waiting: 'Precisa de você', draft: 'Rascunho', blocked: 'Bloqueado',
-    uncertain: 'Envio incerto', returned: 'Devolvida', review: 'Pronto para revisar', integration: 'Integração pendente',
-    progress: 'Em andamento', completed: 'Concluído ainda não visto' };
-  var tests = { running: 'Em andamento', pass: 'Passou', fail: 'Falhou', interrupted: 'Interrompido' };
+  var labels = { permission: L.needsYou, waiting: L.needsYou, draft: L.draft, blocked: L.blocked,
+    uncertain: L.uncertain, returned: L.returned, review: L.review, integration: L.integration,
+    progress: L.progress, completed: L.completed };
+  var tests = { running: L.testRunning, pass: L.testPass, fail: L.testFail, interrupted: L.testInterrupted };
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  function stateOf(a) { return a.state === 'working' ? ['working', 'trabalhando'] : a.reason === 'waiting' ? ['waiting', 'espera você'] : a.reason === 'done' ? ['done', 'terminou'] : ['', 'parado']; }
+  function stateOf(a) { return a.state === 'working' ? ['working', L.working] : a.reason === 'waiting' ? ['waiting', L.waiting] : a.reason === 'done' ? ['done', L.done] : ['', L.idle]; }
   function fail(err) { main.replaceChildren(el('p', 'error', err.message)); }
   function screen(item, caption) {
     clearInterval(timer);
@@ -135,20 +196,20 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
         if (next === last) return;
         last = next;
         main.replaceChildren();
-        if (data.items.length) main.appendChild(el('h2', 'ws', 'Central de trabalho'));
+        if (data.items.length) main.appendChild(el('h2', 'ws', L.workCenter));
         data.items.forEach(function (item) {
           var card = el('section', 'task');
           card.appendChild(el('p', 'note', item.project + ' · ' + labels[item.kind]));
           card.appendChild(el('strong', '', item.title));
           card.appendChild(el('p', '', item.detail));
           if (item.kind === 'review') {
-            var review = el('button', '', 'Ver entrega');
+            var review = el('button', '', L.viewDelivery);
             review.onclick = function () { showReview(item, data.permissions.approve); };
             card.appendChild(review);
           } else if (item.kind === 'waiting' || item.kind === 'permission') {
             var agent = data.agents.find(function (a) { return a.id === item.nodeId; });
             if (agent) {
-              var open = el('button', '', 'Ver agente');
+              var open = el('button', '', L.viewAgent);
               open.onclick = function () { showAgent(agent, data.permissions); };
               card.appendChild(open);
             }
@@ -171,7 +232,7 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
             main.appendChild(button);
           });
         });
-        if (!data.items.length && !data.agents.length) main.appendChild(el('p', 'empty', 'Nenhum item para acompanhar.'));
+        if (!data.items.length && !data.agents.length) main.appendChild(el('p', 'empty', L.empty));
       }).catch(function (error) { if (!current) { last = ''; fail(error); } });
     };
     load(); timer = setInterval(load, 3000);
@@ -179,20 +240,20 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
 
   function showReview(item, canApprove) {
     screen(item, item.title);
-    main.appendChild(el('p', 'note', 'Carregando alterações…'));
+    main.appendChild(el('p', 'note', L.loadingChanges));
     api({ op: 'review', id: item.id, receipt: item.deliveryId }).then(function (data) {
       if (current !== item) return;
       main.replaceChildren();
       main.appendChild(el('p', 'note', item.project + ' · ' + item.commit));
-      main.appendChild(el('p', '', 'Teste: ' + (data.test ? tests[data.test] : data.requiresTest ? 'Pendente' : 'Sem comando configurado')));
+      main.appendChild(el('p', '', f(L.test, { state: data.test ? tests[data.test] : data.requiresTest ? L.testPending : L.noTestCommand })));
       if (data.diff.stats) main.appendChild(el('p', 'note', data.diff.stats));
-      main.appendChild(el('pre', '', data.diff.patch || 'Nenhuma alteração no diff.'));
-      if (data.diff.truncated) main.appendChild(el('p', 'note', 'O diff completo está disponível no computador.'));
+      main.appendChild(el('pre', '', data.diff.patch || L.noDiff));
+      if (data.diff.truncated) main.appendChild(el('p', 'note', L.truncated));
       if (canApprove) {
-        var button = el('button', 'primary', 'Aprovar entrega'), error = el('p', 'error');
+        var button = el('button', 'primary', L.approve), error = el('p', 'error');
         button.disabled = data.requiresTest && data.test !== 'pass';
         button.onclick = function () {
-          if (!confirm('Aprovar o commit ' + item.commit.slice(0, 12) + '?')) return;
+          if (!confirm(f(L.confirmApprove, { commit: item.commit.slice(0, 12) }))) return;
           button.disabled = true;
           api({ op: 'approve', id: item.id, receipt: item.deliveryId }).then(showList).catch(function (e) {
             if (current === item) { error.textContent = e.message; button.disabled = false; }
@@ -205,19 +266,19 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
 
   function showAgent(a, permissions) {
     screen(a, a.title);
-    var pre = el('pre', '', 'Carregando.'), error = el('p', 'error'), actions = el('div', 'row'), composer = el('div', '');
+    var pre = el('pre', '', L.loadingScreen), error = el('p', 'error'), actions = el('div', 'row'), composer = el('div', '');
     main.appendChild(pre);
-    var stop = el('button', '', 'Interromper agente');
+    var stop = el('button', '', L.interrupt);
     stop.onclick = function () {
-      if (confirm('Enviar Ctrl+C para ' + a.title + '?')) api({ op: 'interrupt', id: a.id }).then(refresh).catch(function (e) { error.textContent = e.message; });
+      if (confirm(f(L.confirmInterrupt, { name: a.title }))) api({ op: 'interrupt', id: a.id }).then(refresh).catch(function (e) { error.textContent = e.message; });
     };
     actions.appendChild(stop);
     main.appendChild(actions);
     var box = el('textarea');
-    box.placeholder = 'Mensagem para ' + a.title;
+    box.placeholder = f(L.messageFor, { name: a.title });
     box.value = draft;
     box.oninput = function () { draft = box.value; };
-    var send = el('button', 'primary', 'Enviar');
+    var send = el('button', 'primary', L.send);
     send.onclick = function () {
       var text = box.value.trim(); if (!text) return;
       send.disabled = true;
@@ -235,7 +296,7 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
         if (current !== a) return;
         showPermissions(data.permissions);
         sub.textContent = stateOf(data.agent)[1];
-        if (pre.textContent !== data.screen) { pre.textContent = data.screen || '(tela vazia)'; if (stick) pre.scrollTop = pre.scrollHeight; }
+        if (pre.textContent !== data.screen) { pre.textContent = data.screen || L.emptyScreen; if (stick) pre.scrollTop = pre.scrollHeight; }
       }).catch(function (e) { if (current === a) error.textContent = e.message; });
     }
     refresh(); timer = setInterval(refresh, 2000);
@@ -243,7 +304,7 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
 
   back.onclick = showList;
   if (credentialPattern.test(credential)) showList();
-  else main.replaceChildren(el('p', 'empty', 'Abra pelo QR code em Configurações · Celular, no CodingParty.'));
+  else main.replaceChildren(el('p', 'empty', L.openQr));
 })();
 </script>
 </body>

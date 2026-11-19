@@ -5,6 +5,7 @@ import os from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { ComfyStatus } from '@shared/ipc'
+import { t } from '@shared/i18n'
 import { baseUrl, comfyStatus } from './comfy'
 import { logDir, writeLog } from './log'
 import { stopChildTree } from './stop-child'
@@ -19,6 +20,10 @@ const POLL_MS = 1500
 const LOG_TAIL = 30
 // Depois de o ComfyUI cair, só liga sozinho de novo passado esse tempo (ou ao gerar)
 const RETRY_AFTER_MS = 60_000
+
+// crashed: o ComfyUI que o CodingParty ligou fechou sozinho (a mensagem em error explica). A interface
+// usa isto em vez de procurar um trecho do texto, que muda com o idioma.
+export type LauncherStatus = ComfyStatus & { crashed?: boolean }
 
 // Onde o próprio CodingParty instala o ComfyUI (dados locais: não vão no perfil itinerante do
 // Windows, são gigabytes)
@@ -71,27 +76,27 @@ export interface LauncherPrefs {
 export class ComfyLauncher {
   private stopped = false
   private child?: ChildProcess
-  private starting?: Promise<ComfyStatus>
+  private starting?: Promise<LauncherStatus>
   private tail: string[] = []
   // Erro do último ComfyUI que o CodingParty ligou e que caiu
-  private lastFailure?: { at: number; message: string }
+  private lastFailure?: { at: number; code: number | null; last: string }
 
   constructor(private prefs: () => LauncherPrefs) {}
 
   // Estado do ComfyUI; se estiver desligado e der para ligar (e start não for false), começa a
   // ligar sem esperar. Primeiros passos e a janela de instalar só olham: não ligam nada.
-  async status(url = this.prefs().comfyUrl, start = true): Promise<ComfyStatus> {
+  async status(url = this.prefs().comfyUrl, start = true): Promise<LauncherStatus> {
     const status = await comfyStatus(url)
     const extra = { managed: Boolean(this.child), install: findComfyInstall(this.prefs().comfyPath) }
     const failure = this.lastFailure
-    if (!status.ok && failure && Date.now() - failure.at < RETRY_AFTER_MS) return { ...status, ...extra, error: failure.message }
+    if (!status.ok && failure && Date.now() - failure.at < RETRY_AFTER_MS) return { ...status, ...extra, error: this.failureMessage(failure), crashed: true }
     if (status.ok || !start || !this.canStart(url)) return { ...status, ...extra }
     void this.ensure(url)
     return { ...status, ...extra, starting: true }
   }
 
   // Garante o ComfyUI no ar: liga se preciso e espera ele responder
-  async ensure(url = this.prefs().comfyUrl): Promise<ComfyStatus> {
+  async ensure(url = this.prefs().comfyUrl): Promise<LauncherStatus> {
     const status = await comfyStatus(url)
     if (status.ok || !this.canStart(url)) return status
     this.starting ??= this.start(url).finally(() => (this.starting = undefined))
@@ -133,7 +138,11 @@ export class ComfyLauncher {
     return !this.stopped && p.comfyAutoStart && localPort(url) !== undefined && findComfyInstall(p.comfyPath) !== undefined
   }
 
-  private async start(url: string): Promise<ComfyStatus> {
+  private failureMessage(failure: { code: number | null; last: string }): string {
+    return t('backend.comfy.crashed', { code: String(failure.code), lines: failure.last || t('backend.comfy.noLines') })
+  }
+
+  private async start(url: string): Promise<LauncherStatus> {
     const dir = findComfyInstall(this.prefs().comfyPath)!
     const port = localPort(url)!
     if (!this.child) {
@@ -169,10 +178,7 @@ export class ComfyLauncher {
         if (this.child !== child) return
         this.child = undefined
         const last = this.tail.slice(-3).join(' · ')
-        this.lastFailure = {
-          at: Date.now(),
-          message: `o ComfyUI fechou sozinho (código ${code}). Últimas linhas: ${last || '(nenhuma)'}. Log completo em logs\\comfyui.log.`
-        }
+        this.lastFailure = { at: Date.now(), code, last }
         writeLog('AVISO', 'ComfyUI fechou:', code, last)
       })
       child.on('error', (err) => writeLog('AVISO', 'Não deu para ligar o ComfyUI:', err.message))
@@ -184,8 +190,11 @@ export class ComfyLauncher {
     for (;;) {
       const status = await comfyStatus(url)
       if (status.ok) return { ...status, managed: true, install: dir }
-      if (!this.child) return { ...status, error: this.lastFailure?.message ?? status.error, install: dir }
-      if (Date.now() > end) return { ...status, error: 'o ComfyUI demorou mais de 3 minutos para ligar. Veja logs\\comfyui.log.', install: dir }
+      if (!this.child) {
+        const failure = this.lastFailure
+        return failure ? { ...status, error: this.failureMessage(failure), crashed: true, install: dir } : { ...status, install: dir }
+      }
+      if (Date.now() > end) return { ...status, error: t('backend.comfy.startTimeout'), install: dir }
       await new Promise((r) => setTimeout(r, POLL_MS))
     }
   }

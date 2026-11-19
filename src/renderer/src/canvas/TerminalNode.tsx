@@ -15,6 +15,7 @@ import { RoleChip } from './RoleChip'
 import { confirmRemove, focusNode, openFocus } from './actions'
 import { closeMesa } from './MesaView'
 import { askConfirm } from '../dialogs/ConfirmDialog'
+import { useT } from '../i18n'
 
 const folderName = (cwd: string): string => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
 
@@ -40,6 +41,7 @@ export const TerminalNode = memo(function TerminalNode({
   selected
 }: NodeProps<TerminalFlowNode>): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
+  const { t } = useT()
   const workspaceId = useWorkspace((s) => s.workspaceId)
   const status = useWorkspace((s) => s.status[id])
   const attention = useWorkspace((s) => s.attention[id] === true)
@@ -104,7 +106,13 @@ export const TerminalNode = memo(function TerminalNode({
   const hasRoutine = useWorkspace((s) => s.routines.some((r) => r.targetId === id && !r.paused))
   const unloaded = data.unloaded === true
   const state = exited || unloaded ? 'off' : status === 'working' ? 'working' : onImage ? 'image' : attention ? 'attention' : 'idle'
-  const stateLabel = { off: unloaded ? 'Descarregado' : 'Encerrado', attention: stopReason === 'done' ? 'Terminou' : 'Esperando você', working: 'Trabalhando…', image: 'Esperando a imagem', idle: stopReason === 'done' ? 'Terminou' : 'Parado' }[state]
+  const stateLabel = {
+    off: t(unloaded ? 'canvas.state.unloaded' : 'canvas.state.exited'),
+    attention: t(stopReason === 'done' ? 'canvas.state.done' : 'canvas.state.waiting'),
+    working: t('canvas.state.working'),
+    image: t('canvas.state.image'),
+    idle: t(stopReason === 'done' ? 'canvas.state.done' : 'canvas.state.idle')
+  }[state]
 
   return (
     <>
@@ -142,11 +150,11 @@ export const TerminalNode = memo(function TerminalNode({
           <span className="node-glyph" title={AGENT_LABELS[data.kind]}>
             <AgentGlyph kind={data.kind} size={14} />
           </span>
-          <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+          <EditableTitle className="node-title" value={data.title} onChange={(title) => renameNode(id, title)} />
           {/* Detalhes discretos depois do nome: modelo, papel, máquina e pasta (somem se faltar espaço) */}
           <span className="node-meta">
             {data.bypass && (
-              <span className="host-chip host-chip--bypass" title="Modo bypass: este agente roda comandos e edita arquivos sem pedir permissão">
+              <span className="host-chip host-chip--bypass" title={t('canvas.terminal.bypassHint')}>
                 bypass
               </span>
             )}
@@ -177,14 +185,14 @@ export const TerminalNode = memo(function TerminalNode({
             )}
           </span>
           {hasRoutine && (
-            <button className="routine-chip nodrag" title="Tem rotina ativa. Clique para ver." onClick={() => useWorkspace.getState().setRoutinesDialogOpen(true)}>
+            <button className="routine-chip nodrag" title={t('canvas.terminal.routineHint')} onClick={() => useWorkspace.getState().setRoutinesDialogOpen(true)}>
               <Icon name="clock" size={13} />
             </button>
           )}
           {narrow && (
             <button
               className="narrow-chip nodrag"
-              title={`${AGENT_LABELS[data.kind]} precisa de ${minCols} colunas e aqui cabem ${cols}: a tela dele pode embaralhar. Clique para alargar.`}
+              title={t('canvas.terminal.narrowHint', { agent: AGENT_LABELS[data.kind], min: minCols, cols: cols ?? 0 })}
               onClick={widen}
             >
               <Icon name="expand" size={13} />
@@ -194,7 +202,7 @@ export const TerminalNode = memo(function TerminalNode({
           {canChat && (
             <button
               className={`icon-button nodrag${chatting ? ' is-open' : ''}`}
-              title={chatting ? 'Voltar ao terminal' : 'Ver como conversa (respostas formatadas)'}
+              title={t(chatting ? 'canvas.backToTerminal' : 'canvas.terminal.viewChat')}
               onClick={() => setView(chatting ? 'terminal' : 'chat')}
             >
               <Icon name={chatting ? 'terminal' : 'chat'} size={15} />
@@ -202,30 +210,30 @@ export const TerminalNode = memo(function TerminalNode({
           )}
           <button
             className={`icon-button nodrag${hasDraft ? ' icon-button--marked' : ''}`}
-            title={hasDraft ? 'Prompt Composer (há um rascunho) · Ctrl+Shift+Espaço' : 'Prompt Composer · Ctrl+Shift+Espaço'}
+            title={t(hasDraft ? 'canvas.terminal.composerDraft' : 'canvas.composerTitle')}
             onClick={() => openComposer(id)}
           >
             <Icon name="pencil" size={15} />
           </button>
           <button
             className={`icon-button nodrag${isFocused ? ' is-open' : ''}`}
-            title={isFocused ? 'Voltar ao canvas · Ctrl+Shift+F' : 'Abrir grande (modo foco) · Ctrl+Shift+F'}
+            title={t(isFocused ? 'canvas.backToCanvas' : 'canvas.terminal.openFocus')}
             onClick={() => (away === 'mesa' ? closeMesa() : isFocused ? setFocused(null) : openFocus(id))}
           >
             <Icon name="focus" size={15} />
           </button>
           <NodeMenu
             items={[
-              { label: 'Abrir grande', icon: 'focus', hint: 'Ctrl+Shift+F', onClick: () => openFocus(id) },
-              { label: 'Zoom 100% aqui', icon: 'target', hint: 'Ctrl+Shift+1', onClick: () => focusNode(rf, id) },
-              { label: 'Reiniciar', icon: 'restart', onClick: restart },
+              { label: t('canvas.terminal.menuOpenLarge'), icon: 'focus', hint: 'Ctrl+Shift+F', onClick: () => openFocus(id) },
+              { label: t('canvas.terminal.menuZoom'), icon: 'target', hint: 'Ctrl+Shift+1', onClick: () => focusNode(rf, id) },
+              { label: t('canvas.terminal.menuRestart'), icon: 'restart', onClick: restart },
               ...(BYPASS_FLAGS[data.kind] && isLocal
                 ? [
                     {
-                      label: data.bypass ? 'Voltar a pedir permissão (reinicia)' : 'Sem pedir permissão: bypass (reinicia)',
+                      label: t(data.bypass ? 'canvas.terminal.menuBypassOff' : 'canvas.terminal.menuBypassOn'),
                       icon: 'shield' as const,
                       onClick: async () => {
-                        if (!data.bypass && !(await askConfirm({ title: `Ligar o modo bypass em ${data.title}?`, message: 'Ele vai rodar comandos e editar arquivos sem perguntar. O terminal reinicia.', confirm: 'Ligar bypass', danger: true, icon: 'shield' }))) return
+                        if (!data.bypass && !(await askConfirm({ title: t('canvas.terminal.bypassConfirmTitle', { name: data.title }), message: t('canvas.terminal.bypassConfirmMessage'), confirm: t('canvas.terminal.bypassConfirm'), danger: true, icon: 'shield' }))) return
                         useWorkspace.getState().setTerminalBypass(id, !data.bypass)
                         restart()
                       }
@@ -233,26 +241,26 @@ export const TerminalNode = memo(function TerminalNode({
                   ]
                 : []),
               unloaded
-                ? { label: 'Recarregar', icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], false) }
-                : { label: 'Descarregar (libera memória)', icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], true) },
+                ? { label: t('canvas.reload'), icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], false) }
+                : { label: t('canvas.terminal.menuUnload'), icon: 'power', onClick: () => useWorkspace.getState().setUnloaded([id], true) },
               null,
               ...(data.cwd && isLocal
                 ? [
-                    { label: 'Abrir a pasta', icon: 'folder' as const, onClick: () => window.spacepart.openFolder(data.cwd) },
-                    { label: 'Copiar o caminho', icon: 'copy' as const, onClick: () => window.spacepart.clipboard.writeText(data.cwd) },
+                    { label: t('canvas.openFolder'), icon: 'folder' as const, onClick: () => window.spacepart.openFolder(data.cwd) },
+                    { label: t('canvas.copyPath'), icon: 'copy' as const, onClick: () => window.spacepart.clipboard.writeText(data.cwd) },
                     null
                   ]
                 : []),
-              { label: 'Fechar terminal', icon: 'close', danger: true, onClick: close }
+              { label: t('canvas.terminal.close'), icon: 'close', danger: true, onClick: close }
             ]}
           />
         </header>
         {isFocused ? (
           <div className="term-node__away">
             <Icon name={away === 'mesa' ? 'mesa' : 'focus'} size={28} />
-            <span>{away === 'mesa' ? 'Aberto na Mesa' : 'Aberto em modo foco'}</span>
+            <span>{t(away === 'mesa' ? 'canvas.terminal.awayMesa' : 'canvas.terminal.awayFocus')}</span>
             <button className="button nodrag" onClick={() => (away === 'mesa' ? closeMesa() : setFocused(null))}>
-              Voltar para cá
+              {t('canvas.terminal.bringBack')}
             </button>
           </div>
         ) : (

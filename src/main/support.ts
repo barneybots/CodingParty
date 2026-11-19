@@ -5,6 +5,7 @@ import os from 'node:os'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
 import { CREATOR, SETUP_AGENTS, SETUP_TOOLS, type ComfyStatus, type SetupCheck } from '@shared/ipc'
+import { localeOf, t } from '@shared/i18n'
 import { logDir } from './log'
 
 // Primeiros passos (o que está instalado), o relatório de problema e as licenças de terceiros.
@@ -16,7 +17,7 @@ export function setupCheck(findExecutable: (name: string) => string | null): Set
 }
 
 const tail = (file: string, lines: number): string => {
-  if (!existsSync(file)) return '(não existe)'
+  if (!existsSync(file)) return t('main.report.missing')
   return readFileSync(file, 'utf8').split(/\r?\n/).slice(-lines).join('\n')
 }
 
@@ -28,24 +29,30 @@ export async function reportProblem(check: SetupCheck, comfy: ComfyStatus): Prom
     windowsHide: true,
     encoding: 'utf8'
   }).stdout?.trim()
+  const yesNo = (ok: boolean): string => (ok ? t('main.report.yes') : t('main.report.no'))
   const lines = [
-    `Relatório do CodingParty · ${new Date().toLocaleString('pt-BR')}`,
-    `Mande este arquivo para ${CREATOR.name} (${CREATOR.url}) contando o que aconteceu.`,
+    t('main.report.title', { date: new Date().toLocaleString(localeOf()) }),
+    t('main.report.sendTo', { name: CREATOR.name, url: CREATOR.url }),
     '',
-    `Versão: ${app.getVersion()}${process.env.PORTABLE_EXECUTABLE_DIR ? ' (portátil)' : ''}`,
-    `Windows: ${os.release()} ${os.arch()} · ${Math.round(os.totalmem() / 1024 ** 3)} GB de memória`,
-    `Placa de vídeo: ${gpu || '(não identificada)'}`,
-    `Instalado: ${Object.entries(check.installed).map(([id, ok]) => `${id} ${ok ? 'sim' : 'não'}`).join(', ')} · winget ${check.winget ? 'sim' : 'não'}`,
-    `ComfyUI: ${comfy.ok ? `no ar (${comfy.device ?? '?'}, ${comfy.checkpoints.length} modelos)` : `fora do ar (${comfy.error ?? 'sem resposta'})`}${comfy.install ? ` · instalado em ${comfy.install}` : ''}`,
+    t('main.report.version', { version: app.getVersion() }) + (process.env.PORTABLE_EXECUTABLE_DIR ? t('main.report.portable') : ''),
+    t('main.report.windows', { release: os.release(), arch: os.arch(), gb: Math.round(os.totalmem() / 1024 ** 3) }),
+    t('main.report.gpu', { gpu: gpu || t('main.report.gpuUnknown') }),
+    t('main.report.installed', {
+      list: Object.entries(check.installed).map(([id, ok]) => `${id} ${yesNo(Boolean(ok))}`).join(', '),
+      winget: yesNo(check.winget)
+    }),
+    `ComfyUI: ${comfy.ok
+      ? t('main.report.comfyUp', { device: comfy.device ?? '?', n: comfy.checkpoints.length })
+      : t('main.report.comfyDown', { error: comfy.error ?? t('main.report.noResponse') })}${comfy.install ? t('main.report.comfyInstall', { path: comfy.install }) : ''}`,
     '',
-    '----- spacepart.log (fim) -----',
+    t('main.report.logEnd', { file: 'spacepart.log' }),
     tail(join(logDir(), 'spacepart.log'), 300),
     '',
-    '----- comfyui.log (fim) -----',
+    t('main.report.logEnd', { file: 'comfyui.log' }),
     tail(join(logDir(), 'comfyui.log'), 80)
   ]
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
-  const file = join(app.getPath('desktop'), `CodingParty-relatorio-${stamp}.txt`)
+  const file = join(app.getPath('desktop'), `${t('main.report.fileName')}-${stamp}.txt`)
   await writeFile(file, lines.join('\r\n'), 'utf8')
   shell.showItemInFolder(file)
   return file

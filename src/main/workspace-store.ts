@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { app, shell } from 'electron'
 import type { BoardNodeData, BoardUpdate, WorkspaceBackup, WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
 import { getCurrentWorkspaceId, setCurrentWorkspaceId } from './app-settings'
+import { t } from '@shared/i18n'
 
 // Um arquivo JSON por workspace em %APPDATA%\CodingParty\workspaces\<id>.json.
 // O workspace aberto por último fica em settings.json.
@@ -260,9 +261,9 @@ export function listBackups(id: string): WorkspaceBackup[] {
 // Devolve o conteúdo da cópia; o atual fica guardado como antes-de-voltar (dá para desfazer)
 export function restoreBackup(id: string, name: string): WorkspaceFile {
   assertId(id)
-  if (!/^(\d{4}-\d{2}-\d{2}|antes-de-voltar)$/.test(name)) throw new Error(`cópia inválida: ${name}`)
+  if (!/^(\d{4}-\d{2}-\d{2}|antes-de-voltar)$/.test(name)) throw new Error(t('backend.ws.invalidBackup', { name }))
   const data = readJson<WorkspaceFile>(join(backupDir(id), `${name}.json`))
-  if (data.version !== 1) throw new Error(`versão desconhecida: ${data.version}`)
+  if (data.version !== 1) throw new Error(t('backend.ws.unknownVersion', { version: String(data.version) }))
   if (existsSync(fileFor(id))) {
     mkdirSync(backupDir(id), { recursive: true })
     const current = withBoardProgress(id, readJson<WorkspaceFile>(fileFor(id)))
@@ -332,8 +333,9 @@ export function getCurrentWorkspace(): WorkspaceMeta {
   const found = all.find((w) => w.id === current) ?? all[0]
   if (found) return found
   // Primeira vez: cria o workspace padrão
-  saveWorkspaceSync('default', emptyWorkspace('Workspace padrão'))
-  return { id: 'default', name: 'Workspace padrão' }
+  const name = t('backend.ws.default')
+  saveWorkspaceSync('default', emptyWorkspace(name))
+  return { id: 'default', name }
 }
 
 export function setCurrentWorkspace(id: string): void {

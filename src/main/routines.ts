@@ -3,6 +3,7 @@ import { rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { ROUTINE_MAX_INTERVAL, ROUTINE_MIN_INTERVAL, routineSteps, type Routine, type RoutineFired } from '@shared/ipc'
+import { t } from '@shared/i18n'
 
 // Rotinas: prompts mandados a um agente de tempos em tempos, em %APPDATA%\CodingParty\rotinas.json.
 // Só rodam com o app aberto e com o agente rodando; um agente ocupado não é interrompido.
@@ -126,7 +127,7 @@ export class RoutineRunner {
       const age = now - chain.stepAt
       if (age > STEP_LIMIT_MS) {
         this.chains.delete(target)
-        this.patch(chain.routineId, { lastResult: 'Um passo demorou demais; os seguintes não foram mandados.' })
+        this.patch(chain.routineId, { lastResult: t('backend.routine.stepTooLong') })
       } else if (!chain.sawWork && age > STEP_NO_REACTION_MS && !this.deps.isWorking(target)) {
         void this.nextStep(target, chain)
       }
@@ -137,20 +138,20 @@ export class RoutineRunner {
   private attempt(routine: Routine, now: number, manual: boolean): void {
     const next = now + routine.intervalMin * MINUTE
     const steps = routineSteps(routine.text)
-    if (!steps.length) return this.patch(routine.id, { nextRunAt: next, lastResult: 'A rotina está sem texto.' })
+    if (!steps.length) return this.patch(routine.id, { nextRunAt: next, lastResult: t('backend.routine.noText') })
     if (!this.deps.isRunning(routine.targetId)) {
-      return this.patch(routine.id, { nextRunAt: next, lastResult: `${routine.targetTitle} não estava rodando; tento de novo no próximo horário.` })
+      return this.patch(routine.id, { nextRunAt: next, lastResult: t('backend.routine.notRunning', { name: routine.targetTitle }) })
     }
     // Ocupado: não interrompe. A rotina continua vencida e tenta no próximo ciclo do relógio
     if (this.deps.isWorking(routine.targetId) || this.chains.has(routine.targetId)) {
-      const waiting = `Esperando ${routine.targetTitle} terminar o que está fazendo.`
+      const waiting = t('backend.routine.waiting', { name: routine.targetTitle })
       if (routine.lastResult !== waiting) this.patch(routine.id, { lastResult: waiting })
       if (manual) this.patch(routine.id, { nextRunAt: now })
       return
     }
     const [first, ...rest] = steps
     if (rest.length) this.chains.set(routine.targetId, { routineId: routine.id, rest, sawWork: false, stepAt: now })
-    this.patch(routine.id, { nextRunAt: next, lastRunAt: now, lastResult: 'Mandada.' })
+    this.patch(routine.id, { nextRunAt: next, lastRunAt: now, lastResult: t('backend.routine.sent') })
     void this.send(routine, first)
   }
 
@@ -175,7 +176,7 @@ export class RoutineRunner {
       this.deps.fired({ workspaceId: routine.workspaceId, targetId: routine.targetId, name: routine.name, text })
     } catch (err) {
       this.chains.delete(routine.targetId)
-      this.patch(routine.id, { lastResult: `Não consegui mandar: ${(err as Error).message}` })
+      this.patch(routine.id, { lastResult: t('backend.routine.sendFailed', { error: (err as Error).message }) })
     }
   }
 }

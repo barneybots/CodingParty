@@ -6,11 +6,12 @@ import { AgentPicker } from '../components/AgentPicker'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { ensureRole } from '../store/persistence'
 import { fitAll, viewportCenter } from './actions'
-import { buildTeam, savedTemplate, TEAMS, type MemberChoice, type TeamTemplate } from './teams'
-import { GALLERY } from './partituras'
+import { buildTeam, savedTemplate, teamPresets, type MemberChoice, type TeamTemplate } from './teams'
+import { gallery, partituraDescription, partituraName } from './partituras'
 import { openPartituraFile } from './PartituraDialogs'
 import { askConfirm } from '../dialogs/ConfirmDialog'
 import { coordinatorNote } from './roleSupport'
+import { useT } from '../i18n'
 
 const KINDS: AgentKind[] = AI_AGENTS
 
@@ -28,6 +29,7 @@ export function TeamsDialog(): React.JSX.Element | null {
 
 function TeamsForm(): React.JSX.Element {
   const rf = useReactFlow<AppNode>()
+  const { t: tr, tn } = useT()
   const { lastCwd, lastKind, setTeamsDialogOpen, addTeam } = useWorkspace.getState()
   const roles = useWorkspace((s) => s.roles)
   const defaultKind: AgentKind = lastKind === 'shell' ? 'claude' : lastKind
@@ -35,13 +37,15 @@ function TeamsForm(): React.JSX.Element {
   useEffect(() => {
     window.spacepart.teams.list().then(setSaved)
   }, [])
+  // Montadas a cada desenho, no idioma atual
+  const presets = teamPresets()
   const templates: TeamTemplate[] = [
-    ...GALLERY.map((p) => ({ ...savedTemplate(p.equipe), tag: 'partitura' })),
-    ...TEAMS,
+    ...gallery().map((p) => ({ ...savedTemplate(p.equipe), name: partituraName(p, tr), description: partituraDescription(p, tr), tag: 'partitura' })),
+    ...presets,
     ...saved.map((t) => ({ ...savedTemplate(t), tag: 'sua' }))
   ]
   const [templateId, setTemplateId] = useState('codigo')
-  const template = templates.find((t) => t.id === templateId) ?? TEAMS[0]
+  const template = templates.find((t) => t.id === templateId) ?? presets[0]
   const [choices, setChoices] = useState(() => initialChoices(template, defaultKind, roles))
   const [cwd, setCwd] = useState(lastCwd ?? '')
   const cloud = cloudSyncFolder(cwd)
@@ -52,9 +56,9 @@ function TeamsForm(): React.JSX.Element {
     setChoices(initialChoices(t, defaultKind, roles))
   }
   const removeSaved = async (t: TeamTemplate): Promise<void> => {
-    if (!(await askConfirm({ title: `Apagar a equipe salva "${t.name}"?`, confirm: 'Apagar equipe', danger: true, icon: 'team' }))) return
+    if (!(await askConfirm({ title: tr('agents.teams.removeSavedTitle', { name: t.name }), confirm: tr('agents.teams.removeSavedConfirm'), danger: true, icon: 'team' }))) return
     setSaved(await window.spacepart.teams.remove(t.id))
-    if (templateId === t.id) pickTemplate(TEAMS[1])
+    if (templateId === t.id) pickTemplate(presets[1])
   }
   const setChoice = (i: number, patch: Partial<MemberChoice>): void =>
     setChoices((all) => all.map((c, j) => (j === i ? { ...c, ...patch } : c)))
@@ -83,8 +87,8 @@ function TeamsForm(): React.JSX.Element {
       <form className="dialog dialog--wide dialog--scroll teams2" onSubmit={create} onKeyDown={(e) => e.key === 'Escape' && close()}>
         <div className="teams2__head">
           <div>
-            <h2 className="dialog__title">Equipe pronta</h2>
-            <p className="teams2__lead">Agentes com papéis, já ligados e dentro de um grupo.</p>
+            <h2 className="dialog__title">{tr('agents.teams.title')}</h2>
+            <p className="teams2__lead">{tr('agents.teams.lead')}</p>
           </div>
           <button
             type="button"
@@ -94,20 +98,20 @@ function TeamsForm(): React.JSX.Element {
               void openPartituraFile()
             }}
           >
-            Abrir partitura…
+            {tr('agents.teams.openScore')}
           </button>
         </div>
 
         <section className="teams2__step">
           <h3 className="teams2__title">
-            <span className="teams2__num">1</span>Escolha a equipe
+            <span className="teams2__num">1</span>{tr('agents.teams.step1')}
           </h3>
           <div className="teams2__grid">
             {templates.map((t) => {
               const extras = [
-                ...(t.note ? ['nota'] : []),
-                ...(t.portal ? ['portal'] : []),
-                ...(t.saved?.extras.map((x) => (x.type === 'board' ? 'quadro' : 'nota')) ?? [])
+                ...(t.note ? [tr('agents.teams.extraNote')] : []),
+                ...(t.portal ? [tr('agents.teams.extraPortal')] : []),
+                ...(t.saved?.extras.map((x) => (x.type === 'board' ? tr('agents.teams.extraBoard') : tr('agents.teams.extraNote'))) ?? [])
               ]
               return (
                 <div key={t.id} className="team-card-wrap">
@@ -119,7 +123,7 @@ function TeamsForm(): React.JSX.Element {
                   >
                     <span className="teams2__card-top">
                       <span className="teams2__card-name">{t.name}</span>
-                      {t.tag && <span className={`teams2__tag teams2__tag--${t.tag}`}>{t.tag === 'sua' ? 'salva' : t.tag}</span>}
+                      {t.tag && <span className={`teams2__tag teams2__tag--${t.tag}`}>{t.tag === 'sua' ? tr('agents.teams.tagSaved') : t.tag === 'partitura' ? tr('agents.teams.tagScore') : t.tag}</span>}
                     </span>
                     <span className="teams2__card-desc">{t.description}</span>
                     <span className="teams2__card-foot">
@@ -128,12 +132,12 @@ function TeamsForm(): React.JSX.Element {
                           <i key={m.title} style={{ background: roles.find((r) => r.id === m.roleId)?.color ?? 'var(--text-dim)' }} />
                         ))}
                       </span>
-                      {t.members.length} {t.members.length === 1 ? 'agente' : 'agentes'}
+                      {tn('common.agentCount', t.members.length)}
                       {extras.length > 0 && <span className="teams2__extras">+ {[...new Set(extras)].join(', ')}</span>}
                     </span>
                   </button>
                   {t.tag === 'sua' && (
-                    <button type="button" className="icon-button icon-button--danger team-card__remove" title="Apagar esta equipe salva" onClick={() => removeSaved(t)}>
+                    <button type="button" className="icon-button icon-button--danger team-card__remove" title={tr('agents.teams.removeSaved')} onClick={() => removeSaved(t)}>
                       ×
                     </button>
                   )}
@@ -146,25 +150,25 @@ function TeamsForm(): React.JSX.Element {
         <section className="teams2__step">
           <div className="teams2__title-row">
             <h3 className="teams2__title">
-              <span className="teams2__num">2</span>Quem faz cada papel
+              <span className="teams2__num">2</span>{tr('agents.teams.step2')}
             </h3>
             <span className="teams2__all">
-              Todos como
-              <AgentPicker label="Mesmo agente para todos" kinds={KINDS} value={allSame} placeholder="Misturado" onChange={setAll} />
+              {tr('agents.teams.allAs')}
+              <AgentPicker label={tr('agents.teams.sameAgent')} kinds={KINDS} value={allSame} placeholder={tr('agents.teams.mixed')} onChange={setAll} />
             </span>
           </div>
         <div className="teams2__members">
           {template.members.map((m, i) => {
             const role = roles.find((r) => r.id === m.roleId)
             const choice = choices[i]
-            const lockNote = role?.coordinatorOnly ? coordinatorNote(choice.kind) : undefined
+            const lockNote = role?.coordinatorOnly ? coordinatorNote(choice.kind, tr) : undefined
             return (
               <div key={m.title} className="team-member teams2__member">
                 <span className="team-member__name" style={{ '--role-color': role?.color } as React.CSSProperties}>
                   {m.title}
                 </span>
                 <AgentPicker
-                  label={`Tipo de ${m.title}`}
+                  label={tr('agents.teams.memberKind', { name: m.title })}
                   kinds={[...KINDS, 'shell' as AgentKind]}
                   value={choice.kind}
                   onChange={(kind) => setChoice(i, { kind })}
@@ -172,7 +176,7 @@ function TeamsForm(): React.JSX.Element {
                 {choice.kind === 'claude' ? (
                   <select
                     className="input team-member__select"
-                    aria-label={`Modelo de ${m.title}`}
+                    aria-label={tr('agents.teams.memberModel', { name: m.title })}
                     value={choice.model ?? ''}
                     onChange={(e) => setChoice(i, { model: (e.target.value || undefined) as ClaudeModel | undefined })}
                   >
@@ -194,12 +198,12 @@ function TeamsForm(): React.JSX.Element {
 
         <label className="field teams2__step">
           <span className="teams2__title">
-            <span className="teams2__num">3</span>Pasta do projeto
+            <span className="teams2__num">3</span>{tr('agents.teams.step3')}
           </span>
           <div className="input-row">
-            <input className="input" value={cwd} placeholder="Pasta pessoal do usuário" onChange={(e) => setCwd(e.target.value)} />
+            <input className="input" value={cwd} placeholder={tr('agents.homeFolder')} onChange={(e) => setCwd(e.target.value)} />
             <button type="button" className="button" onClick={pickFolder}>
-              Escolher…
+              {tr('common.choose')}
             </button>
           </div>
           {cloud && <span className="field__hint field__hint--warn">{cloudSyncWarning(cloud)}</span>}
@@ -207,10 +211,10 @@ function TeamsForm(): React.JSX.Element {
 
         <div className="dialog__actions">
           <button type="button" className="button" onClick={close}>
-            Cancelar
+            {tr('common.cancel')}
           </button>
           <button type="submit" className="button button--primary">
-            Criar {template.name.toLowerCase()}
+            {tr('agents.teams.create', { name: template.name.toLowerCase() })}
           </button>
         </div>
       </form>

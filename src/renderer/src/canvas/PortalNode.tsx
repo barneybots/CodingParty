@@ -5,6 +5,7 @@ import { useWorkspace, type PortalFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { Icon } from '../components/Icon'
+import { useT } from '../i18n'
 
 const BLANK = 'about:blank'
 
@@ -19,6 +20,7 @@ function normalizeUrl(input: string): string {
 // Uma página web dentro do canvas. Terminais ligados a ela podem lê-la e agir nela
 // (spacepart portal …); por isso o nó avisa o main qual é o conteúdo da página.
 export const PortalNode = memo(function PortalNode({ id, data, selected }: NodeProps<PortalFlowNode>): React.JSX.Element {
+  const { t } = useT()
   const { renameNode, removeNodes, setPortalUrl } = useWorkspace.getState()
   const viewRef = useRef<WebviewTag>(null)
   // O webview só recebe o endereço inicial; depois navega por loadURL, sem recarregar a cada mudança
@@ -82,22 +84,22 @@ export const PortalNode = memo(function PortalNode({ id, data, selected }: NodeP
       <NodeHandles />
       <header className="node-header node-drag">
         <span className="portal-node__icon">◎</span>
-        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <EditableTitle className="node-title" value={data.title} onChange={(title) => renameNode(id, title)} />
         <span className="node-spacer" />
-        <button className="icon-button icon-button--danger nodrag" title="Fechar portal" onClick={() => removeNodes([id])}>
+        <button className="icon-button icon-button--danger nodrag" title={t('canvas.portal.close')} onClick={() => removeNodes([id])}>
           <Icon name="close" size={14} />
         </button>
       </header>
       <div className="portal-node__bar">
-        <button className="icon-button" title="Voltar" disabled={!nav.back} onClick={() => viewRef.current?.goBack()}>
+        <button className="icon-button" title={t('common.back')} disabled={!nav.back} onClick={() => viewRef.current?.goBack()}>
           ‹
         </button>
-        <button className="icon-button" title="Avançar" disabled={!nav.forward} onClick={() => viewRef.current?.goForward()}>
+        <button className="icon-button" title={t('canvas.portal.forward')} disabled={!nav.forward} onClick={() => viewRef.current?.goForward()}>
           ›
         </button>
         <button
           className="icon-button"
-          title={loading ? 'Parar' : 'Recarregar'}
+          title={t(loading ? 'canvas.portal.stop' : 'canvas.reload')}
           onClick={() => (loading ? viewRef.current?.stop() : viewRef.current?.reload())}
         >
           {loading ? '×' : '↻'}
@@ -105,7 +107,7 @@ export const PortalNode = memo(function PortalNode({ id, data, selected }: NodeP
         <input
           className="portal-node__address nodrag"
           value={address}
-          placeholder="Digite um endereço (ex.: localhost:3000) e aperte Enter"
+          placeholder={t('canvas.portal.placeholder')}
           spellCheck={false}
           autoFocus={!data.url}
           onFocus={(e) => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, type IconName } from '../components/Icon'
+import { useT } from '../i18n'
 
 export interface NodeMenuItem {
   label: string
@@ -12,6 +13,7 @@ export interface NodeMenuItem {
 // Botão ⋯ do cabeçalho de um nó: junta as ações menos usadas numa lista.
 // null na lista vira um separador.
 export function NodeMenu({ items, marked }: { items: (NodeMenuItem | null)[]; marked?: boolean }): React.JSX.Element {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -28,8 +30,8 @@ export function NodeMenu({ items, marked }: { items: (NodeMenuItem | null)[]; ma
     <div className="node-menu nodrag" ref={ref}>
       <button
         className={`icon-button${open ? ' is-open' : ''}${marked ? ' icon-button--marked' : ''}`}
-        title="Mais ações"
-        aria-label="Mais ações"
+        title={t('shell.moreActions')}
+        aria-label={t('shell.moreActions')}
         onClick={() => setOpen((o) => !o)}
       >
         <Icon name="more" size={16} />

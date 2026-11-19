@@ -1,6 +1,7 @@
 import { needsIntegration, unseenCompletion } from '@shared/attention'
 import { pendingDependencies, planTasks, taskExecution } from '@shared/execution-plan'
 import { pendingGitDelivery, TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
+import { localeOf, t } from '@shared/i18n'
 
 // Quadro de tarefas: as colunas são as etapas do fluxo. Funções puras sobre os dados do quadro;
 // quem entrega as tarefas aos responsáveis é o AgentBus.
@@ -47,7 +48,7 @@ export function createTask(
     log: []
   }
   board.nextId += 1
-  recordTaskEvent(task, who, `criou em ${stage.name}`)
+  recordTaskEvent(task, who, t('agentsetup.task.log.created', { stage: stage.name }))
   board.tasks.push(task)
   return task
 }
@@ -59,7 +60,7 @@ export function moveTask(board: BoardNodeData, task: BoardTask, stage: FlowStage
   if (task.execution?.control?.state === 'paused' && isLastStage(board, stage.id)) delete task.execution.control
   if (!task.planStep) delete task.assignee
   delete task.returned
-  recordTaskEvent(task, who, note ? `${stage.name}: ${note}` : `moveu para ${stage.name}`)
+  recordTaskEvent(task, who, note ? `${stage.name}: ${note}` : t('agentsetup.task.log.moved', { stage: stage.name }))
   if (isLastStage(board, stage.id)) task.completedAt = task.log.at(-1)?.at
   else {
     delete task.completedAt
@@ -94,7 +95,7 @@ export function boardAttention(workspaceId: string, boardId: string, board: Boar
   return board.tasks.flatMap((task): AttentionItem[] => {
     const execution = taskExecution(board, task)
     if (execution?.control?.state === 'cancelled') return []
-    const stage = board.stages.find((step) => step.id === task.stage)?.name ?? 'Etapa atual'
+    const stage = board.stages.find((step) => step.id === task.stage)?.name ?? t('backend.board.currentStage')
     const since = task.log.at(-1)?.at ?? execution?.startedAt ?? 0
     const entry = (kind: AttentionItem['kind'], detail: string, at = since): AttentionItem => ({
       id: `${workspaceId}:${boardId}:${task.id}`, workspaceId, nodeId: boardId, taskId: task.id, stage,
@@ -102,40 +103,42 @@ export function boardAttention(workspaceId: string, boardId: string, board: Boar
     })
     const review = pendingGitDelivery(task)
     if (review) return [{
-      ...entry('review', `Revisar commit ${review.commit.slice(0, 12)}`, review.at),
+      ...entry('review', t('backend.board.reviewCommit', { commit: review.commit.slice(0, 12) }), review.at),
       deliveryId: review.id, commit: review.commit
     }]
     if (task.attempt?.state === 'uncertain') return [entry('uncertain',
-      task.checkout?.error ?? 'Confira o último envio e retome a tentativa')]
+      task.checkout?.error ?? t('backend.board.checkLastSend'))]
     if (task.returned && task.attempt?.state !== 'accepted') return [entry('returned', task.returned.reason, task.returned.at)]
     if (!execution) return []
     if (isLastStage(board, task.stage)) {
       const unseen = unseenCompletion(workspaceId, board, task)
-      if (task.execution && needsIntegration(workspaceId, board, task)) return [entry('integration', 'Entregas aprovadas aguardam integração')]
-      return unseen ? [entry('completed', 'Resultado disponível', unseen)] : []
+      if (task.execution && needsIntegration(workspaceId, board, task)) return [entry('integration', t('backend.board.awaitingIntegration'))]
+      return unseen ? [entry('completed', t('backend.board.resultReady'), unseen)] : []
     }
-    if (!execution.startedAt) return task.execution ? [entry('draft', 'Rascunho pronto para iniciar')] : []
-    if (execution.control?.state === 'paused') return task.execution ? [entry('blocked', 'Novos envios pausados', execution.control.at)] : []
+    if (!execution.startedAt) return task.execution ? [entry('draft', t('backend.board.draftReady'))] : []
+    if (execution.control?.state === 'paused') return task.execution ? [entry('blocked', t('backend.board.paused'), execution.control.at)] : []
     const dependencies = pendingDependencies(board, task)
-    if (dependencies.length) return [entry('blocked', 'Aguarda ' + dependencies.map((id) => `#${id} ${knownTasks.get(id)?.title ?? ''}`).join(', '))]
-    if (task.handoff) return [entry('blocked', 'Aguarda a liberação do agente anterior')]
-    if (task.attempt?.state === 'manual' || (task.execution && task.execution.mode !== 'automatic' && !task.attempt)) return [entry('blocked', 'A etapa precisa de um agente disponível')]
-    if (task.execution || task.attempt) return [entry('progress', task.attempt ? TASK_ATTEMPT_LABELS[task.attempt.state] : 'Acompanhando as tarefas do plano')]
+    if (dependencies.length) return [entry('blocked', t('backend.board.waitsFor', { tasks: dependencies.map((id) => `#${id} ${knownTasks.get(id)?.title ?? ''}`).join(', ') }))]
+    if (task.handoff) return [entry('blocked', t('backend.board.waitsHandoff'))]
+    if (task.attempt?.state === 'manual' || (task.execution && task.execution.mode !== 'automatic' && !task.attempt)) return [entry('blocked', t('backend.board.needsAgent'))]
+    if (task.execution || task.attempt) return [entry('progress', task.attempt ? TASK_ATTEMPT_LABELS[task.attempt.state] : t('backend.board.following'))]
     return []
   })
 }
 
 export function describeBoard(board: BoardNodeData, titleOf: (id: string) => string | undefined): string {
-  const lines = [`Quadro ${board.title}`]
+  const lines = [t('agentsetup.board.title', { title: board.title })]
   for (const stage of board.stages) {
     const owner = stage.owner ? titleOf(stage.owner) : undefined
     const tasks = board.tasks.filter((t) => t.stage === stage.id)
-    lines.push('', `## ${stage.name}${owner ? ` (responsável: ${owner})` : ''}${stage.done ? ` — pronto quando: ${stage.done}` : ''}`)
-    if (tasks.length === 0) lines.push('  (vazia)')
-    for (const t of tasks) {
-      const assignee = t.assignee ? ` [com ${titleOf(t.assignee) ?? '?'}]` : ''
-      const status = t.attempt ? ` · ${TASK_ATTEMPT_LABELS[t.attempt.state]}` : ''
-      lines.push(`  #${t.id} ${t.title}${assignee}${status}`)
+    const ownerText = owner ? t('agentsetup.board.owner', { owner }) : ''
+    const doneText = stage.done ? t('agentsetup.board.stageDone', { done: stage.done }) : ''
+    lines.push('', `## ${stage.name}${ownerText}${doneText}`)
+    if (tasks.length === 0) lines.push(t('agentsetup.board.empty'))
+    for (const task of tasks) {
+      const assignee = task.assignee ? t('agentsetup.board.with', { name: titleOf(task.assignee) ?? '?' }) : ''
+      const status = task.attempt ? ` · ${TASK_ATTEMPT_LABELS[task.attempt.state]}` : ''
+      lines.push(`  #${task.id} ${task.title}${assignee}${status}`)
     }
   }
   return lines.join('\n')
@@ -145,33 +148,34 @@ export function describeTask(board: BoardNodeData, task: BoardTask, titleOf: (id
   const stage = board.stages.find((s) => s.id === task.stage)
   const holder = holderOf(board, task)
   const lines = [
-    `#${task.id} ${task.title} (quadro ${board.title})`,
-    `Etapa: ${stage?.name ?? '?'}${holder ? ` · com ${titleOf(holder) ?? '?'}` : ''}`
+    t('agentsetup.task.header', { id: task.id, title: task.title, board: board.title }),
+    t('agentsetup.task.stage', { stage: stage?.name ?? '?' }) + (holder ? t('agentsetup.task.holder', { name: titleOf(holder) ?? '?' }) : '')
   ]
   const control = taskExecution(board, task)?.control?.state
-  if (control) lines.push(control === 'paused' ? 'Execução pausada para novos envios.' : 'Execução cancelada.')
-  if (task.handoff) lines.push('Aguarda a liberação do agente anterior.')
-  if (task.attempt) lines.push(`Entrega: ${TASK_ATTEMPT_LABELS[task.attempt.state]}`)
-  if (task.execution && !task.execution.startedAt) lines.push('Execução em rascunho, aguarda início pela pessoa.')
-  if (task.detail) lines.push('Detalhe: ' + task.detail)
-  if (task.execution?.criteria) lines.push('Critérios de aceite: ' + task.execution.criteria)
-  if (task.planStep?.criteria) lines.push('Critério de aceite da tarefa: ' + task.planStep.criteria)
-  if (task.requiredDeliveryStage === task.stage) lines.push('Esta etapa exige entrega Git.')
+  if (control) lines.push(control === 'paused' ? t('agentsetup.task.paused') : t('agentsetup.task.cancelled'))
+  if (task.handoff) lines.push(t('agentsetup.task.handoff'))
+  if (task.attempt) lines.push(t('agentsetup.task.attempt', { state: TASK_ATTEMPT_LABELS[task.attempt.state] }))
+  if (task.execution && !task.execution.startedAt) lines.push(t('agentsetup.task.draft'))
+  if (task.detail) lines.push(t('agentsetup.task.detail', { detail: task.detail }))
+  if (task.execution?.criteria) lines.push(t('agentsetup.task.criteria', { criteria: task.execution.criteria }))
+  if (task.planStep?.criteria) lines.push(t('agentsetup.task.stepCriteria', { criteria: task.planStep.criteria }))
+  if (task.requiredDeliveryStage === task.stage) lines.push(t('agentsetup.task.requiresGit'))
   if (task.delivery) {
     const delivery = task.delivery
-    const status = delivery.review?.decision === 'approved' ? 'aprovada' : delivery.review?.decision === 'rejected' ? 'devolvida' : 'em revisão'
-    lines.push('Entrega Git ' + delivery.commit + ' (' + status + ')')
+    const decision = delivery.review?.decision
+    const status = t(decision === 'approved' ? 'agentsetup.task.delivery.approved' : decision === 'rejected' ? 'agentsetup.task.delivery.rejected' : 'agentsetup.task.delivery.review')
+    lines.push(t('agentsetup.task.delivery', { commit: delivery.commit, status }))
   }
   if (task.execution?.mode === 'automatic') {
     const steps = planTasks(board, task.execution.id)
-    lines.push('Tarefas: ' + steps.map((step) => '#' + step.id + ' ' + step.title).join(', '))
+    lines.push(t('agentsetup.task.steps', { list: steps.map((step) => '#' + step.id + ' ' + step.title).join(', ') }))
   }
   const pending = pendingDependencies(board, task)
-  if (pending.length) lines.push('Aguarda as tarefas ' + pending.map((id) => '#' + id).join(', '))
-  if (stage?.done) lines.push(`Pronto quando: ${stage.done}`)
-  lines.push('Histórico:')
+  if (pending.length) lines.push(t('agentsetup.task.waits', { list: pending.map((id) => '#' + id).join(', ') }))
+  if (stage?.done) lines.push(t('agentsetup.task.done', { done: stage.done }))
+  lines.push(t('agentsetup.task.history'))
   for (const l of task.log) {
-    lines.push(`  ${new Date(l.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} ${l.who}: ${l.text}`)
+    lines.push(`  ${new Date(l.at).toLocaleTimeString(localeOf(), { hour: '2-digit', minute: '2-digit' })} ${l.who}: ${l.text}`)
   }
   return lines.join('\n')
 }

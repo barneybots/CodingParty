@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'n
 import { promisify } from 'node:util'
 import type { FloorInfo, FloorRepoStatus, FloorStatusMap, FloorTest, WorkspaceMeta } from '@shared/ipc'
 import { stopChildTree } from './stop-child'
+import { t } from '@shared/i18n'
 
 // Ferramentas dos andares (git worktrees), com ideias do Octo (github.com/lucasmarujo/octo, MIT):
 // - arquivos que o git ignora (como o .env) copiados do projeto para cada andar novo
@@ -36,10 +37,10 @@ const TEST_OUTPUT_LIMIT = 20000
 
 export function parseProjectConfig(content: string, strict = false): ProjectConfig {
   const raw = JSON.parse(content.replace(/^﻿/, '')) as Record<string, unknown>
-  if (strict && (!raw || typeof raw !== 'object' || Array.isArray(raw))) throw new Error('Configuração de projeto inválida.')
+  if (strict && (!raw || typeof raw !== 'object' || Array.isArray(raw))) throw new Error(t('backend.git.badConfig'))
   const list = raw.copiar ?? raw.copy
   const test = raw.teste ?? raw.test
-  if (strict && test !== undefined && typeof test !== 'string') throw new Error('O comando de teste precisa ser um texto.')
+  if (strict && test !== undefined && typeof test !== 'string') throw new Error(t('backend.git.testNotText'))
   return {
     copy: Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [],
     test: typeof test === 'string' && test.trim() ? test.trim() : undefined

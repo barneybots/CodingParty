@@ -3,6 +3,7 @@ import { EdgeLabelRenderer, Position, type ConnectionLineComponentProps, type Ed
 import type { EdgeData } from '@shared/ipc'
 import { motionOn } from '../motion'
 import { takeJustLinked, useWorkspace, type AppNode } from '../store/workspace'
+import { useT } from '../i18n'
 
 const SIDE: Record<Position, [number, number]> = {
   [Position.Left]: [-1, 0],
@@ -185,6 +186,7 @@ export function NeonEdge({
   selected,
   data
 }: EdgeProps): React.JSX.Element {
+  const { t, locale } = useT()
   const meaning = (data ?? {}) as EdgeData
   const rail = meaning.shape === 'trilho'
   const [plucked] = useState(() => takeJustLinked(id))
@@ -211,7 +213,7 @@ export function NeonEdge({
   })
   const flowing = working || imageFlow !== null
   const flowTowardTarget = imageFlow !== null ? imageFlow === target : last?.from === source
-  const badge = [commands && 'comanda', meaning.readOnly && 'só lê', meaning.label].filter(Boolean).join(' · ')
+  const badge = [commands && t('canvas.edge.commands'), meaning.readOnly && t('canvas.edge.readOnlyBadge'), meaning.label].filter(Boolean).join(' · ')
   const gradientId = `edge-gradient-${id}`
   const reverse = pulse !== undefined && pulse.from !== source
   const parcel = pulse?.text ? (pulse.text.length > PARCEL_CHARS ? `${pulse.text.slice(0, PARCEL_CHARS - 1).trimEnd()}…` : pulse.text) : ''
@@ -263,8 +265,8 @@ export function NeonEdge({
       >
         <title>
           {last
-            ? `${new Date(last.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${last.fromTitle} → ${last.toTitle}${flowing ? ' (trabalhando nisso)' : ''}\n${last.summary.slice(0, 280)}`
-            : 'Nenhuma mensagem por esta ligação ainda'}
+            ? `${new Date(last.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} · ${last.fromTitle} → ${last.toTitle}${flowing ? t('canvas.edge.working') : ''}\n${last.summary.slice(0, 280)}`
+            : t('canvas.edge.noMessages')}
         </title>
       </path>
       {pulse && (
@@ -335,6 +337,7 @@ function EdgeBadge({
   x: number
   y: number
 }): React.JSX.Element {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const [labeling, setLabeling] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -377,47 +380,47 @@ function EdgeBadge({
       // Tamanho legível em qualquer zoom (o rótulo fica dentro do canvas, que escala)
       style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(min(calc(1 / var(--canvas-zoom)), 1.6))` }}
     >
-      <button className={`edge-badge__pill${badge ? '' : ' edge-badge__pill--empty'}`} title="Tipo da ligação" onClick={() => setOpen((o) => !o)}>
-        {badge || 'tipo da ligação'}
+      <button className={`edge-badge__pill${badge ? '' : ' edge-badge__pill--empty'}`} title={t('canvas.edge.typeTitle')} onClick={() => setOpen((o) => !o)}>
+        {badge || t('canvas.edge.typePlaceholder')}
       </button>
       {open && (
         <div className="menu edge-badge__menu">
           {betweenAgents ? (
             <>
               <button className={`menu__item${meaning.kind !== 'comanda' ? ' is-active' : ''}`} onClick={() => choose({ kind: 'conversa' })}>
-                <span>Conversa</span>
-                <span className="menu__hint">os dois falam à vontade</span>
+                <span>{t('canvas.edge.conversation')}</span>
+                <span className="menu__hint">{t('canvas.edge.conversationHint')}</span>
               </button>
               <button className={`menu__item${meaning.kind === 'comanda' ? ' is-active' : ''}`} onClick={() => choose({ kind: 'comanda' })}>
-                <span>{sourceTitle} manda em {targetTitle}</span>
-                <span className="menu__hint">{targetTitle} só responde</span>
+                <span>{t('canvas.edge.commandsOver', { a: sourceTitle, b: targetTitle })}</span>
+                <span className="menu__hint">{t('canvas.edge.onlyReplies', { name: targetTitle })}</span>
               </button>
               <button className="menu__item" onClick={() => choose({ kind: 'comanda' }, true)}>
-                <span>{targetTitle} manda em {sourceTitle}</span>
-                <span className="menu__hint">{sourceTitle} só responde</span>
+                <span>{t('canvas.edge.commandsOver', { a: targetTitle, b: sourceTitle })}</span>
+                <span className="menu__hint">{t('canvas.edge.onlyReplies', { name: sourceTitle })}</span>
               </button>
             </>
           ) : (
             <>
               <button className={`menu__item${!meaning.readOnly ? ' is-active' : ''}`} onClick={() => choose({ readOnly: false })}>
-                <span>Lê e escreve</span>
+                <span>{t('canvas.edge.readWrite')}</span>
               </button>
               <button className={`menu__item${meaning.readOnly ? ' is-active' : ''}`} onClick={() => choose({ readOnly: true })}>
-                <span>Só lê</span>
-                <span className="menu__hint">não escreve nem age</span>
+                <span>{t('canvas.edge.readOnly')}</span>
+                <span className="menu__hint">{t('canvas.edge.readOnlyHint')}</span>
               </button>
             </>
           )}
           <div className="menu__divider" />
           <button className="menu__item" onClick={() => choose({ shape: meaning.shape === 'trilho' ? 'cabo' : 'trilho' })}>
-            <span>{meaning.shape === 'trilho' ? 'Desenhar como cabo' : 'Desenhar como trilho'}</span>
-            <span className="menu__hint">{meaning.shape === 'trilho' ? 'pende e balança' : 'reto, para canvas cheios'}</span>
+            <span>{t(meaning.shape === 'trilho' ? 'canvas.edge.drawCable' : 'canvas.edge.drawRail')}</span>
+            <span className="menu__hint">{t(meaning.shape === 'trilho' ? 'canvas.edge.cableHint' : 'canvas.edge.railHint')}</span>
           </button>
           {labeling ? (
             <input
               className="input edge-badge__input"
               autoFocus
-              placeholder="ex.: revisa, pede testes"
+              placeholder={t('canvas.edge.labelPlaceholder')}
               defaultValue={meaning.label ?? ''}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') choose({ label: e.currentTarget.value.trim() || undefined })
@@ -426,11 +429,11 @@ function EdgeBadge({
             />
           ) : (
             <button className="menu__item" onClick={() => setLabeling(true)}>
-              {meaning.label ? 'Mudar o rótulo' : 'Escrever um rótulo'}
+              {t(meaning.label ? 'canvas.edge.changeLabel' : 'canvas.edge.writeLabel')}
             </button>
           )}
           <button className="menu__item menu__item--danger" onClick={() => onEdgesChange([{ type: 'remove', id }])}>
-            Remover a ligação
+            {t('canvas.edge.remove')}
           </button>
         </div>
       )}

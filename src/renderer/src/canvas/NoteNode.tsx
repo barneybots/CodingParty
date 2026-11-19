@@ -4,8 +4,10 @@ import { useWorkspace, type NoteFlowNode } from '../store/workspace'
 import { EditableTitle } from './EditableTitle'
 import { NodeHandles } from './NodeHandles'
 import { Icon } from '../components/Icon'
+import { useT } from '../i18n'
 
 export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps<NoteFlowNode>): React.JSX.Element {
+  const { t } = useT()
   const renameNode = useWorkspace((s) => s.renameNode)
   const removeNodes = useWorkspace((s) => s.removeNodes)
   const setNoteText = useWorkspace((s) => s.setNoteText)
@@ -37,9 +39,9 @@ export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps
       <NodeHandles />
       <header className="node-header node-drag">
         <span className="note-icon">✎</span>
-        <EditableTitle className="node-title" value={data.title} onChange={(t) => renameNode(id, t)} />
+        <EditableTitle className="node-title" value={data.title} onChange={(title) => renameNode(id, title)} />
         <span className="node-spacer" />
-        <button className="icon-button icon-button--danger nodrag" title="Apagar nota" onClick={() => removeNodes([id])}>
+        <button className="icon-button icon-button--danger nodrag" title={t('canvas.note.delete')} onClick={() => removeNodes([id])}>
           <Icon name="close" size={14} />
         </button>
       </header>
@@ -47,7 +49,7 @@ export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps
         ref={textRef}
         className="note-node__text nodrag nowheel"
         value={data.text}
-        placeholder="Escreva aqui… Agentes ligados a esta nota podem ler e escrever nela."
+        placeholder={t('canvas.note.placeholder')}
         spellCheck={false}
         onChange={(e) => setNoteText(id, e.target.value)}
       />

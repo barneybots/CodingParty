@@ -10,6 +10,7 @@ import { focusTerminal, openFocus } from './actions'
 import { openMesaForGroup } from './MesaView'
 import { fold } from '../composer/mentions'
 import { PanelTabs } from './PanelTabs'
+import { useT } from '../i18n'
 
 type Filter = 'all' | 'working' | 'attention' | 'idle'
 
@@ -17,6 +18,7 @@ type Filter = 'all' | 'working' | 'attention' | 'idle'
 // modelo de cada um. Clicar leva até o agente; duplo clique abre grande. A busca e os totais
 // (que também filtram) ajudam com muitos agentes; cada grupo abre inteiro na Mesa.
 export function TeamPanel(): React.JSX.Element | null {
+  const { t } = useT()
   const open = useWorkspace((s) => s.teamPanelOpen)
   const rf = useReactFlow<AppNode>()
   const nodes = useWorkspace(useShallow((s) => s.nodes.filter((n) => n.type === 'terminal' || n.type === 'band' || n.type === 'frame')))
@@ -44,7 +46,7 @@ export function TeamPanel(): React.JSX.Element | null {
     sections.push({ id: n.id, title: n.data.title, kind: 'group', members: bandOrder(members, roles) })
   }
   const loose = terminals.filter((t) => !placed.has(t.id))
-  if (loose.length) sections.push({ title: 'Soltos no canvas', kind: 'loose', members: bandOrder(loose, roles) })
+  if (loose.length) sections.push({ title: t('panels.looseOnCanvas'), kind: 'loose', members: bandOrder(loose, roles) })
 
   const stateOf = (id: string): 'attention' | 'working' | 'idle' =>
     attention[id] ? 'attention' : status[id] === 'working' ? 'working' : 'idle'
@@ -71,7 +73,7 @@ export function TeamPanel(): React.JSX.Element | null {
       <PanelTabs />
       <header className="activity__header">
         <Icon name="team" />
-        <span className="activity__title">Equipe</span>
+        <span className="activity__title">{t('panels.team')}</span>
         <span className="activity__count">{terminals.length}</span>
         <span className="node-spacer" />
       </header>
@@ -79,7 +81,7 @@ export function TeamPanel(): React.JSX.Element | null {
         <Icon name="search" size={14} />
         <input
           className="team-panel__input"
-          placeholder="Buscar agente, modelo ou papel"
+          placeholder={t('panels.teamSearch')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
@@ -90,51 +92,51 @@ export function TeamPanel(): React.JSX.Element | null {
           className={`team-panel__total team-panel__total--working${filter === 'working' ? ' is-active' : ''}`}
           onClick={() => toggle('working')}
         >
-          {working} trabalhando
+          {t('panels.working', { n: working })}
         </button>
         <button
           className={`team-panel__total team-panel__total--attention${filter === 'attention' ? ' is-active' : ''}`}
           onClick={() => toggle('attention')}
         >
-          {waiting} esperando você
+          {t('panels.waitingYou', { n: waiting })}
         </button>
         <button className={`team-panel__total${filter === 'idle' ? ' is-active' : ''}`} onClick={() => toggle('idle')}>
-          {terminals.length - working - waiting} parados
+          {t('panels.idle', { n: terminals.length - working - waiting })}
         </button>
       </div>
       <div className="activity__list">
-        {terminals.length === 0 && <p className="activity__empty">Nenhum agente neste workspace ainda.</p>}
-        {terminals.length > 0 && shown.length === 0 && <p className="activity__empty">Nenhum agente com esse filtro.</p>}
+        {terminals.length === 0 && <p className="activity__empty">{t('panels.teamEmpty')}</p>}
+        {terminals.length > 0 && shown.length === 0 && <p className="activity__empty">{t('panels.teamNoMatch')}</p>}
         {shown.map((sec) => (
           <section key={`${sec.kind}-${sec.id ?? sec.title}`} className="team-panel__section">
             <h3 className="team-panel__heading">
               {sec.title}
-              {sec.kind !== 'loose' && <span className="team-panel__tag">{sec.kind === 'band' ? 'banda' : 'grupo'}</span>}
+              {sec.kind !== 'loose' && <span className="team-panel__tag">{sec.kind === 'band' ? t('panels.tagBand') : t('panels.tagGroup')}</span>}
               <span className="node-spacer" />
               {sec.members.length > 1 && (
-                <button className="team-panel__mesa" title="Abrir estes agentes na Mesa, em grade e tamanho real" onClick={() => openSection(sec)}>
-                  <Icon name="mesa" size={13} /> Mesa
+                <button className="team-panel__mesa" title={t('panels.openOnMesa')} onClick={() => openSection(sec)}>
+                  <Icon name="mesa" size={13} /> {t('panels.mesa')}
                 </button>
               )}
             </h3>
-            {sec.members.map((t) => {
-              const state = stateOf(t.id)
-              const role = roles.find((r) => r.id === t.data.roleId)?.name
-              const model = t.data.kind === 'claude' ? CLAUDE_MODELS.find((m) => m.id === t.data.model && m.id)?.label : undefined
+            {sec.members.map((term) => {
+              const state = stateOf(term.id)
+              const role = roles.find((r) => r.id === term.data.roleId)?.name
+              const model = term.data.kind === 'claude' ? CLAUDE_MODELS.find((m) => m.id === term.data.model && m.id)?.label : undefined
               return (
                 <button
-                  key={t.id}
+                  key={term.id}
                   className={`team-panel__agent team-panel__agent--${state}`}
-                  style={{ '--agent-color': AGENT_STYLE[t.data.kind].color } as React.CSSProperties}
-                  onClick={() => focusTerminal(rf, t.id)}
-                  onDoubleClick={() => openFocus(t.id)}
-                  title="Clique para ir até ele · duplo clique para abrir grande"
+                  style={{ '--agent-color': AGENT_STYLE[term.data.kind].color } as React.CSSProperties}
+                  onClick={() => focusTerminal(rf, term.id)}
+                  onDoubleClick={() => openFocus(term.id)}
+                  title={t('panels.agentHint')}
                 >
                   <span className={`status-dot status-dot--${state}`} />
-                  <AgentGlyph kind={t.data.kind} size={14} className="team-panel__glyph" />
+                  <AgentGlyph kind={term.data.kind} size={14} className="team-panel__glyph" />
                   <span className="team-panel__text">
-                    <span className="team-panel__name">{t.data.title}</span>
-                    <span className="team-panel__meta">{[AGENT_LABELS[t.data.kind], model, role].filter(Boolean).join(' · ')}</span>
+                    <span className="team-panel__name">{term.data.title}</span>
+                    <span className="team-panel__meta">{[AGENT_LABELS[term.data.kind], model, role].filter(Boolean).join(' · ')}</span>
                   </span>
                 </button>
               )

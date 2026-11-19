@@ -10,6 +10,8 @@ import { applyRolePlan, parsePartitura, planRoles, toPartitura } from './partitu
 import { teamFromNodes } from './teamFromNodes'
 import { buildTeam, savedTemplate } from './teams'
 import { showAlert } from '../dialogs/ConfirmDialog'
+import { t as tGlobal } from '@shared/i18n'
+import { useT } from '../i18n'
 
 // ---------- Exportar ----------
 
@@ -22,6 +24,7 @@ export function PartituraExportDialog(): React.JSX.Element | null {
 // Exporta um grupo (ou o workspace inteiro) como partitura: agentes, notas, quadros, portals, geradores,
 // ligações e os papéis usados, num arquivo .spacepart para guardar ou mandar para alguém.
 function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
+  const { t, tn } = useT()
   const { nodes, edges, roles, name: workspaceName, setPartituraExport } = useWorkspace.getState()
   const group = nodes.find((n) => n.id === groupId && n.type === 'frame')
   const included = group
@@ -38,7 +41,7 @@ function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
     const origin = group
       ? group.position
       : { x: Math.min(...included.map((n) => n.position.x)), y: Math.min(...included.map((n) => n.position.y)) }
-    const team = teamFromNodes(included, edges, origin, name.trim() || 'Partitura', description.trim() || `${agents.length} agentes`)
+    const team = teamFromNodes(included, edges, origin, name.trim() || t('execution.score.defaultName'), description.trim() || tn('common.agentCount', agents.length))
     const partitura = toPartitura(team, roles)
     const path = await window.spacepart.partituras.save(JSON.stringify(partitura, null, 2), partitura.nome)
     if (path) setSavedTo(path)
@@ -47,23 +50,21 @@ function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <form className="dialog" onSubmit={save} onKeyDown={(e) => e.key === 'Escape' && close()}>
-        <h2 className="dialog__title">Exportar partitura</h2>
+        <h2 className="dialog__title">{t('execution.score.exportTitle')}</h2>
         <p className="dialog__subtitle">
-          {group ? `O grupo ${group.data.title}` : 'O workspace inteiro'} vira um arquivo .spacepart: agentes (tipo, modelo e papel),
-          notas, quadros (o fluxo e, se houver, o plano reutilizável), portals, geradores de imagem (a receita, sem as imagens), ligações e as instruções dos papéis. As pastas dos projetos não vão
-          junto: quem abrir escolhe a dela.
+          {group ? t('execution.score.exportSubtitleGroup', { name: group.data.title }) : t('execution.score.exportSubtitleWorkspace')}
         </p>
         {agents.length === 0 ? (
-          <p className="field__hint field__hint--error">Não há agentes {group ? 'dentro deste grupo' : 'neste workspace'}.</p>
+          <p className="field__hint field__hint--error">{group ? t('execution.score.noAgentsGroup') : t('execution.score.noAgentsWorkspace')}</p>
         ) : (
           <>
             <label className="field">
-              <span className="field__label">Nome</span>
+              <span className="field__label">{t('execution.score.name')}</span>
               <input className="input" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="field">
-              <span className="field__label">Descrição</span>
-              <input className="input" value={description} placeholder="Para que serve esta equipe" onChange={(e) => setDescription(e.target.value)} />
+              <span className="field__label">{t('execution.score.description')}</span>
+              <input className="input" value={description} placeholder={t('execution.score.descriptionPlaceholder')} onChange={(e) => setDescription(e.target.value)} />
             </label>
             <div className="save-team__summary">
               {agents.map((n) => (
@@ -75,7 +76,7 @@ function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
                 .filter((n) => n.type !== 'terminal')
                 .map((n) => (
                   <span key={n.id} className="team-card__extra">
-                    + {n.type === 'board' ? 'quadro' : n.type === 'portal' ? 'portal' : 'nota'} {n.data.title}
+                    {t(n.type === 'board' ? 'execution.score.itemBoard' : n.type === 'portal' ? 'execution.score.itemPortal' : 'execution.score.itemNote', { title: n.data.title })}
                   </span>
                 ))}
             </div>
@@ -83,18 +84,18 @@ function ExportForm({ groupId }: { groupId?: string }): React.JSX.Element {
         )}
         {savedTo && (
           <p className="partitura__saved">
-            Salva em <code>{savedTo}</code>{' '}
+            {t('execution.score.savedTo')} <code>{savedTo}</code>{' '}
             <button type="button" className="button" onClick={() => window.spacepart.files.reveal(savedTo)}>
-              Mostrar na pasta
+              {t('execution.score.showInFolder')}
             </button>
           </p>
         )}
         <div className="dialog__actions">
           <button type="button" className="button" onClick={close}>
-            {savedTo ? 'Fechar' : 'Cancelar'}
+            {savedTo ? t('common.close') : t('common.cancel')}
           </button>
           <button type="submit" className="button button--primary" disabled={agents.length === 0 || !name.trim()}>
-            Salvar arquivo…
+            {t('execution.score.saveFile')}
           </button>
         </div>
       </form>
@@ -113,6 +114,7 @@ export function PartituraImportDialog(): React.JSX.Element | null {
 // Abre uma partitura: mostra o que vem (agentes, itens e os papéis com as instruções, que vão
 // para os seus agentes), pede a pasta do projeto e cria a equipe no canvas.
 function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }): React.JSX.Element {
+  const { t } = useT()
   const rf = useReactFlow<AppNode>()
   const { roles, lastCwd, setPartituraImport, setRoles, addTeam } = useWorkspace.getState()
   const [plan] = useState(() => planRoles(partitura, roles))
@@ -151,7 +153,7 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <form className="dialog dialog--wide dialog--scroll" onSubmit={create} onKeyDown={(e) => e.key === 'Escape' && close()}>
-        <h2 className="dialog__title">Abrir partitura: {partitura.nome}</h2>
+        <h2 className="dialog__title">{t('execution.score.importTitle', { name: partitura.nome })}</h2>
         <p className="dialog__subtitle">
           {partitura.descricao}
           {path && (
@@ -163,7 +165,7 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
         </p>
 
         <div className="field">
-          <span className="field__label">Agentes</span>
+          <span className="field__label">{t('common.agents')}</span>
           <div className="save-team__summary">
             {team.members.map((m) => (
               <span key={m.key} className="team-card__member">
@@ -173,7 +175,7 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
             ))}
             {team.extras.map((x) => (
               <span key={x.key} className="team-card__extra">
-                + {x.type === 'board' ? 'quadro' : x.type === 'portal' ? 'portal' : 'nota'} {x.data.title}
+                {t(x.type === 'board' ? 'execution.score.itemBoard' : x.type === 'portal' ? 'execution.score.itemPortal' : 'execution.score.itemNote', { title: x.data.title })}
               </span>
             ))}
           </div>
@@ -181,9 +183,9 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
 
         {plan.length > 0 && (
           <div className="field">
-            <span className="field__label">Papéis que vêm junto</span>
+            <span className="field__label">{t('execution.score.rolesIncluded')}</span>
             <p className="field__hint field__hint--warn">
-              As instruções dos papéis vão para os seus agentes. Se a partitura veio de outra pessoa, leia antes de criar.
+              {t('execution.score.rolesWarning')}
             </p>
             <div className="partitura__roles">
               {plan.map((p) => (
@@ -192,22 +194,22 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
                     <span className="menu__dot" style={{ background: p.role.color }} />
                     <span className="partitura__role-name">{p.role.name}</span>
                     <span className={`partitura__status partitura__status--${p.status}`}>
-                      {p.status === 'novo' ? 'novo' : p.status === 'igual' ? 'igual ao seu' : 'diferente do seu: entra com outro nome'}
+                      {t(p.status === 'novo' ? 'execution.score.roleNew' : p.status === 'igual' ? 'execution.score.roleSame' : 'execution.score.roleRenamed')}
                     </span>
                     <Icon name={openRole === p.role.id ? 'arrowUp' : 'arrowDown'} size={12} />
                   </button>
                   {openRole === p.role.id && (
                     <div className="partitura__role-body">
-                      <pre>{p.role.instructions || '(sem instruções)'}</pre>
+                      <pre>{p.role.instructions || t('execution.score.noInstructions')}</pre>
                       {p.role.permissions && (
                         <span className="field__hint">
-                          Não pode:{' '}
+                          {t('execution.score.cannot')}{' '}
                           {PERMISSION_LABELS.filter((l) => p.role.permissions?.[l.key] === false)
                             .map((l) => l.label.toLowerCase())
                             .join(', ')}
                         </span>
                       )}
-                      {p.role.coordinatorOnly && <span className="field__hint">Só coordena.</span>}
+                      {p.role.coordinatorOnly && <span className="field__hint">{t('execution.score.coordinatorOnly')}</span>}
                     </div>
                   )}
                 </div>
@@ -217,11 +219,11 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
         )}
 
         <label className="field">
-          <span className="field__label">Pasta do projeto</span>
+          <span className="field__label">{t('execution.score.projectFolder')}</span>
           <div className="input-row">
-            <input className="input" value={cwd} placeholder="Pasta pessoal do usuário" onChange={(e) => setCwd(e.target.value)} />
+            <input className="input" value={cwd} placeholder={t('execution.score.homeFolder')} onChange={(e) => setCwd(e.target.value)} />
             <button type="button" className="button" onClick={pickFolder}>
-              Escolher…
+              {t('common.choose')}
             </button>
           </div>
           {cloud && <span className="field__hint field__hint--warn">{cloudSyncWarning(cloud)}</span>}
@@ -229,17 +231,17 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
         <label className="check">
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
           <span>
-            <strong>Guardar também em Equipe pronta</strong>
-            <span className="field__hint">Para criar de novo depois sem abrir o arquivo.</span>
+            <strong>{t('execution.score.keepTeam')}</strong>
+            <span className="field__hint">{t('execution.score.keepTeamHint')}</span>
           </span>
         </label>
 
         <div className="dialog__actions">
           <button type="button" className="button" onClick={close}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button type="submit" className="button button--primary">
-            Criar no canvas
+            {t('execution.score.createOnCanvas')}
           </button>
         </div>
       </form>
@@ -250,7 +252,7 @@ function ImportForm({ partitura, path }: { partitura: Partitura; path?: string }
 // Abre o diálogo de importação a partir do texto de um arquivo (ou avisa o problema)
 export function startImport(text: string, path?: string): void {
   const r = parsePartitura(text)
-  if ('error' in r) void showAlert('Não deu para abrir a partitura', `${r.error}.`)
+  if ('error' in r) void showAlert(tGlobal('execution.score.openFailed'), `${r.error}.`)
   else useWorkspace.getState().setPartituraImport({ partitura: r.partitura, path })
 }
 

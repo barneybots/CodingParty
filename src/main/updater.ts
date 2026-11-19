@@ -1,6 +1,7 @@
 import { app, shell, type BrowserWindow } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
 import { RELEASES_REPO, type UpdateCheck } from '@shared/ipc'
+import { t } from '@shared/i18n'
 import { writeLog } from './log'
 import { UpdateWindow, type UpdateSection } from './update-window'
 
@@ -50,13 +51,13 @@ export function sectionsOf(notes: string | undefined): UpdateSection[] {
   const sections: UpdateSection[] = []
   let current: UpdateSection | undefined
   const kindOf = (title: string): UpdateSection['kind'] =>
-    /corre|arrum|consert|bug|fix/i.test(title) ? 'fix' : /novidad|novo|melhor|chegou/i.test(title) ? 'new' : 'other'
+    /corre|arrum|consert|bug|fix/i.test(title) ? 'fix' : /novidad|novo|melhor|chegou|new|improv|feature/i.test(title) ? 'new' : 'other'
   for (const raw of (notes ?? '').split('\n')) {
     const line = raw.trim()
     if (!line) continue
     const item = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line)
     if (item) {
-      if (!current) sections.push((current = { kind: 'new', title: 'O que mudou', items: [] }))
+      if (!current) sections.push((current = { kind: 'new', title: t('main.update.whatChanged'), items: [] }))
       current.items.push(item[1].trim())
     } else {
       const title = line.replace(/^#+\s*/, '').replace(/:$/, '')
@@ -103,7 +104,7 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
   if (!configure()) return { state: 'disabled' }
   try {
     const result = await withTimeout(autoUpdater.checkForUpdates(), CHECK_TIMEOUT_MS)
-    if (!result) return { state: 'error', error: 'sem resposta (sem internet?)' }
+    if (!result) return { state: 'error', error: t('main.update.noResponse') }
     const version = result.updateInfo.version
     return isNewer(version, app.getVersion()) ? { state: 'available', version, notes: notesOf(result.updateInfo) } : { state: 'current' }
   } catch (err) {
@@ -138,21 +139,21 @@ export async function offerUpdate(
   }
   try {
     autoUpdater.on('download-progress', (p) => {
-      progress(`Baixando a atualização… ${Math.round(p.percent)}%`)
-      screen?.progress('Baixando a atualização…', p.percent)
+      progress(t('main.update.downloadingPct', { pct: Math.round(p.percent) }))
+      screen?.progress(t('main.update.downloading'), p.percent)
     })
-    progress('Baixando a atualização…')
-    screen?.progress('Baixando a atualização…', 0)
+    progress(t('main.update.downloading'))
+    screen?.progress(t('main.update.downloading'), 0)
     await autoUpdater.downloadUpdate()
-    progress('Instalando a atualização…')
-    screen?.progress('Instalando… o CodingParty reabre sozinho em instantes.')
+    progress(t('main.update.installing'))
+    screen?.progress(t('main.update.installingReopen'))
     // Instalador silencioso, e o app reabre no fim
     setImmediate(() => autoUpdater.quitAndInstall(true, true))
     return true
   } catch (err) {
     writeLog('AVISO', 'Falha ao baixar a atualização:', err)
     if (screen) {
-      screen.error(`Não deu para baixar a atualização agora (${(err as Error).message}). O CodingParty abre na versão atual; dá para tentar de novo em Configurações → Sobre.`)
+      screen.error(t('main.update.downloadFailed', { error: (err as Error).message }))
       await screen.next()
       screen.close()
     }
