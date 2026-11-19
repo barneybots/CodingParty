@@ -350,3 +350,515 @@
 .dashboard__tool-state.is-update {
   color: var(--accent);
 }
+
+/* ---------- Tela inicial viva (1.0): ações, números animados, anéis de estado, miniaturas ---------- */
+@keyframes dash-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes dash-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(-2deg);
+  }
+}
+
+@keyframes dash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dash-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--state-attention) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+
+@keyframes dash-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes dash-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+@keyframes dash-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.dashboard__logo--alive {
+  animation: dash-bob 3.6s ease-in-out infinite;
+}
+
+.dashboard__date {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dashboard__live-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--success);
+  animation: dash-blink 1.4s ease-in-out infinite;
+}
+
+/* Ações rápidas */
+.dashboard__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.dashboard__action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  text-align: left;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  animation: dash-rise 420ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 60ms);
+  transition: transform 160ms var(--ease-out), border-color 160ms ease, background 160ms ease;
+}
+
+.dashboard__action:hover,
+.dashboard__action:focus-visible {
+  transform: translateY(-2px);
+  background: var(--panel-header);
+  border-color: var(--text-dim);
+}
+
+.dashboard__action:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.dashboard__action-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 9px;
+  transition: transform 200ms var(--ease-out);
+}
+
+.dashboard__action:hover .dashboard__action-icon {
+  transform: scale(1.08) rotate(-4deg);
+}
+
+.dashboard__action-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dashboard__action-label {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.dashboard__action-hint {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dashboard__action-keys {
+  margin-left: auto;
+  padding: 2px 6px;
+  font: 600 10.5px var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  color: var(--text-dim);
+  white-space: nowrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+/* Números */
+.dashboard__tile {
+  position: relative;
+  overflow: hidden;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  animation: dash-rise 460ms var(--ease-out) backwards;
+  animation-delay: calc(120ms + var(--i, 0) * 60ms);
+  transition: transform 160ms var(--ease-out), border-color 160ms ease;
+}
+
+.dashboard__tile-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard__tile.is-clickable {
+  cursor: pointer;
+}
+
+.dashboard__tile.is-clickable:hover {
+  transform: translateY(-2px);
+}
+
+.dashboard__tile--warn {
+  border-color: color-mix(in srgb, var(--state-attention) 45%, var(--border));
+  background: color-mix(in srgb, var(--state-attention) 6%, var(--panel));
+}
+
+.dashboard__tile--warn .dashboard__tile-hint {
+  color: var(--state-attention);
+}
+
+.dashboard__tile--warn .dashboard__bell {
+  animation: dash-blink 1.2s ease-in-out infinite;
+}
+
+.dashboard__beat {
+  animation: dash-blink 1s ease-in-out infinite;
+}
+
+.dashboard__spark {
+  width: 100%;
+  height: 18px;
+  margin: 2px 0;
+}
+
+.dashboard__spark-line {
+  fill: none;
+  stroke: var(--text-dim);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.dashboard__spark-fill {
+  fill: color-mix(in srgb, var(--text-dim) 14%, transparent);
+  stroke: none;
+}
+
+.dashboard__progress {
+  display: block;
+  height: 4px;
+  margin: 6px 0 4px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 4px;
+}
+
+.dashboard__progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 4px;
+  transform-origin: left;
+  animation: dash-grow 900ms var(--ease-out) backwards 300ms;
+}
+
+/* Cartões em duas colunas: agentes e ao vivo */
+.dashboard__columns {
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+}
+
+.dashboard__card {
+  animation: dash-rise 480ms var(--ease-out) backwards 220ms;
+}
+
+.dashboard__card-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
+.dashboard__card-hint .dashboard__live-dot {
+  background: var(--text-dim);
+  animation: none;
+}
+
+.dashboard__card-hint.is-live {
+  color: var(--success);
+}
+
+.dashboard__card-hint.is-live .dashboard__live-dot {
+  background: var(--success);
+  animation: dash-blink 1.4s ease-in-out infinite;
+}
+
+/* Agentes agora */
+.dashboard__agents {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.dashboard__agent {
+  --agent-color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  animation: dash-rise 380ms var(--ease-out) backwards;
+  animation-delay: calc(260ms + var(--i, 0) * 45ms);
+  transition: transform 160ms var(--ease-out), border-color 160ms ease;
+}
+
+.dashboard__agent:hover,
+.dashboard__agent:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--text-dim);
+}
+
+.dashboard__ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--agent-color);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--agent-color) 12%, transparent);
+}
+
+.dashboard__ring::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.dashboard__agent.is-working .dashboard__ring::before {
+  border-color: var(--agent-color) transparent var(--agent-color) transparent;
+  animation: dash-spin 1.3s linear infinite;
+}
+
+.dashboard__agent.is-attention {
+  border-color: color-mix(in srgb, var(--state-attention) 50%, var(--border));
+}
+
+.dashboard__agent.is-attention .dashboard__ring::before {
+  border-color: var(--state-attention);
+  animation: dash-ping 1.3s ease-out infinite;
+}
+
+.dashboard__agent-state {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dashboard__agent.is-attention .dashboard__agent-state {
+  color: var(--state-attention);
+}
+
+/* Ao vivo */
+.dashboard__feed {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-2);
+}
+
+.dashboard__feed .dashboard__event {
+  padding: var(--space-2) 0;
+  animation: dash-slide 420ms var(--ease-out) backwards;
+}
+
+.dashboard__feed .dashboard__event + .dashboard__event {
+  border-top: 1px solid var(--border);
+}
+
+.dashboard__arrow {
+  display: inline-block;
+  color: var(--text-dim);
+  transition: transform 200ms var(--ease-out);
+}
+
+.dashboard__event:hover .dashboard__arrow {
+  transform: translateX(3px);
+}
+
+/* Workspaces com miniatura do canvas */
+.dashboard__ws-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+}
+
+.dashboard__ws-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  animation: dash-rise 420ms var(--ease-out) backwards;
+  animation-delay: calc(300ms + var(--i, 0) * 50ms);
+  transition: transform 180ms var(--ease-out), border-color 160ms ease, box-shadow 180ms ease;
+}
+
+.dashboard__ws-card:hover,
+.dashboard__ws-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--text-dim);
+  box-shadow: var(--shadow-md);
+}
+
+.dashboard__ws-card.is-current {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.dashboard__ws-card .dashboard__when {
+  position: absolute;
+  top: calc(var(--space-2) + 6px);
+  right: calc(var(--space-2) + 6px);
+  padding: 1px 7px;
+  background: var(--panel);
+  border-radius: 99px;
+}
+
+.dashboard__preview {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 7;
+  overflow: hidden;
+  background-color: var(--term-bg);
+  background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
+  background-size: 10px 10px;
+  border-radius: var(--radius);
+}
+
+.dashboard__preview-node {
+  position: absolute;
+  min-width: 3px;
+  min-height: 3px;
+  background: color-mix(in srgb, var(--text-dim) 55%, transparent);
+  border-radius: 2px;
+}
+
+.dashboard__preview-node.is-frame {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--text-dim) 60%, transparent);
+}
+
+.dashboard__preview-node.is-note {
+  background: color-mix(in srgb, var(--note-accent) 55%, transparent);
+}
+
+.dashboard__preview-node.is-board {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.dashboard__preview-node.is-working {
+  background: var(--text);
+  animation: dash-blink 1.4s ease-in-out infinite;
+}
+
+.dashboard__preview-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+}
+
+.dashboard__ws-info {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dashboard__ws-new {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 120px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  animation: dash-rise 420ms var(--ease-out) backwards;
+  animation-delay: calc(300ms + var(--i, 0) * 50ms);
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.dashboard__ws-new:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+  background: var(--panel);
+}
+
+.dashboard__ws-new.is-editing {
+  padding: var(--space-3);
+  cursor: default;
+}
+
+/* Os cartões novos não têm a altura fixa das linhas antigas */
+.dashboard__ws.dashboard__ws-card,
+.dashboard__agent {
+  height: auto;
+}
+
+.dashboard__agent {
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+}
+
+.dashboard__agent .dashboard__row-main {
+  gap: 1px;
+}
+
+.dashboard__agent .dashboard__row-name {
+  flex: none;
+}

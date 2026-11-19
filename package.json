@@ -1,7 +1,7 @@
 {
   "name": "spacepart",
   "productName": "CodingParty",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Canvas infinito para orquestrar agentes de IA",
   "main": "./out/main/index.js",
   "author": {

@@ -304,7 +304,7 @@ try {
   })
   await check('abre na tela inicial, com o resumo de todos os workspaces, e Esc vai para o canvas', async () => {
     const tiles = () => app.evaluate(`[...document.querySelectorAll('.dashboard__tile-value')].map(e => e.textContent).join('/')`)
-    await waitFor(async () => (await tiles()).startsWith('9/21/'), 8000)
+    await waitFor(async () => (await tiles()).startsWith('21/'), 8000)
     const values = await tiles()
     const rows = await app.evaluate(`document.querySelectorAll('.dashboard__ws').length`)
     const first = await app.evaluate(`document.querySelector('.dashboard__ws .dashboard__row-name')?.textContent`)
@@ -314,7 +314,7 @@ try {
     await app.key('Escape', 'Escape', 27)
     const closed = await waitFor(() => app.evaluate(`!document.querySelector('.dashboard')`), 3000)
     return {
-      ok: values.startsWith('9/21/') && rows === 9 && first === 'Principal' && agents === 4 && Boolean(closed),
+      ok: values.startsWith('21/') && rows === 9 && first === 'Principal' && agents === 4 && Boolean(closed),
       detail: `resumo ${values}; ${rows} workspaces, o primeiro é ${first}; ${agents} agentes; fechou ${Boolean(closed)}`
     }
   })
