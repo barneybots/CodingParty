@@ -1,14 +1,14 @@
-# Celular
+# Phone
 
-[← Voltar ao README](../../README.md)
+[← Back to the README](../../README.md)
 
-Acompanhe a Central e responda os agentes pelo navegador do celular, na mesma rede Wi-Fi.
+Follow the Work center and reply to agents from your phone's browser, on the same Wi-Fi network.
 
-Em **Configurações → Celular**, ligue o acesso, dê um nome ao dispositivo e escolha **Adicionar celular**.
-Abra o QR code com a câmera no mesmo Wi-Fi. Cada dispositivo pode acompanhar a Central, ver o terminal do agente
-e consultar o diff de uma entrega. Os QR codes de versões anteriores precisam ser gerados novamente.
+In **Settings → Phone**, turn on access, give the device a name and choose **Add phone**.
+Scan the QR code with the phone's camera while on the same Wi-Fi. Each device can follow the Work center, see an
+agent's terminal and view the diff of a delivery. QR codes from earlier versions must be generated again.
 
-Use os controles ao lado de cada dispositivo para permitir **Enviar mensagem**, **Aprovar entrega Git** ou
-**Interromper agente**. A aprovação usa o commit exibido e as mesmas condições de revisão do desktop.
-**Revogar acesso** encerra o acesso do dispositivo selecionado. O app escuta no endereço da rede local
-pela porta 47821. Telas e mensagens usam HTTP, por isso use uma rede de confiança.
+Use the controls next to each device to allow **Send messages**, **Approve Git delivery** or **Interrupt agent**.
+Approval uses the commit shown on screen and the same review conditions as the desktop app.
+**Revoke access** ends access for the selected device. The app listens on its local network address, on port 47821.
+Screens and messages travel over plain HTTP, so only use a network you trust.

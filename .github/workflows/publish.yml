@@ -1,10 +1,10 @@
-# Publica uma versão do CodingParty: ao criar uma tag v1.2.3 (igual à versão do package.json), monta o
-# instalador e a versão portátil no Windows e sobe para o repositório público de versões
-# (barneybots/SpacePart-releases), de onde os apps instalados baixam as atualizações.
+# Publishes a CodingParty release: pushing a tag v1.2.3 (matching the package.json version) builds the
+# installer and the portable build on Windows and uploads them to the public releases repository
+# (barneybots/SpacePart-releases), where installed apps download their updates from.
 #
-# Precisa do segredo RELEASES_TOKEN: um token do GitHub com permissão de escrita em "Contents" no
-# repositório SpacePart-releases (Settings → Secrets and variables → Actions).
-name: Publicar versão
+# Needs the RELEASES_TOKEN secret: a GitHub token with write access to "Contents" on the
+# SpacePart-releases repository (Settings → Secrets and variables → Actions).
+name: Publish release
 
 on:
   push:
@@ -21,39 +21,39 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Conferir a versão
+      - name: Check the version
         shell: bash
         run: |
           pkg="v$(node -p "require('./package.json').version")"
           if [ "$pkg" != "$GITHUB_REF_NAME" ]; then
-            echo "A tag $GITHUB_REF_NAME não bate com a versão do package.json ($pkg)." >&2
+            echo "Tag $GITHUB_REF_NAME does not match the package.json version ($pkg)." >&2
             exit 1
           fi
 
       - run: npm ci
       - run: npm run typecheck
 
-      # Cria o rascunho antes de subir: o electron-builder envia os arquivos em paralelo e, sem
-      # um rascunho pronto, cada envio criava o seu (e um deles ficava esquecido). O texto vem de
-      # novidades/<tag>.md e aparece na pergunta de atualização dos apps instalados.
-      - name: Criar o rascunho
+      # Create the draft before uploading: electron-builder uploads files in parallel and, without a
+      # draft in place, each upload created its own (and one was left behind). The text comes from
+      # changelog/<tag>.md and shows up in the update prompt of installed apps.
+      - name: Create the draft
         shell: bash
         run: |
-          notes="novidades/$GITHUB_REF_NAME.md"
-          [ -f "$notes" ] || { echo "Melhorias e correções." > /tmp/notas.md; notes=/tmp/notas.md; }
+          notes="changelog/$GITHUB_REF_NAME.md"
+          [ -f "$notes" ] || { echo "Improvements and fixes." > /tmp/notes.md; notes=/tmp/notes.md; }
           gh release create "$GITHUB_REF_NAME" --repo barneybots/SpacePart-releases --draft \
             --title "CodingParty ${GITHUB_REF_NAME#v}" --notes-file "$notes"
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
 
-      # Sobe o instalador, a versão portátil, o blockmap e o latest.yml no rascunho
-      - name: Montar e subir
+      # Upload the installer, the portable build, the blockmap and latest.yml to the draft
+      - name: Build and upload
         run: node scripts/licencas.mjs && npx electron-vite build && npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
 
-      # Com tudo lá, publica: só agora os apps instalados enxergam a versão nova
-      - name: Publicar
+      # With everything uploaded, publish: only now do installed apps see the new version
+      - name: Publish
         shell: bash
         run: gh release edit "$GITHUB_REF_NAME" --repo barneybots/SpacePart-releases --draft=false --latest
         env:

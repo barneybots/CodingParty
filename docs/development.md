@@ -1,159 +1,174 @@
-# Desenvolvimento
+# Development
 
-[← Voltar ao README](../README.md)
+[← Back to the README](../README.md)
 
-Como rodar o CodingParty do código, testar, gerar o instalador e publicar uma versão.
+How to run CodingParty from source, test it, build the installer and publish a release.
 
-Antes se chamava SpacePart: o comando `spacepart` dos agentes, os arquivos `.spacepart` e a pasta de dados continuam com o
-nome antigo (o comando `codingparty` também funciona). Os agentes trocam mensagens pela CLI `spacepart` ou por ferramentas MCP.
+The app used to be called SpacePart. Several things keep the old name: the agents' `spacepart` command (`codingparty`
+also works), `.spacepart` files, the `HKCU\Software\SpacePart` registry key, the ComfyUI folder in
+`%LOCALAPPDATA%\SpacePart`, and the data folder of people who already used SpacePart (`%APPDATA%\SpacePart`; new
+installs use `%APPDATA%\CodingParty`). Agents exchange messages through the `spacepart` CLI or through MCP tools.
 
-## Rodar
+## Run
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Comandos de desenvolvimento
+## Development commands
 
-| Comando | O que faz |
+| Command | What it does |
 |---|---|
-| `npm run dev` | Abre o app com recarregamento automático |
-| `npm run typecheck` | Checa os tipos (main, preload e renderer) |
-| `npm run icon` | Gera `build/icon.png` e `build/icon.ico` |
-| `npm run dist` | Gera o instalador e a versão portátil em `dist/` |
-| `npm run verificar` | Verificação de ponta a ponta (96 itens) no app de desenvolvimento |
-| `node tests/e2e/prints.mjs` | Prints do visual (temas, cartões, configurações) num perfil separado, só com shells |
+| `npm run dev` | Opens the app with automatic reload |
+| `npm run typecheck` | Checks types (main, preload and renderer) |
+| `npm run icon` | Generates `build/icon.png` and `build/icon.ico` |
+| `npm run dist` | Builds the installer and the portable version in `dist/` |
+| `npm run verificar` | End-to-end check (96 items) on the development app |
+| `node tests/e2e/prints.mjs` | Screenshots of the visuals (themes, cards, settings) in a separate profile, with shells only (run `npm run build` first) |
 
-### Verificação automática
+### Automated check
 
-`npm run verificar` abre o app num perfil separado (sem tocar nos seus workspaces), usa os recursos como uma pessoa
-faria e confere o resultado: AgentBus e CLI, portals, MCP, Composer, paleta, atividade, copiar/colar, fonte, grupos,
-avisos, andares em git worktree, os agentes abrindo, canvas afastado com etiquetas, Modo Mesa, equipes, regente, desenhos, gerador de imagens
-(com um ComfyUI de mentira: receita, imagem salva, `spacepart gerar` e o aviso de ComfyUI fora do ar), terminais remotos
-(com ssh/docker/wsl de mentira), mouse com zoom, temas e cor de destaque (inclusive a passagem do tema antigo para o
-novo), botões da janela, encaixe ao arrastar com e sem `Ctrl`, tela de carregamento e log sem erros. Nenhuma mensagem vai para
-agentes de IA, então não gasta limite de nenhuma conta. `node tests/e2e/novidades.mjs` (depois de `npm run build`) confere só as novidades: tela inicial sem ligar nada,
-mensagem esperando o rascunho, estado exato, `spacepart agente novo/ler/esperar/parar` e as ferramentas MCP, bypass,
-novos agentes, aviso de OneDrive, skills no Composer, Primeiros passos, aviso de limite, andares (`.env`, teste
-aprovado, o que mudou, conflito, Revisar), corrida, descarregar e celular. Usa um "pi" e um "kilo" de mentira, então
-também não chama nenhum agente de IA. Para testar o app empacotado:
+`npm run verificar` opens the app in a separate profile (your workspaces are not touched), uses the features the way a
+person would and checks the result. It covers: AgentBus and CLI, portals, MCP, Prompt Composer, command palette,
+activity, copy/paste, font, groups, notifications, floors in git worktrees, agents starting, the zoomed-out canvas with
+labels, Desk mode, teams, conductor, drawings, the image generator (with a fake ComfyUI: recipe, saved image,
+`spacepart generate` and the warning when ComfyUI is down), remote terminals (with fake ssh/docker/wsl), mouse zoom,
+themes and accent color (including the migration from the old theme to the new one), window buttons, snapping while
+dragging with and without `Ctrl`, the loading screen, and a log with no errors. No message is sent to any AI agent, so it
+uses no account limits.
+
+`node tests/e2e/novidades.mjs` (after `npm run build`) checks only the newer features: the home screen starting with
+nothing running, a message waiting for the draft, exact agent state, `spacepart agent new/read/wait/stop` and the MCP
+tools, bypass, the new agents, the OneDrive warning, skills in the Composer, Getting started, the limit warning, floors
+(`.env`, passing test, what changed, conflict, Review), race, unload and phone. It uses fake "pi" and "kilo" agents, so
+it does not call any AI agent either (the real Claude Code is only opened to check the hooks it receives).
+
+To test the packaged app:
 
 ```bash
 node tests/e2e/verificar.mjs --exe dist/win-unpacked/CodingParty.exe
 ```
 
-## Distribuir e atualizar
+## Distribution and updates
 
-O CodingParty é feito por **Barney'Dev** ([lowrender.xyz](https://lowrender.xyz)): o crédito aparece na tela de
-carregamento, no instalador e em *Configurações → Sobre*.
+CodingParty is made by **Barney'Dev** ([lowrender.xyz](https://lowrender.xyz)). The credit appears on the loading
+screen, in the installer and in *Settings → About*.
 
-- **Instalador** (`npm run dist`): `dist/CodingParty-Setup-<versão>.exe`. Uma página dele deixa escolher os modelos de
-  imagem (anime, realista ou os dois); a escolha vai para o registro (`HKCU\Software\CodingParty`) e, no primeiro
-  início, o app baixa o ComfyUI (a versão para a placa de vídeo: NVIDIA, AMD, Intel Arc ou, sem nenhuma, o processador)
-  e os modelos para `%LOCALAPPDATA%\CodingParty`, com o andamento numa janela. Dá para instalar depois em
-  *Configurações → Imagens*. Os arquivos vêm das páginas oficiais (GitHub do ComfyUI, Hugging Face dos autores).
-- **Atualizações:** antes de abrir a janela, o app instalado confere o `latest.yml` do repositório público
-  [barneybots/SpacePart-releases](https://github.com/barneybots/SpacePart-releases) (só os instaladores; o código
-  continua privado). Com versão nova, abre a tela de atualização (`src/main/update-window.ts`, nas cores do tema) com o que mudou
-  separado em Novidades e Correções, e oferece **Atualizar agora** (baixa só a diferença, com o andamento na mesma tela,
-  instala sem perguntar nada e reabre) ou **Depois**. Sem internet, abre normal.
-  *Configurações → Sobre* procura de novo. A versão portátil não se atualiza sozinha: só avisa e leva à página.
-- **Publicar uma versão:** suba a versão no `package.json`, escreva o que mudou em `novidades/v<versão>.md`, separado em `## Novidades` e `## Correções` (aparece
-  na pergunta de atualização), faça commit e crie a tag igual (`git tag v0.2.0` e `git push --tags`). O workflow *Publicar versão* (`.github/workflows/publicar.yml`) monta no Windows e sobe para o
-  repositório de versões; ele precisa do segredo `RELEASES_TOKEN` (token com escrita em *Contents* no
-  SpacePart-releases). A versão sobe como rascunho e só é publicada no fim, com todos os arquivos. Para publicar do
-  seu PC: `GH_TOKEN=<token> npm run publicar` e depois
-  `gh release edit v<versão> --repo barneybots/SpacePart-releases --draft=false --latest`.
-- **Testar sem publicar:** `SPACEPART_UPDATE_URL=<pasta com um latest.yml>` faz o app conferir ali (vale também no
-  `npm run dev`), e `SPACEPART_UPDATE_ANSWER=depois|agora` responde a pergunta sozinho.
-- **Node.js e Git pelo instalador:** a página *Ferramentas dos agentes* do instalador (`build/installer.nsh`) grava
-  `FerramentasAgentes=1` em `HKCUSoftwareSpacePart`. No primeiro início o app lê e apaga a marca
-  (`takeToolsPending` em `src/main/setup-runner.ts`), confere o que já existe e instala só o que falta: pelo winget e,
-  sem ele ou se falhar, pelo instalador oficial (nodejs.org e o GitHub do Git para Windows), com a saída na janela de
-  instalação. Com os dois instalados, nada roda.
-- **Primeiros passos:** na primeira vez, uma janela mostra quais agentes estão instalados (Claude Code, OpenCode,
-  Codex, Freebuff, ZCode) e o que eles precisam (Node.js para os de npm, Git para o Claude Code), com **Instalar**: abre um
-  terminal no canvas com o comando de instalação, para a pessoa acompanhar e responder. A Z.ai ainda não publica
-  instalador da versão de terminal do ZCode, então a linha dele instala o `zcode-app-cli` (da comunidade, não oficial),
-  que cria o mesmo comando `zcode`; trocar pelo oficial quando sair. As pastas onde esses instaladores
-  põem os comandos (`~\.local\bin`, `%APPDATA%\npm`, `Program Files\nodejs` e `Git\cmd`) estão sempre no PATH dos
-  terminais, então o que for instalado com o app aberto já funciona. Reabre pela paleta ou em *Configurações → Sobre*.
-- **Versão nova dos agentes:** para os instalados pelo npm (OpenCode, Codex, Freebuff, ZCode), o app compara a versão
-  da pasta global do npm com a publicada (`npm view`, guardado por 6 horas). Com versão nova, a tela inicial mostra
-  "x.y.z disponível" e **Atualizar N agentes**, e os Primeiros passos ganham **Atualizar** (roda
-  `npm.cmd install -g <pacote>@latest` na janela de instalação; feche antes os agentes daquele tipo, porque o Windows trava o
-  executável em uso). O Claude Code fica de fora: ele já se atualiza sozinho.
-- **Mais agentes:** Kilo e Qwen Code instalam pelo npm; Kimi Code, Pi, Grok Build e Antigravity pelo instalador
-  oficial de cada um (`irm <site>/install.ps1 | iex`, como o do Claude Code). Eles abrem, recebem as instruções e
-  mensagens como os outros (digitadas na primeira mensagem) e ainda não retomam a conversa ao reabrir o app.
-- **Janela de instalação:** *Instalar* e *Atualizar* rodam numa janela própria, fora do canvas (não abrem terminal
-  nem precisam de workspace aberto), com a saída do instalador. O comando roda no PowerShell com a política de
-  execução liberada só para ele, e o npm pelo `npm.cmd` (o atalho `npm.ps1` é bloqueado pela política padrão do
-  Windows); o winget vai com os termos aceitos, para não parar esperando resposta.
-- **Pasta na nuvem:** ao escolher a pasta de um agente, de uma equipe ou de uma partitura dentro do OneDrive, Dropbox,
-  Google Drive ou iCloud (a Área de Trabalho e os Documentos costumam estar no OneDrive), aparece um aviso: a
-  sincronização trava arquivos que os agentes escrevem e cria cópias em conflito.
-- **Reportar problema** (*Configurações → Sobre* ou a paleta): gera um relatório na Área de Trabalho (versão, Windows,
-  placa de vídeo, o que está instalado e o fim dos logs) e abre a pasta com ele; nada sai do computador sozinho.
-- **Licenças de terceiros:** `npm run licencas` gera `resources/LICENCAS-TERCEIROS.txt` (também roda no `dist` e no
-  `publicar`), que vai no instalador e abre em *Configurações → Sobre*. As bibliotecas são todas de licença permissiva;
-  o ComfyUI (GPL-3.0) e os modelos são baixados à parte, das páginas oficiais, com crédito aos autores.
-- **Segurança da janela:** a interface não navega para fora do app (um link solto na janela não troca a página), e o
-  processo principal só aceita pedidos da própria interface; pedidos de outra origem são recusados e vão para o log.
-- **Assinatura digital:** sem um certificado de assinatura de código, o Windows mostra o aviso do SmartScreen na
-  primeira instalação ("Mais informações → Executar assim mesmo").
+- **Installer** (`npm run dist`): `dist/CodingParty-Setup-<version>.exe`. One installer page lets you choose the image
+  models (anime, realistic or both). The choice goes to the registry (`HKCU\Software\SpacePart`). On first launch the
+  app downloads ComfyUI (the build for your graphics card: NVIDIA, AMD, Intel Arc, or the CPU if there is none) and the
+  models to `%LOCALAPPDATA%\SpacePart`, showing progress in a window. You can also install them later in
+  *Settings → Images*. Files come from the official pages (ComfyUI's GitHub, the authors' Hugging Face pages).
+- **Updates:** before opening the window, the installed app checks `latest.yml` in the public repository
+  [barneybots/SpacePart-releases](https://github.com/barneybots/SpacePart-releases) (installers only; the source stays
+  private). If there is a new version, it opens the update screen (`src/main/update-window.ts`, in the theme colors).
+  The screen shows what changed, split into the sections of the release notes (New and Fixes), and offers
+  **Update now** (downloads only the difference with progress on the same screen, installs silently and reopens) or
+  **Later**. Without internet, the app opens normally. *Settings → About* checks again. The portable version does not
+  update itself: it only notifies you and opens the release page.
+- **Publishing a release:** bump the version in `package.json` and write what changed in `changelog/v<version>.md`,
+  split into `## New` and `## Fixes` (this text appears in the update prompt). Commit, then create a matching tag
+  (`git tag v0.2.0` and `git push --tags`). The *Publish release* workflow (`.github/workflows/publish.yml`) builds on
+  Windows and uploads to the releases repository. It needs the `RELEASES_TOKEN` secret (a token with write access to
+  *Contents* on SpacePart-releases). The release is uploaded as a draft and only published at the end, once all files
+  are there. To publish from your own PC: `GH_TOKEN=<token> npm run publicar`, then
+  `gh release edit v<version> --repo barneybots/SpacePart-releases --draft=false --latest`.
+- **Testing without publishing:** `SPACEPART_UPDATE_URL=<folder with a latest.yml>` makes the app check there (this also
+  works with `npm run dev`), and `SPACEPART_UPDATE_ANSWER=depois|agora` answers the prompt automatically (`depois` =
+  later, `agora` = now).
+- **Node.js and Git from the installer:** the installer's *Agent tools* page (`build/installer.nsh`) writes
+  `FerramentasAgentes=1` to `HKCU\Software\SpacePart`. On first launch the app reads and deletes this flag
+  (`takeToolsPending` in `src/main/setup-runner.ts`), checks what is already there and installs only what is missing:
+  through winget, or, if winget is missing or fails, through the official installer (nodejs.org and the Git for Windows
+  GitHub page). The output shows in the install window. If both are already installed, nothing runs.
+- **Getting started:** on first launch, a window shows which agents are installed (Claude Code, OpenCode, Codex, Kilo,
+  Qwen Code, Kimi Code, Pi, Grok Build, Antigravity, Freebuff, ZCode) and what they need (Node.js for the npm ones, Git
+  for Claude Code), with an **Install** button. Z.ai does not yet publish an installer for the terminal version of ZCode,
+  so its row installs `zcode-app-cli` (a community package, not official), which creates the same `zcode` command;
+  replace it with the official one when it comes out. The folders where these installers put their commands
+  (`~\.local\bin`, `%APPDATA%\npm`, `Program Files\nodejs` and `Git\cmd`) are always on the terminals' PATH, so anything
+  installed while the app is open works right away. Reopen it from the command palette or in *Settings → About*.
+- **New agent versions:** for agents installed through npm (OpenCode, Codex, Kilo, Qwen Code, Freebuff, ZCode), the app
+  compares the version in npm's global folder with the published one (`npm view`, cached for 6 hours). When there is a
+  new version, the home screen shows "x.y.z available" and **Update N agents**, and Getting started gets an **Update**
+  button (it runs `npm.cmd install -g <package>@latest` in the install window). Close the agents of that type first,
+  because Windows locks an executable that is in use. Claude Code is left out: it already updates itself.
+- **More agents:** Kilo and Qwen Code install through npm; Kimi Code, Pi, Grok Build and Antigravity through each one's
+  official installer (`irm <site>/install.ps1 | iex`, like Claude Code's). They start and receive instructions and
+  messages like the others (typed into the first message), but they do not yet resume the conversation when the app
+  reopens.
+- **Install window:** *Install* and *Update* run in a separate window, outside the canvas (they open no terminal and need
+  no open workspace), and show the installer's output. The command runs in PowerShell with the execution policy relaxed
+  for that command only, and npm runs through `npm.cmd` (the `npm.ps1` shim is blocked by Windows' default policy).
+  winget runs with its agreements accepted, so it does not stop waiting for an answer.
+- **Cloud folders:** when you pick a folder for an agent, a team or a score inside OneDrive, Dropbox, Google Drive or
+  iCloud (the Desktop and Documents folders are often in OneDrive), a warning appears: syncing locks files the agents
+  write and creates conflict copies.
+- **Report a problem** (*Settings → About* or the command palette): writes a report to the Desktop (version, Windows,
+  graphics card, what is installed and the end of the logs) and opens its folder. Nothing leaves the computer on its
+  own.
+- **Third-party licenses:** `npm run licencas` generates `resources/LICENCAS-TERCEIROS.txt` (it also runs during `dist`
+  and `publicar`). The file ships with the installer and opens from *Settings → About*. All bundled libraries have
+  permissive licenses; ComfyUI (GPL-3.0) and the models are downloaded separately, from the official pages, with credit
+  to the authors.
+- **Window security:** the interface never navigates away from the app (a stray link dropped on the window does not
+  replace the page), and the main process only accepts requests from the app's own interface. Requests from any other
+  origin are refused and logged.
+- **Code signing:** without a code signing certificate, Windows shows the SmartScreen warning on the first install
+  ("More info → Run anyway").
 
-## Testes da execução automática
+## Automatic run tests
 
-Para conferir a Regência, o pedido direto, os rascunhos e o plano paralelo com agentes simulados,
-execute o build e depois rode o teste no Windows:
+To check runs with simulated agents (the conductor flow, the Work center, a direct request, drafts, a score with
+parallel tasks, delivery review, and pause/resume/cancel), build and then run the test on Windows:
 
 ```bash
 npm run build
 node tests/e2e/regencia.mjs
 ```
 
-O teste de isolamento e integração usa um repositório temporário real. Rode
-`node --test tests/execution-git.test.mjs`. A fila global e as permissões de celular têm regressões em
+The isolation and integration test uses a real temporary repository: run
+`node --test tests/execution-git.test.mjs`. The global queue and phone permissions have regression tests in
 `node --test tests/work-center.test.mjs`.
 
-## Estrutura
+## Structure
 
 ```
-src/main/          processo principal
-  pty-manager      um processo de terminal (node-pty) por nó, local ou remoto, histórico e detecção de trabalho
-  bus              AgentBus: servidor local (named pipe) que roteia as mensagens
-  portals          ações dos agentes dentro das páginas (ler, clicar, digitar, print)
-  comfy            cliente HTTP do ComfyUI (estado, receita de texto para imagem, fila, download)
-  generators       fila de cada gerador de imagens e as imagens salvas em Imagens\CodingParty
-  floors           andares: cópias do workspace em git worktrees, e aterrissar
-  routines         rotinas: prompts mandados aos agentes de tempos em tempos
-  usage-report     painel de uso: limites do plano e soma dos tokens (resources/cli/usage-scan.cjs)
-  cli-setup        instala o comando spacepart e a configuração MCP
-  roles            papéis padrão e roles.json
-  workspace-store  leitura e gravação dos workspaces
-src/preload/       API segura exposta ao React (window.spacepart)
-src/renderer/      interface React
-  canvas/          canvas (React Flow), nós (terminal, nota, grupo, portal, gerador, desenho), ligações, encaixe
-                   ao arrastar (snap.ts), ferramentas de desenho, barra, paleta, atalhos
-  composer/        Prompt Composer e menções
-  dialogs/         gerenciador de papéis e criação de andares
-  components/      logo, botões da janela, seletor de workspace e tema
-  store/           estado (Zustand), salvamento automático, troca de workspace
-  terminal/        xterm.js e tema do terminal
-src/shared/        tipos e canais IPC usados pelos dois lados
-resources/cli/     CLI spacepart, servidor MCP e o cliente do bus usado pelos dois
-scripts/           gerador do ícone
+src/main/          main process
+  pty-manager      one terminal process (node-pty) per node, local or remote, history and work detection
+  bus              AgentBus: local server (named pipe) that routes messages
+  portals          agent actions inside pages (read, click, type, screenshot)
+  comfy            ComfyUI HTTP client (status, text-to-image recipe, queue, download)
+  generators       queue for each image generator, and saved images in Pictures\CodingParty
+  floors           floors: copies of the workspace in git worktrees, and landing
+  routines         routines: prompts sent to agents on a schedule
+  usage-report     usage panel: plan limits and token totals (resources/cli/usage-scan.cjs)
+  cli-setup        installs the spacepart command and the MCP configuration
+  roles            default roles and roles.json
+  workspace-store  reading and writing workspaces
+src/preload/       safe API exposed to React (window.spacepart)
+src/renderer/      React interface
+  canvas/          canvas (React Flow), nodes (terminal, note, group, portal, generator, drawing), links, snapping
+                   while dragging (snap.ts), drawing tools, toolbar, command palette, shortcuts
+  composer/        Prompt Composer and mentions
+  dialogs/         role manager, floor creation and the other dialogs
+  components/      logo, window buttons, workspace switcher and theme
+  store/           state (Zustand), autosave, workspace switching
+  terminal/        xterm.js and the terminal theme
+src/shared/        types and IPC channels used by both sides
+resources/cli/     spacepart CLI, MCP server and the bus client both use
+scripts/           icon generator and third-party license list
 ```
 
-O visual sai dos tokens em `src/renderer/src/styles/theme.css` (tema Preto, a base); `themes.css` troca os tokens dos
-outros temas (Grafite, o padrão, e Claro) e das cores de destaque, e `acabamento.css` tem a palavra final sobre a aparência dos componentes.
+The visuals come from the tokens in `src/renderer/src/styles/theme.css` (the Black theme, which is the base).
+`themes.css` overrides those tokens for the other themes (Graphite, the default, and Light) and for the accent colors,
+and `acabamento.css` has the final say on how components look.
 
 ## Roadmap
 
-- [x] **Fase 0:** projeto, terminal real, tema escuro neon, ícone, instalador
-- [x] **Fase 1:** canvas infinito, vários terminais, ligações, AgentBus + CLI, notas, workspace salvo
-- [x] **Fase 2:** papéis, Prompt Composer, vários workspaces, grupos, paleta de comandos, avisos, MCP
-- [x] **Fase 3:** portals, andares (git worktree), regente e mensagens para o grupo, desenhos, WSL/SSH/Docker
-- [ ] **Depois:** chat view (resposta do agente formatada), portals de emulador Android, CLI nos terminais SSH/Docker
+- [x] **Phase 0:** project, real terminal, neon dark theme, icon, installer
+- [x] **Phase 1:** infinite canvas, multiple terminals, links, AgentBus + CLI, notes, saved workspace
+- [x] **Phase 2:** roles, Prompt Composer, multiple workspaces, groups, command palette, notifications, MCP
+- [x] **Phase 3:** portals, floors (git worktree), conductor and group messages, drawings, WSL/SSH/Docker
+- [ ] **Later:** chat view (formatted agent replies), Android emulator portals, CLI in SSH/Docker terminals

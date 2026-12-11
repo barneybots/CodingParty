@@ -1,78 +1,84 @@
 # CodingParty
 
-<img src="build/icon.png" width="88" alt="Ícone do CodingParty: um computador sorridente de chapéu de festa, em tons de grafite">
+<img src="build/icon.png" width="88" alt="CodingParty icon: a smiling computer wearing a party hat, in graphite tones">
 
-**Sua equipe de agentes de IA, toda junta num canvas.**
+**Your team of AI coding agents, together on one canvas.**
 
-Cada agente (Claude Code, Codex, OpenCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build, Antigravity, Freebuff, ZCode ou
-um shell) roda no seu terminal, num canvas infinito. Ligue os terminais e eles conversam entre si, dividem tarefas e
-entregam o trabalho para você revisar.
+CodingParty is a free Windows desktop app for running several AI coding agents at once. Each agent (Claude Code, Codex,
+OpenCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build, Antigravity, Freebuff, ZCode, or a plain shell) runs in its own
+real terminal on an infinite canvas. Link two terminals and the agents can message each other, split the work into
+tasks and hand back deliveries for you to review.
 
-![Uma equipe de quatro agentes no canvas do CodingParty, no tema Grafite](docs/imagens/canvas-grafite.png)
+![A team of four agents on the CodingParty canvas, in the Graphite theme](docs/images/canvas-graphite.png)
 
-## O que ele faz
+## What it does
 
 | | |
 |---|---|
-| **Equipes** | Equipes prontas (líder, programador, revisor, testador…) ou um plano feito pelo Cérebro, com responsável, dependências e critérios de aceite em cada tarefa. |
-| **Execuções** | Tarefas independentes rodam em paralelo; as dependentes recebem o resumo das anteriores. Pause, retome, cancele ou troque o agente. |
-| **Entregas conferidas** | Cada entrega de código fica ligada ao commit, com o diff, o teste do projeto numa cópia limpa e a sua aprovação. |
-| **Andares** | Cada tarefa pode trabalhar numa git worktree própria, sem um agente pisar no código do outro. No fim, o app combina, testa e integra. |
-| **Central de trabalho** | O que espera você, o que travou e o que terminou, de todos os projetos, numa fila só. |
-| **Avisos** | Estado exato de cada agente (trabalhando, esperando você, terminou), com notificação, som e a barra de tarefas piscando. |
-| **Celular** | Acompanhe e responda os agentes pelo celular, na sua rede. |
+| **Teams** | Start from a ready-made team (lead, developer, reviewer, tester…) or let the Brain draw up a plan, where every task has an owner, dependencies and acceptance criteria. |
+| **Runs** | Independent tasks run in parallel; dependent tasks receive a summary of the ones before them. Pause, resume or cancel a run, or swap the agent on a task. |
+| **Checked deliveries** | Every code delivery is tied to its commit, with the diff, the project's tests run on a clean copy, and your approval. |
+| **Floors** | Each task can work in its own git worktree, so agents never step on each other's code. At the end, the app merges, tests and integrates the work. |
+| **Work center** | One queue, across all your projects, for what is waiting on you, what is stuck and what is finished. |
+| **Alerts** | The exact state of every agent (working, waiting for you, done), with a notification, a sound and a flashing taskbar icon. |
+| **Phone** | Follow and answer your agents from your phone, over your local network. |
 
-## Instalar
+The app is available in English and Portuguese. New installs follow the Windows language; you can switch it under
+**Settings**.
 
-1. Baixe o `CodingParty-Setup-<versão>.exe` na [página de versões](https://github.com/barneybots/SpacePart-releases/releases/latest)
-   (Windows 10 e 11, 64 bits). A versão portátil (`CodingParty-Portable-<versão>.exe`) roda sem instalar.
-2. **Aviso do Windows:** o instalador ainda não tem assinatura digital, então o Windows pode mostrar "O Windows protegeu o
-   computador". Clique em **Mais informações** e depois em **Executar assim mesmo**.
-3. Siga o instalador. Deixe marcada a página **Ferramentas dos agentes**: na primeira vez que o app abrir, ele confere se o
-   Node.js e o Git já estão no computador e instala só o que faltar (o Windows pede permissão de administrador).
-   Nas próximas versões, o app avisa e se atualiza com um clique.
+## Install
 
-## Primeiros passos
+1. Download `CodingParty-Setup-<version>.exe` from the [releases page](https://github.com/barneybots/SpacePart-releases/releases/latest)
+   (Windows 10 and 11, 64-bit). The portable build (`CodingParty-Portable-<version>.exe`) runs without installing.
+2. **Windows warning:** the installer is not code-signed yet, so Windows may show "Windows protected your PC". Click
+   **More info**, then **Run anyway**.
+3. Follow the installer and leave the **Agent tools** page checked. The first time the app opens, it checks whether
+   Node.js and Git are installed and installs only what is missing (Windows asks for administrator permission).
 
-1. Na primeira abertura, **Primeiros passos** mostra quais agentes estão instalados. Instale pelo menos um (o botão
-   **Instalar** cuida disso) e entre com a sua conta nele: cada agente usa a conta da empresa dele.
-2. Crie um workspace no **+** da barra lateral.
-3. Clique em **Agente** (ou `Ctrl+Shift+T`), escolha o tipo e a pasta do projeto e escreva a tarefa. Para vários de uma
-   vez, use **Equipe pronta**.
-4. Ligue dois terminais arrastando de um para o outro: eles passam a trocar mensagens.
-5. Aperte **F1** a qualquer momento para ver todos os atalhos.
+After that, the app tells you when a new version is out and updates with one click.
 
-## Guias
+## Getting started
 
-| Guia | O que tem |
+1. On first launch, **Getting started** shows which agents are installed. Install at least one (the **Install** button
+   does it for you) and sign in to it. Each agent uses its own company's account.
+2. Create a workspace with the **+** in the sidebar.
+3. Click **New agent** (or press `Ctrl+Shift+T`), pick the agent type and the project folder, and write the task. To start
+   several agents at once, use **Ready-made team**.
+4. Link two terminals by dragging one onto the other. From then on they can message each other.
+5. Press **F1** at any time to see every shortcut.
+
+## Guides
+
+| Guide | What it covers |
 |---|---|
-| [Canvas e workspaces](docs/guia/canvas.md) | Terminais, notas, grupos, ligações, arquivos, portais, desenhos, modo foco, visual e avisos |
-| [Agentes](docs/guia/agentes.md) | Papéis, modelo do Claude, Composer, prompts salvos, segurança, terminais remotos, uso do plano e rotinas |
-| [Equipes e execuções](docs/guia/equipes-e-execucoes.md) | Equipes prontas e salvas, partituras, bandas, quadro de tarefas, execução automática e Central |
-| [Andares](docs/guia/andares.md) | Git worktrees por tarefa, teste do projeto, revisão cruzada, corrida e integração |
-| [Celular](docs/guia/celular.md) | Acesso pelo celular na rede local, permissões por aparelho |
-| [Gerador de imagens](docs/guia/gerador-de-imagens.md) | ComfyUI no seu computador, modelos e `spacepart gerar` |
-| [Atalhos](docs/guia/atalhos.md) | Todos os atalhos do teclado (no app: **F1**) |
-| [Como os agentes conversam](docs/agentes-cli-e-mcp.md) | A CLI `spacepart`, as ferramentas MCP e como cada agente recebe as instruções |
-| [Desenvolvimento](docs/desenvolvimento.md) | Rodar do código, testes, gerar o instalador e publicar uma versão |
+| [Canvas and workspaces](docs/guide/canvas.md) | Terminals, notes, groups, links, files, portals, drawings, focus mode, look and alerts |
+| [Agents](docs/guide/agents.md) | Roles, Claude model, Composer, saved prompts, safety, remote terminals, plan usage and routines |
+| [Teams and runs](docs/guide/teams-and-runs.md) | Ready-made and saved teams, scores, bands, task boards, automatic runs and the Work center |
+| [Floors](docs/guide/floors.md) | A git worktree per task, project tests, cross review, races and integration |
+| [Phone](docs/guide/phone.md) | Phone access over the local network, with permissions per device |
+| [Image generator](docs/guide/image-generator.md) | ComfyUI on your own computer, models and `spacepart generate` |
+| [Shortcuts](docs/guide/shortcuts.md) | Every keyboard shortcut (in the app: **F1**) |
+| [How agents talk to each other](docs/agents-cli-and-mcp.md) | The `spacepart` CLI, the MCP tools and how each agent gets its instructions |
+| [Development](docs/development.md) | Running from source, tests, building the installer and publishing a release |
 
-O que mudou em cada versão está em [`novidades/`](novidades/) e na [página de versões](https://github.com/barneybots/SpacePart-releases/releases).
+What changed in each version is in [`changelog/`](changelog/) and on the [releases page](https://github.com/barneybots/SpacePart-releases/releases).
 
-## Privacidade
+## Privacy
 
-O CodingParty não coleta nada: não tem conta, telemetria nem análise de uso. Workspaces, notas, logs e relatórios de queda
-ficam no seu computador (`%APPDATA%\CodingParty`). O app só usa a internet para procurar versões novas dele e dos agentes,
-e para o que você pedir: sites nos portais, instalar um agente ou baixar o gerador de imagens. Cada agente (Claude Code,
-Codex…) segue as regras de privacidade da empresa dele. O acesso pelo celular vem desligado e só funciona na rede local.
+CodingParty collects nothing: no account, no telemetry, no usage analytics. Workspaces, notes, logs and crash reports stay
+on your computer (`%APPDATA%\CodingParty`). The app only goes online to check for new versions of itself and of the
+agents, and for things you ask for: websites in portals, installing an agent or downloading the image generator. Each
+agent (Claude Code, Codex…) follows its own company's privacy rules. Phone access is off by default and only works on
+your local network.
 
-## Ajuda
+## Help
 
-- **Algo deu errado?** Em *Configurações → Sobre*, **Reportar problema** gera um relatório na Área de Trabalho (versão,
-  Windows e o fim dos logs). Confira o que tem dentro e mande para [Barney'Dev](https://lowrender.xyz). Nada sai do
-  computador sozinho.
-- **Nome antigo:** o CodingParty se chamava SpacePart. O comando `spacepart` dos agentes, os arquivos `.spacepart` e o
-  repositório de versões continuam com o nome antigo (o comando `codingparty` também funciona).
+- **Something went wrong?** In **Settings → About**, **Report a problem** saves a report to your Desktop (app version,
+  Windows version and the end of the logs). Check what is inside, then send it to [Barney'Dev](https://lowrender.xyz).
+  Nothing leaves your computer on its own.
+- **Old name:** CodingParty used to be called SpacePart. The agents' `spacepart` command, `.spacepart` files and the
+  releases repository still use the old name (the `codingparty` command works too).
 
 ---
 
-Feito por **Barney'Dev** · [lowrender.xyz](https://lowrender.xyz)
+Made by **Barney'Dev** · [lowrender.xyz](https://lowrender.xyz)

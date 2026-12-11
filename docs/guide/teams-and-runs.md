@@ -1,145 +1,164 @@
-# Equipes e execuções
+# Teams and runs
 
-[← Voltar ao README](../../README.md)
+[← Back to README](../../README.md)
 
-Vários agentes trabalhando juntos: equipes prontas e salvas, partituras, bandas, o quadro de tarefas, as execuções automáticas e a Central de trabalho.
+Several agents working together: ready-made and saved teams, scores, bands, the task board, automatic runs and the Work center.
 
-## Equipes prontas
+## Ready-made teams
 
-Na tela inicial, no ícone de equipe da barra de ferramentas do alto ou na paleta. Primeiro vêm as **partituras prontas** da galeria,
-que já trazem quadro de tarefas com o fluxo montado:
+Open them from the home screen, the team icon in the top toolbar, or the command palette. The list starts with the
+gallery's **ready-made scores**, which come with a task board and its flow already set up:
 
-- **Cérebro econômico:** o Cérebro (Claude Code, Sonnet) manda em dois executores (OpenCode) e só cria tarefas; o
-  quadro leva cada tarefa de Programar para Testar e volta se o teste falhar.
-- **App web:** Líder, Programador e Testador com um portal no seu app em `localhost:3000`; o teste é no navegador.
-- **Caça ao bug:** Detetive acha a causa, Programador corrige, Testador confirma (e devolve se o bug voltar), com uma
-  nota de investigação.
+- **Parallel implementation:** two Developers (OpenCode) build the frontend and the API independently; an integration
+  Tester (Codex) starts once both deliveries are in.
+- **Thrifty brain:** the Brain (Claude Code, Sonnet) commands two executors (OpenCode) and only creates tasks. The
+  board moves each task from Code to Test, and back to Code if the test fails.
+- **Web app:** Lead, Developer and Tester, with a portal to your app at `localhost:3000`. Testing happens in the
+  browser.
+- **Bug hunt:** the Detective finds the cause, the Developer fixes it and the Tester confirms it (and sends the task
+  back if the bug returns). Comes with an investigation note.
 
-Depois, as equipes simples (Dupla e Equipe de código) e as que você salvou ("sua"). A equipe nova sempre aparece num
-lugar livre do canvas.
+After those come the simple teams (Duo and Code team) and the ones you saved (tagged "saved"). A new team always
+appears in a free spot on the canvas.
 
-Você escolhe o tipo de cada agente (Claude Code, Codex, OpenCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build,
-Antigravity, Freebuff, ZCode ou shell) e, nos Claude Code, o modelo. A
-fileira de tipos no alto troca todos de uma vez; depois dá para ajustar cada um. O Cérebro só trava de verdade no
-Claude Code.
+You pick the type of each agent (Claude Code, Codex, OpenCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build,
+Antigravity, Freebuff, ZCode or shell) and, for Claude Code agents, the model. The row of types at the top changes
+all agents at once; you can then adjust each one. The Brain's restrictions are only enforced in Claude Code.
 
-## Equipes salvas
+## Saved teams
 
-O botão de salvar no título de um grupo guarda a equipe: agentes (tipo, modelo e papel), notas, quadros (o fluxo,
-sem as tarefas), portals, geradores de imagem (a receita, sem as imagens) e as ligações. Ela aparece em *Equipe pronta* com a marca "sua", para criar de novo em qualquer
-workspace; passe o mouse no cartão para apagá-la.
+The save button in a group's title bar stores the team: agents (type, model and role), notes, boards (the flow,
+without the tasks), portals, image generators (the recipe, without the images) and links. The team then shows up
+under *Ready-made team* with the "saved" tag, so you can create it again in any workspace. Hover over its card to
+delete it.
 
-## Grupos como equipe
+## Groups as teams
 
-Um grupo com terminais dentro ganha dois botões no título:
-✎ escreve para todos os agentes do grupo de uma vez (pelo Composer), e **+ Regente** cria um agente com o papel
-Regente, ligado a todos do grupo, que divide o trabalho e acompanha a equipe.
-Qualquer agente pode falar com todos os ligados a ele com `spacepart send todos "..."`.
+A group that contains terminals gets two buttons in its title bar:
 
-## Bandas
+- ✎ writes to every agent in the group at once (through the Composer).
+- **+ Conductor** creates an agent with the Conductor role, linked to everyone in the group, that splits the work and
+  follows the team.
 
-Vários agentes num nó só: selecione os terminais e aperte `Ctrl+Shift+B` (ou *Juntar os terminais selecionados
-numa banda* na paleta). A banda mostra um terminal de cada vez e, ao lado, a lista de todos com o estado (trabalhando,
-esperando você, parado), o papel e o modelo; quem coordena (Cérebro, Líder, Regente) fica no topo. Clicar num nome
-troca o terminal mostrado; duplo clique abre grande.
+Any agent can message everyone linked to it with `spacepart send all "..."`.
 
-- Cada membro continua sendo um agente de verdade, com o próprio processo: mesmo sem aparecer, recebe mensagens e
-  tarefas.
-- **Uma ligação vale para todos:** ligar a banda a uma nota, portal, quadro ou agente liga cada membro a ele.
-- O menu `⋯` da banda põe outros agentes nela, tira o que está à vista e desfaz a banda (os terminais voltam ao
-  canvas). Apagar a banda também só a desfaz.
-- Com o canvas afastado, a banda vira a lista grande de quem está nela.
-- Um agente pode criar bandas: `spacepart banda "Front" Ana Bia` (ou a ferramenta `spacepart_band`).
+## Bands
 
-## Painel da equipe
+A band puts several agents in a single node. Select the terminals and press `Ctrl+Shift+B` (or use *Join the
+selected terminals into a band* in the command palette). The band shows one terminal at a time and, next to it, a list
+of all members with their state (working, waiting for you, idle), role and model. Coordinators (Brain, Lead,
+Conductor) sit at the top. Click a name to switch the terminal shown; double-click to open it large.
 
-O ícone de equipe no canto superior direito (ou `Ctrl+Shift+E`) abre a lista de todos os agentes do workspace, por banda e
-por grupo, com quantos estão trabalhando, esperando você ou parados. Clicar leva até o agente; duplo clique abre grande.
+- Each member is still a real agent with its own process: it receives messages and tasks even when it is not the one
+  on screen.
+- **One link covers everyone:** linking the band to a note, portal, board or agent links every member to it.
+- The band's `⋯` menu adds other agents, removes the one on screen, and dissolves the band (the terminals go back to
+  the canvas). Deleting the band also just dissolves it.
+- When you zoom out on the canvas, the band turns into a large list of its members.
+- Agents can create bands too: `spacepart band "Front" Ana Bia` (or the `spacepart_band` tool).
 
-O painel lateral tem quatro abas: **Atividade**, **Equipe**, **Economia** e **Notas**.
+## Team panel
 
-## Partituras
+The team icon in the top right corner (or `Ctrl+Shift+E`) opens a list of every agent in the workspace, by band and
+by group, with how many are working, waiting for you or idle. Click an agent to go to it; double-click to open it
+large.
 
-Uma equipe inteira num arquivo `.spacepart`, para guardar ou mandar para alguém: agentes (tipo, modelo e papel),
-notas, quadros (o fluxo, sem as tarefas), portals, ligações e as instruções dos papéis usados. As pastas dos projetos
-não vão junto.
+The side panel has four tabs: **Activity**, **Team**, **Savings** and **Notes**.
 
-- **Exportar:** o botão de compartilhar no título de um grupo, ou *Exportar este workspace como partitura* na paleta.
-- **Abrir:** *Abrir partitura…* em Equipe pronta ou na paleta, ou arraste o arquivo para o canvas. Antes de criar, o
-  app mostra os agentes, os itens e os papéis que vêm junto, com as instruções para você ler (elas vão para os seus
-  agentes). Papel igual ao seu é reaproveitado; papel com o mesmo nome mas instruções diferentes entra como
-  "Nome (partitura)", sem trocar o seu. Dá para guardar a partitura também em Equipe pronta.
-- O arquivo é conferido antes de qualquer coisa ir para o canvas: só campos conhecidos, tamanhos limitados e portals
-  só com `http` ou `https`. Um arquivo fora disso é recusado com o motivo.
+## Scores
 
-## Quadro de tarefas (fluxo)
+A score is a whole team in one `.spacepart` file, to keep or to send to someone. It holds agents (type, model and
+role), notes, boards (the flow, without the tasks), portals, links and the instructions of the roles used. Project
+folders are not included.
 
-Ícone de quadro na barra de ferramentas do alto, menu do canvas ou paleta. Cada coluna é uma etapa do fluxo; em *Fluxo* você
-escolhe, para cada etapa, o responsável, o que conta como pronto e para onde a tarefa volta se não passar.
+- **Export:** the share button in a group's title bar, or *Export this workspace as a score* in the command palette.
+- **Open:** *Open score…* in Ready-made team or in the command palette, or drag the file onto the canvas. Before
+  creating anything, the app shows the agents, items and roles that come with it, including the role instructions for
+  you to read (they will go to your agents). A role identical to one of yours is reused. A role with the same name
+  but different instructions is added as "Name (score)" and does not replace yours. You can also save the score
+  under Ready-made team.
+- The file is checked before anything reaches the canvas: only known fields, limited sizes, and portals only with
+  `http` or `https`. A file that breaks these rules is rejected, with the reason.
 
-- Uma etapa com responsável cria uma tentativa. O CodingParty guarda a tarefa enquanto o agente está desligado, ocupado ou esperando uma resposta. Quando pode receber, o agente confirma com `spacepart tarefa assumir N --tentativa ID` e responde com `pronta` ou `falhou` usando o mesmo ID de tentativa e o quadro indicados na mensagem.
-- Se o agente sair depois do início do envio, o cartão indica **Envio incerto**. Confira a conversa e use **Reenviar com nova tentativa** no menu do cartão se precisar. Respostas antigas não mudam a nova etapa.
-- Mensagens para shells aparecem em **Atividade**. O quadro trata shells e responsáveis por SSH ou Docker como entregas manuais. Use o cartão para acompanhar e avançar a tarefa manualmente.
-- Arrastar um cartão para outra coluna faz o mesmo. O menu do cartão passa a tarefa para outro agente.
-- A primeira coluna sem responsável é a entrada (a tarefa espera ali); quando a tarefa chega na última, quem a criou
-  é avisado. Cada tarefa guarda o histórico de quem fez o quê.
-- Tarefas mudadas num workspace que não está aberto também ficam salvas.
+## Task board (flow)
 
-Assim o Cérebro só cria as tarefas e o fluxo anda sozinho, sem ele gastar tokens repassando trabalho.
+Open it from the board icon in the top toolbar, the canvas menu or the command palette. Each column is a stage of the
+flow. In *Flow* you choose, for each stage, the owner, what counts as done, and where the task goes back to if it does
+not pass.
 
-## Execução automática
+- A stage with an owner creates an attempt. CodingParty holds the task while the agent is off, busy or waiting for an
+  answer. When the agent can take it, it confirms with `spacepart task accept N --tentativa ID` and replies with
+  `done` or `fail`, using the attempt ID and the board given in the message.
+- If the agent exits after the send has started, the card shows **Uncertain delivery**. Check the conversation and,
+  if needed, use **Resend with a new attempt** in the card menu. Replies to old attempts do not change the new stage.
+- Messages to shells appear in **Activity**. The board treats shells and owners over SSH or Docker as manual
+  deliveries: use the card to follow the task and move it forward by hand.
+- You can also move a task by dragging its card to another column. The card menu hands the task to another agent.
+- The first column without an owner is the inbox (tasks wait there). When a task reaches the last column, whoever
+  created it is notified. Each task keeps a history of who did what.
+- Tasks changed in a workspace that is not open are saved too.
 
-No **Início → Nova execução**, o modo **Automático** usa uma Partitura da galeria, uma equipe salva
-ou um arquivo .spacepart. Escolha a pasta dos agentes e ajuste tarefas, responsáveis e dependências.
-Com um objetivo curto, use **Gerar plano com o Cérebro**. O Cérebro recebe o contexto e a lista de
-agentes da Partitura. Ele devolve uma proposta com responsáveis, dependências e critérios de
-aceite. Ajuste os campos do plano e clique em **Iniciar execução** quando estiver pronto.
+This way the Brain only creates tasks and the flow moves on its own, without the Brain spending tokens passing work
+along.
 
-As tarefas independentes são enviadas em paralelo, com uma tentativa ativa por agente. A tarefa
-dependente recebe o resumo das entregas anteriores após a conclusão de todas as suas dependências.
-Se uma tarefa voltar com erro, o quadro mantém o motivo e permite reenviar em uma nova tentativa.
-O cartão principal mostra o progresso e conclui junto com a última tarefa. Abra-o para pausar,
-retomar ou cancelar a execução. A pausa segura novos envios e permite concluir as etapas já
-entregues. O cancelamento bloqueia envios e respostas da execução e mantém o histórico.
-Para interromper um agente que já recebeu trabalho, use o terminal dele.
+## Automatic run
 
-Nas tarefas da execução, **Trocar agente** cria uma tentativa para o novo responsável e aguarda
-a liberação do terminal anterior. Depois de uma interrupção, **Retomar tarefa** cria uma nova
-tentativa e reabre o terminal se necessário. Respostas de tentativas substituídas são rejeitadas.
+In **Home → New run**, the **Automatic** mode uses a score from the gallery, a saved team or a `.spacepart` file.
+Choose the agents' folder and adjust the tasks, owners and dependencies. If you have a short goal, use **Generate
+plan with the Brain**: the Brain gets the context and the list of the score's agents, and returns a proposal with
+owners, dependencies and acceptance criteria. Adjust the plan's fields and click **Start run** when it is ready.
 
-No cartão de uma tarefa de código, marque **Exigir commit e revisão** ou use **Registrar entrega Git**
-para enviar um commit de um terminal local. Agentes também podem usar
-`spacepart tarefa pronta <nº> "<resumo>" --commit <hash completo>`, com `--base` opcional para
-entregas de vários commits. O cartão vincula o diff e a aprovação à versão entregue. Se o commit
-configura `teste` no `.codingparty.json`, confirme o comando mostrado no cartão e rode o teste para poder
-aprovar. O teste roda numa worktree temporária do commit entregue. As dependências só são liberadas
-quando a etapa termina. A Central mostra entregas que aguardam sua revisão.
+Independent tasks are sent in parallel, with one active attempt per agent. A dependent task receives a summary of the
+earlier deliveries once all its dependencies are complete. If a task comes back with an error, the board keeps the
+reason and lets you resend it in a new attempt. The main card shows progress and completes together with the last
+task. Open it to pause, resume or cancel the run:
 
-Nas execuções automáticas, marque **Trabalhar em um Andar próprio e exigir revisão Git** nas
-tarefas que alteram o código. Cada uma recebe uma branch e uma worktree em `<repo>.andares`
-a partir do commit atual. Se a partitura atribuir várias tarefas isoladas ao mesmo agente, o
-CodingParty reaproveita a configuração dele em terminais separados. As tarefas dependentes recebem
-uma worktree com os commits aprovados de suas dependências. O cartão mostra a pasta, a branch e a base.
+- **Pause** holds new sends and lets the stages already delivered finish.
+- **Cancel** blocks the run's sends and replies and keeps the history.
+- To stop an agent that has already received work, use its terminal.
 
-Quando todas as tarefas terminarem, abra o cartão da execução e use **Preparar combinação**.
-O CodingParty combina os hashes aprovados numa worktree temporária. Use **Testar combinação** com o
-comando de `.codingparty.json` ou informe um comando quando o projeto não tiver um. O resultado
-fica vinculado ao commit da combinação. **Integrar na branch** só avança a branch exibida se o teste
-passou e ela continua na base preparada, com a pasta limpa. Se o destino avançou, prepare e teste
-novamente. Em caso de conflito, confira os arquivos indicados e use as branches das tarefas para
-resolver no Git. Os Andares permanecem disponíveis após a integração.
+In a run's tasks, **Change agent** creates an attempt for the new owner and waits for the previous terminal to be
+released. After an interruption, **Resume task** creates a new attempt and reopens the terminal if needed. Replies
+from replaced attempts are rejected.
 
-## Central de trabalho
+### Git deliveries
 
-Abra **Central** para ver decisões pendentes, tarefas bloqueadas, entregas para revisar, atividades e conclusões de
-todos os projetos. A fila mostra a etapa, o motivo e quando aconteceu. Use as setas para percorrer os itens e Enter
-para abrir o cartão ou agente no projeto de origem. O aviso de conclusão sai quando os detalhes ficam visíveis,
-mesmo que o app seja fechado entre a conclusão e a leitura.
+On the card of a code task, check **Require a commit and review at this stage**, or use **Record Git delivery** to
+submit a commit from a local terminal. Agents can also run
+`spacepart task done <no.> "<summary>" --commit <full hash>`, with an optional `--base` for deliveries made of several
+commits. The card ties the diff and the approval to the delivered version. If the commit sets `teste` in
+`.codingparty.json`, confirm the command shown on the card and run the test before you can approve. The test runs in a
+temporary worktree of the delivered commit. Dependent tasks are only released when the stage finishes. The Work center
+lists deliveries waiting for your review.
 
-No Canvas, abra o cartão e escolha **Acompanhar na Mesa**. A Mesa da tarefa mantém os terminais e reúne
-**Histórico**, **Conversas**, **Alterações** e **Testes**. Abra o resultado, confira o diff e revise a entrega sem
-voltar ao mapa. Em Conversas aparecem as delegações registradas pelo CodingParty. O Cérebro que propôs o plano
-pode ler o progresso do quadro com a ferramenta MCP `spacepart_execution_progress`.
+### Floors in a run
 
-No Canvas, a passagem de uma tarefa pulsa em uma ligação existente. O cartão indica quando a etapa foi assumida
-ou devolvida. Os estados continuam visíveis com as animações desligadas.
+In automatic runs, check **Work on its own floor and require a Git review** on tasks that change code. Each such task
+gets a branch and a worktree in `<repo>.andares`, starting from the current commit (see [Floors](floors.md)). If the
+score assigns several isolated tasks to the same agent, CodingParty reuses that agent's setup in separate terminals.
+Dependent tasks get a worktree with the approved commits of their dependencies. The card shows the folder, the branch
+and the base.
+
+### Integrating the result
+
+When all tasks are finished, open the run's card and use **Prepare combination**. CodingParty combines the approved
+hashes in a temporary worktree. Use **Test combination** with the command from `.codingparty.json`, or enter a command
+if the project has none. The result is tied to the combination's commit. **Integrate into branch** only advances the
+branch shown if the test passed and the branch is still at the prepared base, with a clean folder. If the target has
+moved, prepare and test again. If there is a conflict, check the files listed and use the task branches to resolve it
+in Git. The floors stay available after integration.
+
+## Work center
+
+Open **Work center** to see pending decisions, blocked tasks, deliveries to review, activity and completions across
+all projects. The queue shows the stage, the reason and when it happened. Use the arrow keys to move through the items
+and Enter to open the card or agent in its own project. A completion notice clears once its details have been shown,
+even if the app was closed between the completion and the reading.
+
+On the canvas, open a card and choose **Follow on the Desk**. The task's Desk keeps the terminals and brings together
+**History**, **Conversations**, **Changes** and **Tests**. Open the result, check the diff and review the delivery
+without going back to the map. **Conversations** shows the delegations CodingParty recorded. The Brain that proposed
+the plan can read the board's progress with the MCP tool `spacepart_execution_progress`.
+
+On the canvas, a task handoff pulses along an existing link. The card shows when the stage was taken or sent back.
+The states stay visible when animations are turned off.

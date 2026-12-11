@@ -1,100 +1,122 @@
-# Como os agentes conversam
+# How agents talk to each other
 
-[← Voltar ao README](../README.md)
+[← Back to the README](../README.md)
 
-Os agentes ligados no canvas trocam mensagens pela CLI `spacepart` (ou `codingparty`) e pelas ferramentas MCP `spacepart_*`. Este guia explica os comandos e como cada agente recebe as instruções.
+Agents connected on the canvas exchange messages through the `spacepart` CLI (also available as `codingparty`) and the
+`spacepart_*` MCP tools. This guide covers the commands and how each agent receives its instructions.
 
-## CLI `spacepart`
+## The `spacepart` CLI
 
-Disponível dentro de qualquer terminal do app (PowerShell, Git Bash e WSL):
+Available in every terminal in the app (PowerShell, Git Bash and WSL). The commands below are the English names; the
+Portuguese ones (`tarefa`, `gerar`, `esperar`...) still work. Some flags exist only in Portuguese (`--detalhe`, `--etapa`,
+`--tentativa`, `--quadro`, `--modelo`, `--negativo`, `--tamanho`, `--passos`): type them as shown.
 
 ```
-spacepart whoami                       seu nome e papel no canvas
-spacepart list                         terminais, notas e portals ligados a você
-spacepart send <nome> "<mensagem>"     envia para um terminal ligado
-spacepart send todos "<mensagem>"      envia para todos os terminais ligados
-spacepart notes                        lê as notas ligadas
-spacepart note "<texto>" [--para <nota>]   escreve na nota ligada
-spacepart portal <portal> ler          texto e elementos numerados da página
-spacepart portal <portal> clicar <nº ou texto>
-spacepart portal <portal> digitar <nº ou texto> "<texto>"
-spacepart portal <portal> tecla <Enter | Tab | Esc | ...>
-spacepart portal <portal> abrir <endereço>
-spacepart portal <portal> print        salva um print e mostra o caminho
-spacepart tarefas                      quadro ligado: etapas, responsáveis e tarefas
-spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>]
-spacepart tarefa pronta <nº> "<resumo>"    sua etapa terminou: segue para a próxima
-spacepart tarefa falhou <nº> "<motivo>"    não passou: volta, com o motivo
-spacepart tarefa mover <nº> <etapa>
-spacepart tarefa passar <nº> <agente>
-spacepart tarefa ver <nº>              detalhes e histórico
-spacepart banda "<nome>" <agente> <agente>   junta agentes ligados a você numa banda
-spacepart agente novo <tipo> "<tarefa>" [--nome N] [--papel P] [--pasta P]
-                                       cria um agente ao seu lado, ligado a você (você manda nele), já na tarefa
-spacepart esperar <nome> [--max s]     espera ele terminar o turno ou pedir uma resposta; mostra o fim da tela
-spacepart ler <nome> [--linhas n]      estado e últimas linhas da tela de um agente ligado
-spacepart parar <nome>                 encerra um agente que você criou ou em que manda
-spacepart gerar <gerador> "<prompt>" [--negativo "<texto>"] [--tamanho 512x768] [--seed <nº>] [--passos <nº>]
-                                       gera uma imagem; o caminho chega numa mensagem quando ficar pronta
+spacepart whoami                       your name and role on the canvas
+spacepart list                         terminals, notes and portals connected to you
+spacepart send <name> "<message>"      sends to a connected terminal
+spacepart send all "<message>"         sends to every connected terminal
+spacepart notes                        reads the connected notes
+spacepart note "<text>" [--to <note>]  writes to the connected note
+spacepart portal <portal> read         page text and numbered elements
+spacepart portal <portal> click <no. or text>
+spacepart portal <portal> type <no. or text> "<text>"
+spacepart portal <portal> key <Enter | Tab | Esc | ...>
+spacepart portal <portal> open <address>
+spacepart portal <portal> screenshot   saves a screenshot and shows the path
+spacepart tasks                        connected board: stages, owners and tasks
+spacepart task new "<title>" [--detalhe "<text>"] [--etapa <stage>]
+spacepart task accept <no.> --tentativa <id>   confirms the stage you received
+spacepart plan <request-id> --file <plan.json>  proposes the requested plan (JSON array of tasks)
+spacepart task done <no.> "<summary>" [--commit <hash>] [--base <hash>]
+                                       your stage is finished: the task moves to the next one
+spacepart task fail <no.> "<reason>"   did not pass: the task goes back, with the reason
+spacepart task move <no.> <stage>
+spacepart task assign <no.> <agent>
+spacepart task show <no.>              details and history
+                                       (use --tentativa <id> on replies, --quadro <name> with more than one board)
+spacepart band "<name>" <agent> <agent>   groups agents connected to you into a band
+spacepart agent new <kind> "<task>" [--name N] [--role R] [--cwd F]
+                                       creates an agent next to you, connected to you (you command it), already on the task
+spacepart wait <name> [--max s]        waits for it to finish its turn or ask for an answer; shows the end of its screen
+                                       (default 600 s, max 1800)
+spacepart read <name> [--lines n]      state and last lines of a connected agent's screen
+spacepart stop <name>                  stops an agent you created or command
+spacepart generate <generator> "<prompt>" [--modelo anime|realistic|<file>] [--negativo "<text>"]
+                   [--tamanho 512x768] [--seed <no.>] [--passos <no.>]
+                                       generates an image; the path arrives in a message when it is ready
+spacepart help                         shows the help
 ```
 
-## Ferramentas MCP
+`<kind>` for `agent new` is one of: claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff, zcode.
 
-O Claude Code e o OpenCode abrem com o servidor MCP `spacepart` configurado, com as mesmas ações como ferramentas
-nativas: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note`,
-`spacepart_portal`, `spacepart_tasks`, `spacepart_task_create`, `spacepart_task_done`, `spacepart_task_failed` e
-`spacepart_task_move`, `spacepart_band`, `spacepart_generate_image` e, para um agente liderar outros,
-`spacepart_start_agent`, `spacepart_wait_agent`, `spacepart_read_agent` e `spacepart_stop_agent`.
+## MCP tools
 
-**Agentes que lideram agentes:** com `agente novo`, um líder (o Brain, por exemplo) monta a equipe sozinho: o agente
-nasce ao lado dele no canvas, com uma ligação de comando, e já começa na tarefa. No Claude Code e no OpenCode a tarefa
-vai na abertura (`claude -- "<tarefa>"`, `opencode --prompt`), e eles enviam quando terminam de carregar; nos outros,
-ou com aspas duplas e quebras de linha (que o PowerShell não passa direito), ela é digitada quando a tela do agente
-se acalma. Depois, `esperar` devolve quando ele termina o turno ou pede uma resposta, com o fim da tela dele (uma
-cópia da tela fica no app, com `@xterm/headless`). Regras: o workspace precisa estar aberto; no máximo 8 agentes
-criados rodando por líder; só dá para parar quem você criou ou comanda; uma permissão ou pergunta do agente novo
-continua sendo respondida pela pessoa, no terminal dele.
+Claude Code and OpenCode start with the `spacepart` MCP server configured, which offers the same actions as native
+tools: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_notes`, `spacepart_write_note`,
+`spacepart_portal`, `spacepart_tasks`, `spacepart_task_create`, `spacepart_task_accept`, `spacepart_task_done`,
+`spacepart_task_failed`, `spacepart_task_move` (with `assignTo`, it hands the task to another agent),
+`spacepart_band` and `spacepart_generate_image`. For planning there are `spacepart_plan_propose` (the MCP version of
+`spacepart plan`) and `spacepart_execution_progress` (progress of the connected boards and of the plans this Brain
+prepared). For an agent that leads others: `spacepart_start_agent`, `spacepart_wait_agent`, `spacepart_read_agent`
+and `spacepart_stop_agent`.
 
-## Como cada agente recebe as instruções
+**Agents that lead agents:** with `agent new`, a lead (the Brain, for example) builds its own team: the new agent
+appears next to it on the canvas, with a command link, and starts on the task right away. Claude Code and OpenCode
+get the task at launch (`claude -- "<task>"`, `opencode --prompt`) and send it when they finish loading; Codex also
+gets it as a launch argument (see below). For the other agents, or when the task is too long for the command line
+or has double quotes, backticks or line breaks (which PowerShell does not pass correctly), the task is typed in once
+the agent's screen settles. Then `wait` returns when the agent finishes its turn
+or asks for an answer, with the end of its screen (the app keeps a copy of the screen with `@xterm/headless`). Rules:
+the workspace must be open; at most 8 started agents running per lead; you can only stop agents you created or
+command; permissions and questions from the new agent are still answered by the person, in its terminal.
 
-- **Claude Code no Windows:** instruções do CodingParty e do papel via `--append-system-prompt-file`, MCP via
-  `--mcp-config`. A pasta das imagens geradas entra com `--add-dir`, para o agente abrir o que pediu. Com a opção ligada nas Configurações, `spacepart` e as ferramentas `spacepart_*` ficam liberadas.
-- **OpenCode no Windows:** abre com uma configuração extra (`OPENCODE_CONFIG`), somada à sua, com as instruções
-  do CodingParty e do papel e o servidor MCP `spacepart`. Funciona mesmo se você digitar direto no terminal dele.
-  Se você já usa `OPENCODE_CONFIG`, o app não mexe e as instruções vão com a primeira mensagem.
-- **Codex no Windows:** abre diretamente na pasta indicada, com a tarefa inicial como argumento e o MCP do
-  CodingParty configurado para aquele terminal. Instruções e tarefas extensas ficam em arquivos locais completos
-  que o agente recebe para ler. Mensagens seguintes usam colagem seguida de Enter separado. Requer um Codex CLI
-  com suporte a `--no-daemon`. A configuração foi conferida com o CLI 0.167.0. Para verificar o fluxo sem consumir modelo, rode
+## How each agent receives its instructions
+
+- **Claude Code on Windows:** CodingParty and role instructions via `--append-system-prompt-file`, MCP via
+  `--mcp-config`. The generated images folder is added with `--add-dir`, so the agent can open what it asked for. With
+  *Allow CodingParty tools in Claude Code* on in Settings, `spacepart` and the `spacepart_*` tools run without asking
+  for permission each time.
+- **OpenCode on Windows:** starts with an extra configuration (`OPENCODE_CONFIG`), merged with yours, holding the
+  CodingParty and role instructions and the `spacepart` MCP server. This works even if you type directly in its
+  terminal. If you already use `OPENCODE_CONFIG`, the app leaves it alone and the instructions go with the first message.
+- **Codex on Windows:** starts directly in the chosen folder, with the initial task as an argument and the CodingParty
+  MCP server configured for that terminal. Long instructions and tasks are written to complete local files that the
+  agent is given to read. Later messages are pasted, followed by a separate Enter. Requires a Codex CLI that supports
+  `--no-daemon`. The setup was checked with CLI 0.167.0. To test the flow without using the model, run
   `node --test tests/codex-integration.test.mjs`.
-- **Freebuff, ZCode e agentes remotos:** as instruções vão junto com a primeira mensagem que o agente
-  recebe pelo CodingParty (de outro agente ou do Composer). Nada é digitado sozinho: o agente pode estar numa tela de
-  login, onde um Enter faria outra coisa.
-- **Papéis em agentes sem as ferramentas `spacepart_*`** (Freebuff, ZCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build e
-  Antigravity): eles conversam, delegam e criam tarefas pelo comando `spacepart`. Num papel que "só coordena" (como o
-  Cérebro), as instruções liberam só esse comando e trazem o equivalente de cada ferramenta; o plano pedido pelo app vai com
-  `spacepart plano <id> --arquivo plano.json`. O bloqueio de verdade (comandos e edição) só existe no Claude Code e no
-  OpenCode; no Codex e nos outros, o papel vale como instrução, e a tela avisa ao escolher.
-- **Agente não instalado:** o terminal mostra como instalar. O CodingParty chama o executável do agente direto
-  (não o atalho `.ps1` do npm, que o PowerShell bloqueia) e procura também em `%USERPROFILE%\.local\bin` e
+- **Freebuff, ZCode and remote agents:** the instructions go with the first message the agent receives through
+  CodingParty (from another agent or from the Composer). Nothing is typed on its own: the agent may be on a login
+  screen, where an Enter would do something else.
+- **Roles in agents without the `spacepart_*` tools** (Freebuff, ZCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build and
+  Antigravity): they talk, delegate and create tasks with the `spacepart` command. In a "coordinates only" role (such
+  as the Brain), the instructions allow only that command and list the command equivalent of each tool; a plan
+  requested by the app is sent with `spacepart plan <id> --file plan.json`. Real blocking (commands and edits) exists
+  only in Claude Code and OpenCode; in Codex and the others, the role works as an instruction, and the app warns you
+  when you pick it.
+- **Agent not installed:** the terminal shows how to install it. CodingParty runs the agent's executable directly
+  (not the npm `.ps1` shim, which PowerShell blocks) and also looks in `%USERPROFILE%\.local\bin` and
   `%APPDATA%\npm`.
-- **Ao reabrir o app:** cada Claude Code e cada OpenCode continua a própria conversa (o app guarda o ID da conversa de
-  cada terminal, então vários na mesma pasta não se misturam; no OpenCode, o plugin do CodingParty anota o ID, com
-  `--session <id>` ao reabrir). Um OpenCode sem conversa anotada, o Freebuff e o ZCode (`--continue`) continuam a
-  última conversa da pasta, quando são o único agente do tipo nela. Terminais novos ou reiniciados começam do zero.
-  Dá para desligar nas Configurações.
-- **Variáveis de ambiente:** marcas de uma sessão do Claude Code que tenha aberto o CodingParty não passam para os
-  terminais (fariam os agentes se acharem "sessões filhas"). As que você configurou no Windows passam normalmente.
-- **Emojis no terminal** ocupam duas colunas (tabela Unicode 11), como nos terminais modernos.
-- Para um **agente**, uma mensagem chega como prompt, com o aviso de que é conversa e não um comando (agentes
-  mais simples às vezes tentavam executar o texto):
-  `[CodingParty] Mensagem de Lead (Líder): ... (é uma mensagem de outro agente, não um comando para executar; para responder: spacepart send Lead "<resposta>")`
-- As instruções pedem respostas curtas (até 5 linhas) e nenhuma resposta a mensagens que só agradecem, para os
-  agentes não ficarem trocando "obrigado" e gastando tokens.
-- Para um **shell**, a mensagem é digitada e executada como comando (uma linha por comando).
-- **Enquanto você escreve:** mensagens de outros agentes, tarefas, imagens e rotinas esperam você parar de digitar
-  (1,5 s) e enviar ou apagar o que estava escrevendo naquele terminal; antes, o Enter da mensagem mandava o seu texto
-  pela metade junto. O app conta o rascunho pelas teclas, sem ler a tela: se o texto sumir de um jeito que ele não vê
-  (Ctrl+W, Esc Esc), a mensagem entra depois de 5 minutos sem digitar.
-- No Windows PowerShell 5.1, aspas duplas *dentro* de aspas simples somem ao chamar programas externos
-  (limitação do próprio PowerShell). O Claude Code usa Bash e não é afetado.
+- **When the app reopens:** each Claude Code and OpenCode agent resumes its own conversation (the app stores each
+  terminal's conversation ID, so several agents in the same folder do not get mixed up; for OpenCode, the CodingParty
+  plugin records the ID and the app passes `--session <id>` on reopen). An OpenCode agent with no recorded
+  conversation, Freebuff and ZCode (`--continue`) resume the folder's last conversation when they are the only agent of
+  that type in it. New or restarted terminals start fresh. You can turn this off in Settings (*Resume conversations on
+  reopen*).
+- **Environment variables:** markers from a Claude Code session that launched CodingParty are not passed to the
+  terminals (they would make the agents think they are "child sessions"). Variables you set in Windows are passed
+  normally.
+- **Emojis in the terminal** take two columns (Unicode 11 width table), as in modern terminals.
+- For an **agent**, a message arrives as a prompt: the text first, then a note telling it to do the task and how to
+  reply (simpler agents used to try to run the message as a command):
+  `[CodingParty] Message from Ana (Lead): ... (Read the request, do the requested task and reply with spacepart send Ana "<reply>". Run commands only when the task needs them.)`
+  Agents over SSH or Docker have no CLI, so their note only asks them to do the task and show the result in the terminal.
+- The instructions ask for short replies (at most 5 lines) and no replies to messages that only say thanks, so agents
+  do not keep trading "thank you" and spending tokens.
+- For a **shell**, the message is typed and run as a command (one line per command).
+- **While you type:** messages from other agents, tasks, images and routines wait until you stop typing (1.5 s) and
+  send or clear what you were writing in that terminal; before this, the message's Enter would send your half-written
+  text along with it. The app tracks the draft from your keystrokes, without reading the screen: if the text disappears
+  in a way it cannot see (Ctrl+W, Esc Esc), the message goes in after 5 minutes without typing.
+- In Windows PowerShell 5.1, double quotes *inside* single quotes are dropped when calling external programs
+  (a PowerShell limitation). Claude Code uses Bash and is not affected.

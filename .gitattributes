@@ -1,4 +1,4 @@
-# Quebras de linha LF no repositório e na pasta de trabalho
+# LF line endings in the repository and the working tree
 * text=auto eol=lf
 *.png binary
 *.ico binary
