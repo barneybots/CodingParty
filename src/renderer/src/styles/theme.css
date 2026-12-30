@@ -1,76 +1,12 @@
-/* Tokens do visual CodingParty: aqui o tema Preto, a base de todos. O padrão é o Grafite com
-   destaque branco; ele, o Claro e as cores de destaque ficam em themes.css e só trocam estes valores.
-   Toda cor da interface sai daqui. */
+/* Medidas e cores que as janelas e o console dividem. As cores de cada tema ficam em
+   shell/shell.css (data-look), que as janelas usam também. */
 :root {
-  color-scheme: dark;
-
-  /* Fundo preto de verdade; superfícies em cinza muito escuro, um degrau por camada */
-  --bg: #000000;
-
-  /* Logo (mascote em tons de cinza; o Claro inverte) */
-  --logo-body: #e4e4e7;
-  --logo-stand: #a1a1aa;
-  --logo-screen: #0a0a0b;
-  --logo-face: #fafafa;
-  --logo-hat: #d4d4d8;
-  --logo-stripe: #71717a;
-  --logo-pom: #fafafa;
-  --logo-dot: #3f3f46;
-  --bg-elevated: #0c0c0d;
-  --panel: #0e0e0f;
-  --panel-header: #131314;
-  --hover: #1a1a1c;
-  --border: #1f1f22;
-  --border-strong: #2b2b2f;
-
-  --text: #ededef;
-  --text-muted: #a1a1a9;
-  --text-dim: #6a6a72;
-
-  /* Destaque: bordas em foco, botões, ligações, etiquetas e o ponto de estado.
-     Cada cor tem a versão para fundo escuro e a para fundo claro (ver themes.css). */
+  /* Destaque: a versão para fundo escuro e a para fundo claro */
   --accent-on-dark: #f2f2f3;
   --accent-on-light: #18181b;
   --accent-contrast-on-dark: #000000;
   --accent-contrast-on-light: #ffffff;
-  --accent: var(--accent-on-dark);
-  --accent-contrast: var(--accent-contrast-on-dark);
   --ring: 0 0 0 1px var(--accent);
-
-  /* Cores com significado (não mudam com o destaque) */
-  --danger: #e5484d;
-  --success: #3fb27f;
-  --warning: #f0a33a;
-
-  /* Grade do canvas: linhas bem fracas, só para dar noção de espaço */
-  --grid-line: rgb(255 255 255 / 0.045);
-  --backdrop: rgb(0 0 0 / 0.62);
-  --minimap-mask: rgb(0 0 0 / 0.62);
-
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
-  --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.7);
-
-  /* Terminais são sempre escuros (os agentes desenham pensando em fundo escuro) */
-  --term-bg: #0a0a0b;
-  --term-text: #e4e4e7;
-  --term-cursor: var(--accent-on-dark);
-
-  /* Notas: cartão escuro com um toque âmbar (o post-it amarelo ofuscava no canvas escuro);
-     o tema Claro volta ao amarelo, que lá combina */
-  --note-bg: #1f1d17;
-  --note-header: #27241b;
-  --note-text: #e9e3cc;
-  --note-accent: #e2b64f;
-
-  --error-text: #ffb4b6;
-
-  /* Ligações: cinza neutro e fino; o destaque só aparece quando há conversa ou seleção */
-  --edge-color: color-mix(in srgb, var(--text-dim) 75%, transparent);
-  --edge-from: var(--edge-color);
-  --edge-to: var(--edge-color);
-  --edge-pulse: var(--accent);
-  --edge-flow: var(--accent);
 
   /* Cor de cada tipo de agente: só no símbolo do tipo, nunca no fundo */
   --agent-claude: #d97757;
@@ -86,46 +22,68 @@
   --agent-agy: #6aa8f7;
   --agent-shell: #a1a1a9;
 
-  --radius-sm: 6px;
-  --radius: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-
-  /* Espaçamento: degraus de 4px. Toda margem e todo espaço interno sai daqui. */
+  /* Espaço, letra e movimento (motion.ts usa os mesmos valores) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-
-  /* Tipografia: poucos tamanhos, sempre os mesmos */
   --text-xs: 11px;
   --text-sm: 12px;
   --text-base: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
-  --text-2xl: 26px;
-
-  /* Movimento (ver src/renderer/src/motion.ts, com os mesmos valores) */
   --motion-fast: 120ms;
   --motion-base: 220ms;
-  --motion-slow: 380ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
-  /* Estados dos agentes: as mesmas cores no mapa, na mesa, nos painéis e no minimapa */
-  --state-working: var(--accent);
+  /* Outros */
+  --backdrop: rgb(0 0 0 / 0.62);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 0.7);
+  --term-cursor: var(--accent-on-dark);
   --state-attention: var(--warning);
-  --state-off: var(--text-dim);
-  --state-error: var(--danger);
+}
 
-  --titlebar-h: 40px;
+:root[data-look='papel'] {
+  --agent-claude: #c2582f;
+  --agent-codex: #3f62b5;
+  --agent-opencode: #52525b;
+  --agent-freebuff: #15803d;
+  --agent-zcode: #6d4fd1;
+  --agent-kilo: #a16207;
+  --agent-qwen: #4f46e5;
+  --agent-kimi: #0f766e;
+  --agent-pi: #be185d;
+  --agent-grok: #3f3f46;
+  --agent-agy: #1d4ed8;
+  --agent-shell: #52525b;
+}
 
-  /* Inter vem junto com o app (não depende do que está instalado) */
-  --font-ui: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
+/* ---------- Cores de destaque ---------- */
+:root[data-accent='vermelho'] {
+  --accent-on-dark: #e5484d;
+  --accent-on-light: #c62a2f;
+  --accent-contrast-on-dark: #ffffff;
+}
+
+:root[data-accent='azul'] {
+  --accent-on-dark: #4f8cff;
+  --accent-on-light: #2160d8;
+  --accent-contrast-on-dark: #ffffff;
+}
+
+:root[data-accent='verde'] {
+  --accent-on-dark: #3fb27f;
+  --accent-on-light: #15803d;
+  --accent-contrast-on-dark: #000000;
+}
+
+:root[data-accent='ambar'] {
+  --accent-on-dark: #f0a33a;
+  --accent-on-light: #b45309;
+  --accent-contrast-on-dark: #000000;
+}
+
+:root[data-accent='violeta'] {
+  --accent-on-dark: #9b8afb;
+  --accent-on-light: #6d4ae0;
+  --accent-contrast-on-dark: #000000;
 }

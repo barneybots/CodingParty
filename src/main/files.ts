@@ -5,7 +5,7 @@ import { shell } from 'electron'
 import type { DirListing, FileInfo } from '@shared/ipc'
 import { localeOf } from '@shared/i18n'
 
-// Arquivos arrastados para o canvas: prévia (texto ou imagem), mostrar na pasta e abrir.
+// Arquivos do projeto: prévia (texto ou imagem), mostrar na pasta e abrir.
 // Abrir nunca executa programas nem scripts: esses só aparecem na pasta.
 
 const TEXT_EXT = new Set(['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.css', '.html', '.py', '.cs', '.java', '.go', '.rs', '.c', '.cpp', '.h', '.yml', '.yaml', '.toml', '.ini', '.csv', '.log', '.xml', '.sql', '.sh', '.ps1', '.bat', '.cmd'])

@@ -4,7 +4,7 @@ import { extname, join } from 'node:path'
 import { app, dialog, type BrowserWindow } from 'electron'
 
 // Partituras no disco: salvar e abrir arquivos .spacepart (JSON). A validação do conteúdo é
-// feita na interface antes de qualquer coisa ir para o canvas.
+// feita na interface antes de qualquer coisa entrar no projeto.
 
 const MAX_BYTES = 2 * 1024 * 1024
 const FILTERS = [{ name: 'Partitura do CodingParty', extensions: ['spacepart'] }]

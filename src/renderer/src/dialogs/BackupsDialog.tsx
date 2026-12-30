@@ -14,7 +14,7 @@ const when = (b: WorkspaceBackup, locale: string): string =>
   new Date(b.savedAt).toLocaleString(locale, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 // Cópias de segurança do workspace aberto: uma por dia (as 7 últimas) e a de antes da última volta.
-// Voltar troca o canvas pela cópia; o estado atual vira "antes de voltar", então dá para desfazer.
+// Voltar troca o projeto pela cópia; o estado atual vira "antes de voltar", então dá para desfazer.
 function BackupsList(): React.JSX.Element {
   const { t, tn, locale } = useT()
   const { workspaceId, name, setBackupsDialogOpen } = useWorkspace.getState()

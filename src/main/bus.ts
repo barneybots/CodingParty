@@ -57,12 +57,14 @@ import {
   stageIndex
 } from './boards'
 import { captureRevision, captureTaskRevision, combineRevisions, DeliveryTests, landIntegration, prepareIntegration, readDeliveryDiff, seedTaskCheckout } from './delivery-git'
+import { appendLine, hasEntry } from '@shared/project'
+import { messageOf } from '../core/engine'
 import type { GeneratorManager } from './generators'
 import type { PtyManager } from './pty-manager'
 import { PortalError, type PortalManager } from './portals'
 
 // AgentBus: servidor local (named pipe) que a CLI `spacepart` e o servidor MCP usam para os
-// agentes conversarem. Uma ligação no canvas é a permissão: só terminais ligados trocam mensagens.
+// agentes conversarem. Quem alcança quem vem da equipe e dos acessos do projeto.
 // Cada workspace tem sua topologia; terminais de workspaces diferentes nunca se enxergam.
 
 interface BusRequest {
@@ -76,12 +78,15 @@ type BusReply = { ok: true; output: string } | { ok: false; error: string }
 
 interface BusEvents {
   activity(a: BusActivity): void
-  noteAppend(n: NoteAppend): void
+  // Só termina depois de a nota estar gravada
+  noteAppend(n: NoteAppend): Promise<void>
   boardUpdate(u: BoardUpdate): void
   persistBoard?(u: BoardUpdate): void
   deliveryFolder?(workspaceId: string, terminalId: string): string | undefined
-  bandRequest(r: BandRequest): void
-  // Um agente pediu outro agente (spacepart agente novo): a interface cria o nó e responde
+  bandRequest(r: BandRequest): Promise<void>
+  // Projeto liberado sem a trava ("/all on" no modo tudo mesmo): ela não pergunta
+  guardOff?(workspaceId: string): boolean
+  // Um agente pediu outro agente (spacepart agente novo): quem criar responde em resolveAgentRequest
   agentRequest(r: AgentRequest): void
   guardRequest(r: GuardRequest): void
   guardResolved?(id: string): void
@@ -286,8 +291,8 @@ export class AgentBus {
     return Boolean(this.topologies.get(workspaceId)?.terminals.some((terminal) => terminal.id === terminalId))
   }
 
-  hasWorkspace(id: string): boolean {
-    return this.topologies.has(id)
+  topologyOf(workspaceId: string): Topology | undefined {
+    return this.topologies.get(workspaceId)
   }
 
   markCompletionSeen(workspaceId: string, boardId: string, taskId: number, at: number): void {
@@ -313,6 +318,17 @@ export class AgentBus {
       for (const board of topology.boards) items.push(...boardAttention(workspaceId, board.id, board))
     }
     return items
+  }
+
+  // Projeto em que está um item (agente, nota, quadro, página, gerador)
+  projectOf(id: string): string | undefined {
+    for (const workspaceId of this.topologies.keys()) if (this.nameOf(workspaceId, id) !== undefined) return workspaceId
+    return undefined
+  }
+
+  nameOf(workspaceId: string, id: string): string | undefined {
+    const items = this.topologies.get(workspaceId)
+    return items && [items.terminals, items.notes, items.portals, items.boards, items.generators ?? []].flat().find((item) => item.id === id)?.title
   }
 
   titleOf(terminalId: string): string | undefined {
@@ -544,7 +560,7 @@ export class AgentBus {
       : fail(t('bus.send.notDelivered', { name: target.title }))
   }
 
-  private writeNote(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+  private async writeNote(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
     const { notes: linked, readOnly } = this.neighbors(me.id, topology)
     // Notas só de leitura não contam para escrever
     const notes = linked.filter((n) => !readOnly.has(n.id))
@@ -570,8 +586,17 @@ export class AgentBus {
     }
 
     const entry = `[${timeNow()}] ${me.title}: ${text}`
-    note.text = note.text ? `${note.text}\n${entry}` : entry
-    this.events.noteAppend({ noteId: note.id, text: entry })
+    const workspaceId = [...this.topologies].find(([, item]) => item === topology)?.[0]
+    if (!workspaceId) return fail(t('bus.workspaceNotFound'))
+    try {
+      await this.events.noteAppend({ workspaceId, noteId: note.id, text: entry })
+    } catch (err) {
+      console.error('Falha ao gravar a nota de um agente:', err)
+      return fail(t('bus.notSaved', { error: messageOf(err) }))
+    }
+    // A lista pode ter sido trocada durante a gravação (e já trazer a entrada)
+    const current = this.topologies.get(workspaceId)?.notes.find((item) => item.id === note.id)
+    if (current && !hasEntry(current.text, entry)) current.text = appendLine(current.text, entry)
     this.events.activity({ from: me.id, to: note.id, kind: 'note', summary: text })
     return ok(t('bus.note.written', { name: note.title }))
   }
@@ -733,6 +758,7 @@ export class AgentBus {
       return fail(t('bus.guard.invalid'))
     }
     const workspaceId = [...this.topologies].find(([, item]) => item === topology)?.[0] ?? ''
+    if (this.events.guardOff?.(workspaceId)) return ok(t('bus.guard.allowed'))
     const id = crypto.randomBytes(6).toString('hex')
     const reason = ask.reason ?? t('bus.guard.defaultReason')
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -769,8 +795,8 @@ export class AgentBus {
 
   // ---------- Banda ----------
 
-  // Junta agentes ligados a você num nó só no canvas (a interface cria a banda)
-  private band(me: TerminalInfo, topology: Topology, args: string[]): BusReply {
+  // Junta agentes ao seu alcance num painel só
+  private async band(me: TerminalInfo, topology: Topology, args: string[]): Promise<BusReply> {
     const [title, ...names] = args
     if (!title || names.length < 2) return fail(t('bus.band.usage'))
     const { terminals } = this.neighbors(me.id, topology)
@@ -784,7 +810,12 @@ export class AgentBus {
     if (members.length < 2) return fail(t('bus.band.twoAgents'))
     const workspaceId = [...this.topologies].find(([, item]) => item === topology)?.[0]
     if (!workspaceId) return fail(t('bus.workspaceNotFound'))
-    this.events.bandRequest({ workspaceId, title, members: members.map((m) => m.id) })
+    try {
+      await this.events.bandRequest({ workspaceId, title, members: members.map((m) => m.id) })
+    } catch (err) {
+      console.error('Falha ao criar a banda pedida por um agente:', err)
+      return fail(t('bus.notSaved', { error: messageOf(err) }))
+    }
     return ok(t('bus.band.created', { name: title, members: members.map((m) => m.title).join(', ') }))
   }
 
@@ -1295,6 +1326,7 @@ export class AgentBus {
         if (board.executionBoard) return
         const stage = action.stage ? board.stages.find((s) => s.id === action.stage) : undefined
         const created = createTask(board, { title: action.title, detail: action.detail, stage }, who)
+        if (action.assignee && topology.terminals.some((term) => term.id === action.assignee)) created.assignee = action.assignee
         this.prepareAttempt(topology, board, created)
         this.boardChanged(board)
         this.notifyTaskFinished(topology, board, created)
@@ -1307,6 +1339,16 @@ export class AgentBus {
             (task.delivery?.review?.decision === 'rejected' && task.returned) || pendingDependencies(board, task).length ||
             (task.execution && !task.execution.startedAt && isLastStage(board, stage.id))) return
         moveTask(board, task, stage, who)
+        break
+      }
+      case 'return': {
+        const reason = String(action.reason).trim().slice(0, 2000)
+        if (!task || !reason || task.planStep || task.execution || isLastStage(board, task.stage)) return
+        const back = failStage(board, task)
+        const author = task.lastHolder
+        moveTask(board, task, back, who, t('bus.log.returned', { reason }))
+        if (!back.owner && topology.terminals.some((term) => term.id === author)) task.assignee = author
+        task.returned = { at: Date.now(), reason }
         break
       }
       case 'assign':

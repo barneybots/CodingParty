@@ -9,7 +9,7 @@ const MAX_LEVEL = 5
 
 function zoomKey(input: Input): 'in' | 'out' | 'reset' | null {
   if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return null
-  // Ctrl+Shift+número são atalhos do canvas, mesmo nos teclados em que Shift+número dá + ou =
+  // Ctrl+Shift+número trocam de aba, mesmo nos teclados em que Shift+número dá + ou =
   if (input.shift && input.code.startsWith('Digit')) return null
   if (input.key === '+' || (input.key === '=' && !input.shift)) return 'in'
   if (input.key === '-' && !input.shift) return 'out'

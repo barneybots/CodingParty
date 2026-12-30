@@ -15,6 +15,8 @@ export class BackgroundWindow {
   private tray?: Tray
   private attentionCount = 0
   private asking = false
+  // Espera a tela "desligar" antes de a janela sumir
+  leave?: () => Promise<void>
   // Mostra a pergunta no próprio app; undefined quando a interface não pode mostrar
   askInApp?: (options: { title: string; message: string; detail?: string; buttons: string[]; defaultId: number; cancelId: number }) => Promise<number | undefined>
 
@@ -93,11 +95,12 @@ export class BackgroundWindow {
         console.error('Falha ao salvar a escolha de fechamento:', err)
       }
       if (choice === 1) {
-        this.quit()
+        await this.leaveAndQuit()
         return
       }
     }
 
+    await this.leave?.()
     if (this.tray) this.getWindow()?.hide()
   }
 
@@ -116,6 +119,11 @@ export class BackgroundWindow {
       })
       if (choice !== 1) return
     }
+    await this.leaveAndQuit()
+  }
+
+  private async leaveAndQuit(): Promise<void> {
+    await this.leave?.()
     this.quit()
   }
 

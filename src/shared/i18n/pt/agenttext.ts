@@ -37,11 +37,11 @@ export default {
   'agenttext.member.api': 'API',
   'agenttext.member.integracao': 'Integração',
 
-  // Equipes prontas (canvas/teams.ts)
+  // Equipes prontas (teams/teams.ts)
   'agenttext.teams.planTitle': 'Plano',
   'agenttext.teams.codigo.planText': 'Objetivo:\n\nTarefas:\n- \n\nDecisões:\n',
 
-  // Partituras prontas (canvas/partituras.ts)
+  // Partituras prontas (teams/partituras.ts)
   'agenttext.gallery.board.entregas': 'Entregas',
   'agenttext.gallery.board.tarefas': 'Tarefas',
   'agenttext.gallery.board.bugs': 'Bugs',
@@ -62,7 +62,7 @@ export default {
   'agenttext.gallery.thriftyBrain.planText': 'Objetivo:\n\nDecisões:\n',
   'agenttext.gallery.webApp.portal': 'App',
   'agenttext.gallery.webApp.done.program': 'a mudança feita e o app rodando',
-  'agenttext.gallery.webApp.done.test': 'funciona no portal {portal}',
+  'agenttext.gallery.webApp.done.test': 'funciona na página {portal}',
   'agenttext.gallery.bugHunt.done.investigate': 'a causa encontrada e explicada',
   'agenttext.gallery.bugHunt.done.fix': 'a correção feita',
   'agenttext.gallery.bugHunt.done.confirm': 'o bug não acontece mais',
@@ -71,7 +71,7 @@ export default {
 
   // Partitura importada: nomes quando o arquivo não traz, e o papel que entra com outro nome
   'agenttext.score.fallback.note': 'Nota',
-  'agenttext.score.fallback.portal': 'Portal',
+  'agenttext.score.fallback.portal': 'Página',
   'agenttext.score.fallback.board': 'Quadro',
   'agenttext.score.fallback.generator': 'Gerador',
   'agenttext.score.fallback.name': 'Partitura',
@@ -87,25 +87,26 @@ export default {
   'agenttext.execution.defaultStep': 'Executar o objetivo',
 
   // Composer: citações (@), skills de outro agente, imagens coladas e arquivos citados
+  'agenttext.permission.resume': 'Continue de onde parou.',
+  'agenttext.mention.task': '[Tarefa #{id} do quadro {board}: {title}]\n{details}',
   'agenttext.mention.emptyNote': '(vazia)',
   'agenttext.mention.note': '[Conteúdo da nota {title}]',
   'agenttext.mention.agents': '[Agentes citados: {names}. Para falar com eles use spacepart send <nome>.]',
   'agenttext.mention.noUrl': 'sem endereço',
-  'agenttext.mention.portal': '[Portal {title} ({url}): use spacepart portal {title} ler para ver a página.]',
+  'agenttext.mention.portal': '[Página {title} ({url}): use spacepart portal {title} ler para ver.]',
   'agenttext.composer.foreignSkill': 'Leia o arquivo {path} e siga as instruções dessa skill ({name}). ',
   'agenttext.composer.foreignInstruction': 'Leia o arquivo {path} e siga as instruções dessa instrução ({name}). ',
   'agenttext.composer.image': '[imagem: {path}] ',
-  'agenttext.cite.file': 'Arquivo: "{path}"',
 
   // spacepart agente novo: erros devolvidos ao agente
-  'agenttext.newAgent.workspaceClosed': 'O workspace deste agente não está aberto no CodingParty: peça para a pessoa abrir e tente de novo.',
-  'agenttext.newAgent.notFound': 'Você não foi encontrado no canvas.',
+  'agenttext.newAgent.workspaceClosed': 'A pessoa está trocando de projeto na tela agora: tente de novo em alguns segundos.',
+  'agenttext.newAgent.notFound': 'Você não foi encontrado no projeto.',
   'agenttext.newAgent.unknownRole': 'Não existe o papel "{role}". Papéis: {roles}.',
 
   // Revisão cruzada do andar
   'agenttext.crossReview.repo': 'na pasta {path}, compare com o commit base {base} (git diff {base} e git status para os arquivos novos)',
   'agenttext.crossReview.prompt':
-    'Revise o trabalho feito neste andar (branch {branch}) sem alterar nenhum arquivo: {parts}. ' +
+    'Revise o trabalho feito nesta cópia (branch {branch}) sem alterar nenhum arquivo: {parts}. ' +
     'Liste bugs, riscos, casos não tratados e testes que faltam, do mais grave ao menos grave, com arquivo e linha. ' +
-    'No fim, diga se dá para aterrissar.'
+    'No fim, diga se dá para juntar ao projeto.'
 } satisfies Record<string, string>

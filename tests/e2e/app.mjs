@@ -47,7 +47,8 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   }
   // stderrFile: guarda a saída de erro do app (uma queda nativa escreve o motivo ali)
   const stdio = ['ignore', 'ignore', stderrFile ? openSync(stderrFile, 'a') : 'ignore']
-  const child = spawn(file, [...args, `--remote-debugging-port=${port}`], { stdio, env: finalEnv })
+  // Uma janela de teste coberta por outra contaria como escondida, e o app descansa quando não é visto
+  const child = spawn(file, [...args, `--remote-debugging-port=${port}`, '--disable-features=CalculateNativeWinOcclusion'], { stdio, env: finalEnv })
   const startedAt = Date.now()
   const targets = async () => {
     try {
@@ -77,6 +78,8 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   let nextId = 1
   const pending = new Map()
   const dialogs = []
+  // Erros da tela durante o teste
+  const errors = []
   const send = (method, params = {}) =>
     new Promise((r) => {
       const id = nextId++
@@ -86,6 +89,8 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   ws.addEventListener('message', (ev) => {
     const msg = JSON.parse(ev.data)
     if (msg.id && pending.has(msg.id)) pending.get(msg.id)(msg)
+    if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text)
+    if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push(msg.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 500))
     // window.confirm/alert: aceita e registra
     if (msg.method === 'Page.javascriptDialogOpening') {
       dialogs.push(msg.params.message)
@@ -93,6 +98,7 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
     }
   })
   await send('Page.enable')
+  await send('Runtime.enable')
   // Confirmações e avisos do próprio app (dialogs/ConfirmDialog.tsx): aceita e registra, como as
   // do window.confirm. autoConfirm: false deixa a tela aberta para o teste responder.
   let confirmTimer
@@ -120,23 +126,44 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   }
   const enter = () => key('Enter', 'Enter', 13, 0, '\r')
   const type = (text) => send('Input.insertText', { text })
-  const nodeSel = (title) =>
-    `[...document.querySelectorAll('.react-flow__node')].find(n => n.querySelector('.node-title')?.textContent === ${JSON.stringify(title)})`
   const nodeId = (title) =>
     evaluate(`window.__spacepart.store.getState().nodes.find(n => n.data.title === ${JSON.stringify(title)})?.id`)
   const text = async (title) => evaluate(`window.__spacepart.terminalText(${JSON.stringify(await nodeId(title))})`)
-  const focusTerm = async (title) => {
-    const ok = await evaluate(`(() => { const ta = ${nodeSel(title)}?.querySelector('.xterm-helper-textarea'); ta?.focus(); return !!ta })()`)
-    if (!ok) throw new Error(`terminal não encontrado: ${title}`)
+  const until = async (expression, what, timeoutMs = 15_000) => {
+    const got = await waitFor(() => evaluate(expression).catch(() => null), timeoutMs, 120)
+    if (!got) throw new Error(`não aconteceu: ${what ?? expression}`)
+    return got
   }
-  const typeIn = async (title, line) => {
-    await focusTerm(title)
-    await type(line)
+  // O que está escrito na tela (ou numa parte dela)
+  const sees = (words, where = '.cp-app', timeoutMs) =>
+    until(`(document.querySelector(${JSON.stringify(where)})?.innerText ?? '').includes(${JSON.stringify(words)})`, `aparecer "${words}" em ${where}`, timeoutMs)
+  // Clica pelo seletor ou, com "=texto", pelo que o botão diz
+  const press = (what, where = 'body') => until(`(() => {
+    const what = ${JSON.stringify(what)}, area = document.querySelector(${JSON.stringify(where)})
+    const el = what.startsWith('=')
+      ? [...(area?.querySelectorAll('button, summary, a') ?? [])].find((b) => b.offsetParent && !b.disabled && b.textContent.trim() === what.slice(1))
+      : area?.querySelector(what)
+    if (!el) return false
+    el.click()
+    return true
+  })()`, `clicar em "${what}"`, 8000)
+  // Escreve na linha de baixo e envia
+  const say = async (words) => {
+    await until(`(() => { const f = document.querySelector('.cp-line__field'); f?.focus(); return document.activeElement === f })()`, 'a linha receber o teclado')
+    await type(words)
+    await sleep(200)
     await enter()
   }
-  // Espera um texto aparecer no terminal
-  const waitText = (title, needle, timeoutMs = 10_000) =>
-    waitFor(async () => ((await text(title)) ?? '').includes(needle), timeoutMs)
+  // Responde a pergunta aberta: por um texto ou pela opção que começa com ele
+  const answer = async (words) => {
+    await until(`!!document.querySelector('.cp-question')`, `pergunta para responder "${words}"`)
+    const field = await evaluate(`(() => { const f = document.querySelector('.cp-question__field'); f?.focus(); f?.select(); return !!f })()`)
+    if (field) {
+      await type(words)
+      await enter()
+    } else await until(`(() => { const o = [...document.querySelectorAll('.cp-option')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(words)})); o?.click(); return !!o })()`, `opção "${words}"`, 4000)
+    await sleep(150)
+  }
   const click = async (x, y, clickCount = 1) => {
     for (let n = 1; n <= clickCount; n++) {
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: n })
@@ -162,30 +189,6 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   const rect = (selector) =>
     evaluate(`(() => { const r = (${selector}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`)
   const shortcut = (k, code, vk) => key(k, code, vk, CTRL_SHIFT)
-  const palette = async (query) => {
-    await shortcut('P', 'KeyP', 80)
-    await sleep(300)
-    await type(query)
-    await sleep(250)
-    await enter()
-    await sleep(500)
-  }
-  const switchWorkspace = async (name) => {
-    // Pela barra lateral (aberta por padrão); recolhida, pelo menu da pílula da esquerda
-    const viaSidebar = await evaluate(`!!document.querySelector('.sidebar__ws')`)
-    if (viaSidebar) {
-      await evaluate(`[...document.querySelectorAll('.sidebar__ws')].find(r => r.querySelector('.sidebar__ws-name').textContent.includes(${JSON.stringify(name)})).click()`)
-    } else {
-      // Abre o menu (se já estiver aberto, um clique fecharia)
-      if (!(await evaluate(`!!document.querySelector('.ws-switcher__menu')`))) {
-        await evaluate(`document.querySelector('.ws-switcher__button').click()`)
-        await sleep(250)
-      }
-      await evaluate(`[...document.querySelectorAll('.ws-switcher__menu .menu__item')].find(b => b.textContent.includes(${JSON.stringify(name)})).click()`)
-    }
-    await waitFor(() => evaluate(`window.__spacepart.store.getState().name.includes(${JSON.stringify(name)})`), 5000)
-    await sleep(1500)
-  }
   const screenshot = async (file) => {
     const shot = await send('Page.captureScreenshot', { format: 'png' })
     writeFileSync(file, Buffer.from(shot.result.data, 'base64'))
@@ -217,18 +220,18 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
     key,
     enter,
     type,
-    nodeSel,
     nodeId,
     text,
-    focusTerm,
-    typeIn,
-    waitText,
+    until,
+    sees,
+    press,
+    say,
+    answer,
+    errors,
     click,
     drag,
     rect,
     shortcut,
-    palette,
-    switchWorkspace,
     screenshot,
     close,
     dialogs

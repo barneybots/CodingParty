@@ -24,31 +24,18 @@ npm run dev
 | `npm run typecheck` | Checks types (main, preload and renderer) |
 | `npm run icon` | Generates `build/icon.png` and `build/icon.ico` |
 | `npm run dist` | Builds the installer and the portable version in `dist/` |
-| `npm run verificar` | End-to-end check (96 items) on the development app |
-| `node tests/e2e/prints.mjs` | Screenshots of the visuals (themes, cards, settings) in a separate profile, with shells only (run `npm run build` first) |
+| `npm test` | Unit tests (engine, permissions, project file, terminals, Git runs) |
+| `npm run verificar` | Builds and checks the whole app on screen |
 
 ### Automated check
 
-`npm run verificar` opens the app in a separate profile (your workspaces are not touched), uses the features the way a
-person would and checks the result. It covers: AgentBus and CLI, portals, MCP, Prompt Composer, command palette,
-activity, copy/paste, font, groups, notifications, floors in git worktrees, agents starting, the zoomed-out canvas with
-labels, Desk mode, teams, conductor, drawings, the image generator (with a fake ComfyUI: recipe, saved image,
-`spacepart generate` and the warning when ComfyUI is down), remote terminals (with fake ssh/docker/wsl), mouse zoom,
-themes and accent color (including the migration from the old theme to the new one), window buttons, snapping while
-dragging with and without `Ctrl`, the loading screen, and a log with no errors. No message is sent to any AI agent, so it
-uses no account limits.
+`npm run verificar` opens the app in a throwaway profile, with throwaway projects and **fake agents**
+(`tests/e2e/agente.cjs`), uses the features the way a person would and checks the result. Nothing touches your projects
+or uses an account limit. To run only some parts: `node tests/e2e/console.mjs equipe quadro` (after `npm run build`).
+To test a packaged build, set `CP_EXE` to its `.exe`.
 
-`node tests/e2e/novidades.mjs` (after `npm run build`) checks only the newer features: the home screen starting with
-nothing running, a message waiting for the draft, exact agent state, `spacepart agent new/read/wait/stop` and the MCP
-tools, bypass, the new agents, the OneDrive warning, skills in the Composer, Getting started, the limit warning, floors
-(`.env`, passing test, what changed, conflict, Review), race, unload and phone. It uses fake "pi" and "kilo" agents, so
-it does not call any AI agent either (the real Claude Code is only opened to check the hooks it receives).
-
-To test the packaged app:
-
-```bash
-node tests/e2e/verificar.mjs --exe dist/win-unpacked/CodingParty.exe
-```
+`node tests/e2e/medir.mjs [app folder]` measures startup, memory, tab switching and smoothness with 12 agents writing
+at once.
 
 ## Distribution and updates
 
@@ -67,6 +54,9 @@ screen, in the installer and in *Settings → About*.
   **Update now** (downloads only the difference with progress on the same screen, installs silently and reopens) or
   **Later**. Without internet, the app opens normally. *Settings → About* checks again. The portable version does not
   update itself: it only notifies you and opens the release page.
+- **Beta:** `npm run dist:beta` builds *CodingParty Beta*, a separate app with its own data folder. On first launch it
+  reads (never writes) the projects of the regular app. It does not update itself, and the publish workflow ignores
+  tags such as `v2.0.0-beta.1`.
 - **Publishing a release:** bump the version in `package.json` and write what changed in `changelog/v<version>.md`,
   split into `## New` and `## Fixes` (this text appears in the update prompt). Commit, then create a matching tag
   (`git tag v0.2.0` and `git push --tags`). The *Publish release* workflow (`.github/workflows/publish.yml`) builds on
@@ -88,7 +78,7 @@ screen, in the installer and in *Settings → About*.
   so its row installs `zcode-app-cli` (a community package, not official), which creates the same `zcode` command;
   replace it with the official one when it comes out. The folders where these installers put their commands
   (`~\.local\bin`, `%APPDATA%\npm`, `Program Files\nodejs` and `Git\cmd`) are always on the terminals' PATH, so anything
-  installed while the app is open works right away. Reopen it from the command palette or in *Settings → About*.
+  installed while the app is open works right away. Reopen it from *Settings → About*.
 - **New agent versions:** for agents installed through npm (OpenCode, Codex, Kilo, Qwen Code, Freebuff, ZCode), the app
   compares the version in npm's global folder with the published one (`npm view`, cached for 6 hours). When there is a
   new version, the home screen shows "x.y.z available" and **Update N agents**, and Getting started gets an **Update**
@@ -96,16 +86,15 @@ screen, in the installer and in *Settings → About*.
   because Windows locks an executable that is in use. Claude Code is left out: it already updates itself.
 - **More agents:** Kilo and Qwen Code install through npm; Kimi Code, Pi, Grok Build and Antigravity through each one's
   official installer (`irm <site>/install.ps1 | iex`, like Claude Code's). They start and receive instructions and
-  messages like the others (typed into the first message), but they do not yet resume the conversation when the app
-  reopens.
-- **Install window:** *Install* and *Update* run in a separate window, outside the canvas (they open no terminal and need
-  no open workspace), and show the installer's output. The command runs in PowerShell with the execution policy relaxed
+  messages like the others (typed into the first message).
+- **Install window:** *Install* and *Update* run in a separate window (they open no terminal and need
+  no open project), and show the installer's output. The command runs in PowerShell with the execution policy relaxed
   for that command only, and npm runs through `npm.cmd` (the `npm.ps1` shim is blocked by Windows' default policy).
   winget runs with its agreements accepted, so it does not stop waiting for an answer.
 - **Cloud folders:** when you pick a folder for an agent, a team or a score inside OneDrive, Dropbox, Google Drive or
   iCloud (the Desktop and Documents folders are often in OneDrive), a warning appears: syncing locks files the agents
   write and creates conflict copies.
-- **Report a problem** (*Settings → About* or the command palette): writes a report to the Desktop (version, Windows,
+- **Report a problem** (*Settings → About*): writes a report to the Desktop (version, Windows,
   graphics card, what is installed and the end of the logs) and opens its folder. Nothing leaves the computer on its
   own.
 - **Third-party licenses:** `npm run licencas` generates `resources/LICENCAS-TERCEIROS.txt` (it also runs during `dist`
@@ -118,57 +107,33 @@ screen, in the installer and in *Settings → About*.
 - **Code signing:** without a code signing certificate, Windows shows the SmartScreen warning on the first install
   ("More info → Run anyway").
 
-## Automatic run tests
-
-To check runs with simulated agents (the conductor flow, the Work center, a direct request, drafts, a score with
-parallel tasks, delivery review, and pause/resume/cancel), build and then run the test on Windows:
-
-```bash
-npm run build
-node tests/e2e/regencia.mjs
-```
-
-The isolation and integration test uses a real temporary repository: run
-`node --test tests/execution-git.test.mjs`. The global queue and phone permissions have regression tests in
-`node --test tests/work-center.test.mjs`.
-
 ## Structure
 
 ```
+src/core/          the engine, without Electron: what runs with no window open
+  engine           starts agents, saves projects, creates agents and teams
+  pty-host         separate process that owns the terminals (pty-host-client talks to it)
+  permission-switch, allow-all   "/all on"
+  conversation     reads the conversation files of Claude Code, Codex and OpenCode
 src/main/          main process
-  pty-manager      one terminal process (node-pty) per node, local or remote, history and work detection
+  pty-manager      how each agent is launched, its state and its input queue
+  agent-trust      the folder you chose counts as trusted for every agent
   bus              AgentBus: local server (named pipe) that routes messages
   portals          agent actions inside pages (read, click, type, screenshot)
-  comfy            ComfyUI HTTP client (status, text-to-image recipe, queue, download)
-  generators       queue for each image generator, and saved images in Pictures\CodingParty
-  floors           floors: copies of the workspace in git worktrees, and landing
-  routines         routines: prompts sent to agents on a schedule
-  usage-report     usage panel: plan limits and token totals (resources/cli/usage-scan.cjs)
-  cli-setup        installs the spacepart command and the MCP configuration
-  roles            default roles and roles.json
-  workspace-store  reading and writing workspaces
+  comfy, generators   ComfyUI client and the image queue
+  floors, floor-tools   isolated copies in git worktrees, and merging them
+  routines         prompts sent to agents on a schedule
+  project-migration   converts 1.x projects (read only)
+  beta             what changes in CodingParty Beta
 src/preload/       safe API exposed to React (window.spacepart)
 src/renderer/      React interface
-  canvas/          canvas (React Flow), nodes (terminal, note, group, portal, generator, drawing), links, snapping
-                   while dragging (snap.ts), drawing tools, toolbar, command palette, shortcuts
-  composer/        Prompt Composer and mentions
-  dialogs/         role manager, floor creation and the other dialogs
-  components/      logo, window buttons, workspace switcher and theme
-  store/           state (Zustand), autosave, workspace switching
-  terminal/        xterm.js and the terminal theme
-src/shared/        types and IPC channels used by both sides
+  shell/           the console: line, tabs, panels, commands, animations (feel.ts) and background (backdrop.ts)
+  dialogs/, teams/   dialogs
+  store/           state (Zustand) and autosave
+  terminal/        xterm.js
+src/shared/        types, project file, texts (i18n) and IPC channels used by both sides
 resources/cli/     spacepart CLI, MCP server and the bus client both use
-scripts/           icon generator and third-party license list
 ```
 
-The visuals come from the tokens in `src/renderer/src/styles/theme.css` (the Black theme, which is the base).
-`themes.css` overrides those tokens for the other themes (Graphite, the default, and Light) and for the accent colors,
-and `acabamento.css` has the final say on how components look.
-
-## Roadmap
-
-- [x] **Phase 0:** project, real terminal, neon dark theme, icon, installer
-- [x] **Phase 1:** infinite canvas, multiple terminals, links, AgentBus + CLI, notes, saved workspace
-- [x] **Phase 2:** roles, Prompt Composer, multiple workspaces, groups, command palette, notifications, MCP
-- [x] **Phase 3:** portals, floors (git worktree), conductor and group messages, drawings, WSL/SSH/Docker
-- [ ] **Later:** chat view (formatted agent replies), Android emulator portals, CLI in SSH/Docker terminals
+Colors, spacing and themes are in `src/renderer/src/styles/theme.css`; the console in `shell/shell.css`; dialogs in
+`styles/dialogs.css`.

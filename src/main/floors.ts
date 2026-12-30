@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, join, normalize, relative } from 'node:path'
 import { promisify } from 'node:util'
-import type { FloorInfo, FloorResult, LandPreview, LandRepoPreview, LandResult, SavedNode, TerminalNodeData, WorkspaceFile } from '@shared/ipc'
+import type { BandNodeData, BoardNodeData, FloorInfo, FloorResult, LandPreview, LandRepoPreview, LandResult, SavedNode, TerminalNodeData, WorkspaceFile } from '@shared/ipc'
 import { copyIgnoredFiles, worktreePath } from './floor-tools'
 import { saveWorkspaceSync } from './workspace-store'
 import { t } from '@shared/i18n'
@@ -100,8 +100,9 @@ export async function createFloor(
 
   // Copia o workspace com ids novos (os terminais do andar são processos novos)
   const newIds = new Map(ws.nodes.map((n) => [n.id, `${n.id.split('-')[0]}-${crypto.randomUUID().slice(0, 8)}`]))
+  const moved = (old: string): string => newIds.get(old) ?? old
   const nodes: SavedNode[] = ws.nodes.map((n) => {
-    const copy = { ...n, id: newIds.get(n.id)!, data: { ...n.data } } as SavedNode
+    const copy = { ...n, id: moved(n.id), data: withNewIds(n, moved) } as SavedNode
     if (isLocalTerminal(n) && n.data.cwd) {
       const root = rootOf.get(n.data.cwd)
       const wt = worktrees.find((w) => w.repo === root)
@@ -112,8 +113,8 @@ export async function createFloor(
   const edges = ws.edges.map((e) => ({
     ...e,
     id: `e-${crypto.randomUUID().slice(0, 8)}`,
-    source: newIds.get(e.source) ?? e.source,
-    target: newIds.get(e.target) ?? e.target
+    source: moved(e.source),
+    target: moved(e.target)
   }))
 
   const floorName = `${ws.name} · ${name.trim() || slug}`
@@ -124,11 +125,36 @@ export async function createFloor(
     nodes,
     edges,
     drafts: {},
+    settings: { ...ws.settings, view: undefined },
     floor: { baseWorkspaceId: sourceId, branch, worktrees, bases, ...(race ? { race } : {}) }
   })
 
   const unchanged = [...rootOf.entries()].filter(([, r]) => r === null).map(([cwd]) => cwd)
   return { meta: { id, name: floorName, floor: true }, unchanged, copied }
+}
+
+// Equipes e tarefas apontam para agentes pelo id: na cópia, apontam para os agentes dela
+export function withNewIds({ type, data }: SavedNode, moved: (id: string) => string): SavedNode['data'] {
+  const other = <T extends string | undefined>(id: T): T => (id ? moved(id) : id) as T
+  if (type === 'band') {
+    const team = data as BandNodeData
+    return { ...team, members: team.members.map(moved), active: other(team.active), lead: other(team.lead) }
+  }
+  if (type === 'terminal') return { ...data, delegatedBy: other((data as TerminalNodeData).delegatedBy) } as TerminalNodeData
+  if (type !== 'board') return { ...data }
+  const board = data as BoardNodeData
+  return {
+    ...board,
+    stages: board.stages.map((stage) => ({ ...stage, owner: other(stage.owner) })),
+    tasks: board.tasks.map((task) => ({
+      ...task,
+      assignee: other(task.assignee), createdBy: other(task.createdBy), lastHolder: other(task.lastHolder),
+      ...(task.handoff ? { handoff: { previousHolder: moved(task.handoff.previousHolder) } } : {}),
+      // Os agentes da cópia ainda não receberam nada: a pessoa confere e manda de novo
+      ...(task.attempt ? { attempt: { ...task.attempt, holder: moved(task.attempt.holder), state: task.attempt.state === 'manual' ? 'manual' as const : 'uncertain' as const } } : {}),
+      ...(task.execution ? { execution: { ...task.execution, plannerId: other(task.execution.plannerId) } } : {})
+    }))
+  }
 }
 
 const lines = (text: string): string[] => text.split(/\r?\n/).filter(Boolean)

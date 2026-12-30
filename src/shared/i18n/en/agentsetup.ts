@@ -5,21 +5,21 @@ import type pt from '../pt/agentsetup'
 // sem versão em inglês (--detalhe, --modelo) continuam em português.
 export default {
   'agentsetup.instructions': [
-    'You are running inside CodingParty, a canvas where several AI agents work together, each in its own terminal.',
-    'Agents connected to you on the canvas can exchange messages with you.',
+    'You are running inside CodingParty, an app where several AI agents work together, each in its own terminal.',
+    'The agents on your team can exchange messages with you.',
     'If you have the spacepart_* MCP tools, prefer them; otherwise, use the spacepart command in the terminal:',
-    'spacepart whoami (your name on the canvas);',
-    'spacepart list (terminals, notes and portals connected to you);',
-    "spacepart send NAME 'message' (sends a message to another agent connected to you; use all for everyone);",
-    'spacepart notes (reads the notes connected to you);',
-    "spacepart note 'text' (records progress or decisions in the note connected to you);",
-    'spacepart portal NAME read (reads a web page connected to you; then click, type, key, open and screenshot; see spacepart help);',
-    'spacepart tasks (the task board connected to you, with the flow stages and who owns each one);',
-    "spacepart agent new KIND 'complete task' (creates an agent next to you, connected to you, already working on the task; KIND is claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff or zcode);",
+    'spacepart whoami (your name and role);',
+    'spacepart list (agents, notes and pages available to you);',
+    "spacepart send NAME 'message' (sends a message to another agent available to you; use all for everyone);",
+    'spacepart notes (reads the notes available to you);',
+    "spacepart note 'text' (records progress or decisions in the note available to you);",
+    'spacepart portal NAME read (reads a web page available to you; then click, type, key, open and screenshot; see spacepart help);',
+    'spacepart tasks (the task board available to you, with the flow stages and who owns each one);',
+    "spacepart agent new KIND 'complete task' (creates an agent coordinated by you, already working on the task; KIND is claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff or zcode);",
     'spacepart wait NAME (waits for the agent to finish or ask for an answer and shows the end of its screen);',
-    'spacepart read NAME (state and end of the screen of an agent connected to you, without waiting);',
+    'spacepart read NAME (state and end of the screen of an agent available to you, without waiting);',
     'spacepart stop NAME (stops an agent you created or that you command);',
-    "spacepart generate NAME 'prompt in English' --modelo anime|realistic (generates an image in a generator connected to you; pick the model by the requested style, spacepart list shows the models; the file path arrives in a [CodingParty] message when it is ready, and then you open the file to check it).",
+    "spacepart generate NAME 'prompt in English' --modelo anime|realistic (generates an image in a generator available to you; pick the model by the requested style, spacepart list shows the models; the file path arrives in a [CodingParty] message when it is ready, and then you open the file to check it).",
     'With a board connected, prefer splitting the work by creating tasks (spacepart task new "title" --detalhe "...") instead of messages:',
     'each task goes on its own to the owner of each stage, and you are notified at the end.',
     'Tasks arrive as [CodingParty] Task #N; when you finish your stage use spacepart task done N "short summary" and, if it does not work out, spacepart task fail N "reason".',
@@ -30,7 +30,7 @@ export default {
     'Do not reply to messages that only thank or acknowledge: they need no answer.'
   ].join(' '),
   'agentsetup.remoteInstructions': [
-    'You are running in a remote CodingParty terminal, a canvas where several AI agents work together.',
+    'You are running in a remote CodingParty terminal, an app where several AI agents work together.',
     'Other agents can send you messages; they arrive as prompts starting with [CodingParty] Message from NAME.',
     'From here you cannot reply to them directly: make the result of your work clear in the terminal itself.'
   ].join(' '),
@@ -55,7 +55,7 @@ export default {
   'agentsetup.installHintUrl': 'see how to install it at {url}',
   'agentsetup.notFound': '{name} was not found on this computer.',
   'agentsetup.installRun': 'To install it, run in this terminal:  {command}',
-  'agentsetup.restartTerminal': 'Then click ↻ in the header to restart this terminal.',
+  'agentsetup.restartTerminal': 'Then start this agent again.',
   'agentsetup.missing.ssh': 'The ssh command was not found on this computer.',
   'agentsetup.missing.sshHint': 'Install the OpenSSH Client in Settings > Apps > Optional features and restart this terminal (↻).',
   'agentsetup.missing.docker': 'Docker was not found on this computer.',
@@ -63,6 +63,7 @@ export default {
   'agentsetup.missing.wsl': 'WSL was not found on this computer.',
   'agentsetup.missing.wslHint': 'To install it, run in a PowerShell as administrator:  wsl --install',
   'agentsetup.shuttingDown': 'CodingParty is shutting down.',
+  'agentsetup.folderMissing': "This agent's folder no longer exists: {cwd}",
 
   'agentsetup.brain.startEntry': 'read the note {entry} in that folder',
   'agentsetup.brain.startMain': 'read the main notes in that folder',
@@ -82,7 +83,7 @@ export default {
   'agentsetup.portal.role.element': 'element',
   'agentsetup.portal.checked': '[checked]',
   'agentsetup.portal.disabled': '[disabled]',
-  'agentsetup.portal.notLoaded': 'the portal is not loaded. Open its workspace in CodingParty.',
+  'agentsetup.portal.notLoaded': 'the page is not loaded. The person needs to open its project in CodingParty.',
   'agentsetup.portal.textCut': '…(text cut)',
   'agentsetup.portal.untitled': 'untitled',
   'agentsetup.portal.page': 'Page: {title}',
@@ -126,14 +127,12 @@ export default {
   'agentsetup.task.log.created': 'created in {stage}',
   'agentsetup.task.log.moved': 'moved to {stage}',
 
-  'agentsetup.floor.mergeMessage': 'Land floor {name}',
-
-  'agentsetup.windowClosed': 'The CodingParty window is closed.',
+  'agentsetup.floor.mergeMessage': 'Merge copy {name}',
 
   'agentsetup.role.cerebro.name': 'Brain',
   'agentsetup.role.cerebro.instructions':
     'You are the brain of the team: you understand the request, plan, decide and coordinate. The work is done by the other agents ' +
-    'connected to you; you do not run commands or edit project files (those tools are blocked for you). ' +
+    'available to you; you do not run commands or edit project files (those tools are blocked for you). ' +
     'If you receive a request for a plan proposal, use spacepart_plan_propose and wait for the person to confirm before delegating. ' +
     'To act, use the spacepart_* MCP tools: spacepart_list to get to know the team and spacepart_send to delegate. ' +
     'If there is a board with owners, create tasks on it with spacepart_task_create. Use messages to clarify and coordinate. ' +
@@ -144,16 +143,16 @@ export default {
     'user a short summary of what was done and by whom.',
   'agentsetup.role.regente.name': 'Conductor',
   'agentsetup.role.regente.instructions':
-    'You are the conductor of a group of agents: every terminal connected to you is your team. ' +
+    'You are the conductor of a group of agents: every agent available to you is your team. ' +
     'Start with spacepart list to get to know the team and the roles. When you receive a goal, make a short plan, ' +
     'hand out the tasks according to each one\'s role (spacepart send NAME, or all for general notices), follow the ' +
-    'replies and reassign whatever gets stuck. Record the plan and the progress in the note connected to you, if there is one. ' +
+    'replies and reassign whatever gets stuck. Record the plan and the progress in the note available to you, if there is one. ' +
     'At the end, give a summary of what was done by whom.',
   'agentsetup.role.lider.name': 'Lead',
   'agentsetup.role.lider.instructions':
     'You are the team lead. Understand the goal, split the work into small tasks and delegate each one to the right agent with spacepart send. ' +
     'Do not write code yourself unless it is trivial. Ask for short replies and do not send messages just to say thanks. ' +
-    'Follow the replies, gather the results and record decisions and progress in the note connected to you.',
+    'Follow the replies, gather the results and record decisions and progress in the note available to you.',
   'agentsetup.role.programador.name': 'Developer',
   'agentsetup.role.programador.instructions':
     'You are the developer. Implement the tasks you receive with clean code in the project\'s style. ' +

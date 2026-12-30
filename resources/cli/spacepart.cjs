@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CLI `spacepart`: o jeito de um agente falar com os outros agentes do canvas.
+// CLI `spacepart`: o jeito de um agente falar com os outros agentes do projeto.
 // Roda com o executável do CodingParty em modo Node; fala com o AgentBus pelo named pipe.
 'use strict'
 
@@ -9,23 +9,23 @@ const { request } = require('./bus-client.cjs')
 // Os comandos e opções em português continuam valendo nos dois idiomas.
 const TEXT = {
   pt: {
-    help: `spacepart: colabore com outros agentes do canvas CodingParty
+    help: `spacepart: colabore com outros agentes no CodingParty
 
 Uso:
-  spacepart whoami                      Seu nome e papel no canvas
-  spacepart list                        Terminais e notas ligados a você
-  spacepart send <nome> "<mensagem>"    Envia uma mensagem para um terminal ligado
-  spacepart send todos "<mensagem>"     Envia para todos os terminais ligados a você
-  spacepart notes                       Lê as notas ligadas a você
+  spacepart whoami                      Seu nome e papel
+  spacepart list                        Agentes e notas ao seu alcance
+  spacepart send <nome> "<mensagem>"    Envia uma mensagem para um agente ao seu alcance
+  spacepart send todos "<mensagem>"     Envia para todos ao seu alcance
+  spacepart notes                       Lê as notas ao seu alcance
   spacepart note "<texto>" [--para <nota>]
-                                        Escreve na nota ligada a você
-  spacepart portal <portal> ler         Retrato da página: texto e elementos numerados
-  spacepart portal <portal> clicar <nº ou texto>
-  spacepart portal <portal> digitar <nº ou texto> "<texto>"
-  spacepart portal <portal> tecla <Enter | Tab | Esc | ...>
-  spacepart portal <portal> abrir <endereço>
-  spacepart portal <portal> print       Salva um print da página e mostra o caminho
-  spacepart tarefas                     Quadro de tarefas ligado a você: etapas e tarefas
+                                        Escreve na nota ao seu alcance
+  spacepart portal <página> ler         Retrato da página: texto e elementos numerados
+  spacepart portal <página> clicar <nº ou texto>
+  spacepart portal <página> digitar <nº ou texto> "<texto>"
+  spacepart portal <página> tecla <Enter | Tab | Esc | ...>
+  spacepart portal <página> abrir <endereço>
+  spacepart portal <página> print       Salva um print da página e mostra o caminho
+  spacepart tarefas                     Quadro de tarefas ao seu alcance: etapas e tarefas
   spacepart tarefa nova "<título>" [--detalhe "<texto>"] [--etapa <etapa>]
                                         Cria uma tarefa; ela vai sozinha para o responsável
   spacepart tarefa assumir <nº> --tentativa <id>  Confirma a etapa recebida
@@ -43,46 +43,46 @@ Uso:
                                         (com mais de um quadro: --quadro <nome>)
   spacepart gerar <gerador> "<prompt>" [--modelo anime|realista|<arquivo>] [--negativo "<texto>"]
                   [--tamanho 512x768] [--seed <nº>] [--passos <nº>]
-                                        Gera uma imagem no gerador ligado a você (ComfyUI);
+                                        Gera uma imagem no gerador ao seu alcance (ComfyUI);
                                         o caminho chega numa mensagem quando ficar pronta.
                                         spacepart list mostra os modelos e o estilo de cada um
   spacepart banda "<nome>" <agente> <agente> [...]
-                                        Junta agentes ligados a você num nó só no canvas
+                                        Junta agentes ao seu alcance numa equipe
   spacepart agente novo <tipo> "<tarefa>" [--nome <nome>] [--papel <papel>] [--pasta <pasta>]
                                         (tipo: claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff, zcode)
-                                        Cria um agente ao seu lado, ligado a você (você manda nele),
+                                        Cria um agente coordenado por você,
                                         que já começa trabalhando na tarefa
   spacepart esperar <agente> [--max <segundos>]
                                         Espera o agente terminar o turno ou pedir uma resposta
                                         (padrão 600 s, máximo 1800) e mostra o fim da tela dele
-  spacepart ler <agente> [--linhas <n>] Estado e últimas linhas da tela de um agente ligado
-  spacepart parar <agente>              Encerra um agente que você criou ou em que manda
+  spacepart ler <agente> [--linhas <n>] Estado e últimas linhas da tela de um agente
+  spacepart parar <agente>              Encerra um agente que você criou ou que coordena
   spacepart help                        Mostra esta ajuda
 
-Só terminais, notas, portals, quadros e geradores ligados no canvas podem ser usados.`,
+Só dá para usar os agentes, notas, páginas, quadros e geradores que a pessoa liberou para você.`,
     blocked: 'Bloqueado pela trava de segurança do CodingParty: ',
     context: 'contexto',
     week: 'semana',
     noFile: 'informe o caminho do arquivo depois de --arquivo.'
   },
   en: {
-    help: `spacepart: work with other agents on the CodingParty canvas
+    help: `spacepart: work with other agents in CodingParty
 
 Usage:
-  spacepart whoami                      Your name and role on the canvas
-  spacepart list                        Terminals and notes connected to you
-  spacepart send <name> "<message>"     Sends a message to a connected terminal
-  spacepart send all "<message>"        Sends to every terminal connected to you
-  spacepart notes                       Reads the notes connected to you
+  spacepart whoami                      Your name and role
+  spacepart list                        Agents and notes available to you
+  spacepart send <name> "<message>"     Sends a message to an agent available to you
+  spacepart send all "<message>"        Sends to every agent available to you
+  spacepart notes                       Reads the notes available to you
   spacepart note "<text>" [--to <note>]
-                                        Writes to the note connected to you
-  spacepart portal <portal> read        Snapshot of the page: text and numbered elements
-  spacepart portal <portal> click <no. or text>
-  spacepart portal <portal> type <no. or text> "<text>"
-  spacepart portal <portal> key <Enter | Tab | Esc | ...>
-  spacepart portal <portal> open <address>
-  spacepart portal <portal> screenshot  Saves a screenshot of the page and shows the path
-  spacepart tasks                       Task board connected to you: stages and tasks
+                                        Writes to the note available to you
+  spacepart portal <page> read        Snapshot of the page: text and numbered elements
+  spacepart portal <page> click <no. or text>
+  spacepart portal <page> type <no. or text> "<text>"
+  spacepart portal <page> key <Enter | Tab | Esc | ...>
+  spacepart portal <page> open <address>
+  spacepart portal <page> screenshot  Saves a screenshot of the page and shows the path
+  spacepart tasks                       Task board available to you: stages and tasks
   spacepart task new "<title>" [--detalhe "<text>"] [--etapa <stage>]
                                         Creates a task; it goes to the owner on its own
   spacepart task accept <no.> --tentativa <id>  Confirms the stage you received
@@ -100,23 +100,23 @@ Usage:
                                         (with more than one board: --quadro <name>)
   spacepart generate <generator> "<prompt>" [--modelo anime|realistic|<file>] [--negativo "<text>"]
                   [--tamanho 512x768] [--seed <no.>] [--passos <no.>]
-                                        Generates an image in the generator connected to you (ComfyUI);
+                                        Generates an image in the generator available to you (ComfyUI);
                                         the path arrives in a message when it is ready.
                                         spacepart list shows the models and the style of each one
   spacepart band "<name>" <agent> <agent> [...]
-                                        Groups agents connected to you into one node on the canvas
+                                        Puts agents available to you on one team
   spacepart agent new <kind> "<task>" [--name <name>] [--role <role>] [--cwd <folder>]
                                         (kind: claude, codex, opencode, kilo, qwen, kimi, pi, grok, agy, freebuff, zcode)
-                                        Creates an agent next to you, connected to you (you command it),
+                                        Creates an agent coordinated by you,
                                         that starts working on the task right away
   spacepart wait <agent> [--max <seconds>]
                                         Waits for the agent to finish its turn or ask for an answer
                                         (default 600 s, max 1800) and shows the end of its screen
-  spacepart read <agent> [--lines <n>]  State and last lines of the screen of a connected agent
-  spacepart stop <agent>                Stops an agent you created or that you command
+  spacepart read <agent> [--lines <n>]  State and last lines of the screen of an agent
+  spacepart stop <agent>                Stops an agent you created or that you coordinate
   spacepart help                        Shows this help
 
-Only terminals, notes, portals, boards and generators connected on the canvas can be used.`,
+You can only use the agents, notes, pages, boards and generators the person made available to you.`,
     blocked: 'Blocked by the CodingParty safety guard: ',
     context: 'context',
     week: 'week',

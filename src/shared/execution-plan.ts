@@ -69,6 +69,13 @@ export function hasActiveDeliveryReview(board: BoardNodeData): boolean {
   return board.tasks.some((task) => pendingGitDelivery(task) && taskExecution(board, task)?.control?.state !== 'cancelled')
 }
 
+// Um agente terminou e a etapa seguinte não tem ninguém: quem confere é a pessoa
+export function awaitsPerson(board: BoardNodeData, task: BoardTask): boolean {
+  const index = board.stages.findIndex((stage) => stage.id === task.stage)
+  return index > 0 && index < board.stages.length - 1 && !task.execution && !task.planStep && !task.assignee &&
+    !board.stages[index].owner && !pendingGitDelivery(task) && Boolean(task.lastHolder)
+}
+
 export function planTasks(board: BoardNodeData, executionId: string): BoardTask[] {
   return board.tasks.filter((task) => task.planStep?.executionId === executionId)
 }

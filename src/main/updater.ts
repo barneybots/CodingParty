@@ -2,6 +2,7 @@ import { app, shell, type BrowserWindow } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
 import { RELEASES_REPO, type UpdateCheck } from '@shared/ipc'
 import { t } from '@shared/i18n'
+import { isBeta } from './beta'
 import { writeLog } from './log'
 import { UpdateWindow, type UpdateSection } from './update-window'
 
@@ -100,6 +101,7 @@ async function checkPortable(): Promise<UpdateCheck> {
 
 // Confere se há versão nova (sem perguntar nada)
 export async function checkForUpdate(): Promise<UpdateCheck> {
+  if (isBeta) return { state: 'disabled' }
   if (isPortable() && !testUrl()) return checkPortable()
   if (!configure()) return { state: 'disabled' }
   try {

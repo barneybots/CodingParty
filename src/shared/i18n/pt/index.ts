@@ -4,7 +4,7 @@ import settings from './settings'
 import home from './home'
 import shell from './shell'
 import agents from './agents'
-import canvas from './canvas'
+import view from './view'
 import execution from './execution'
 import panels from './panels'
 import main from './main'
@@ -13,6 +13,7 @@ import ipc from './ipc'
 import bus from './bus'
 import agentsetup from './agentsetup'
 import agenttext from './agenttext'
+import con from './console'
 
 export default {
   ...common,
@@ -20,7 +21,7 @@ export default {
   ...home,
   ...shell,
   ...agents,
-  ...canvas,
+  ...view,
   ...execution,
   ...panels,
   ...main,
@@ -28,5 +29,6 @@ export default {
   ...ipc,
   ...bus,
   ...agentsetup,
-  ...agenttext
+  ...agenttext,
+  ...con
 }

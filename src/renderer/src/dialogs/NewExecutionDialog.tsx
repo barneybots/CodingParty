@@ -12,15 +12,14 @@ import { createAutomaticExecution } from '../store/execution-team'
 import { AutomaticPlanFields, initialAutomaticSetup } from './AutomaticPlanFields'
 import { ensureRole, openExecution, saveNow, switchWorkspace } from '../store/persistence'
 import { useWorkspace } from '../store/workspace'
-import { goToAgent } from '../canvas/actions'
+import { goTo } from '../shell/agents'
 import { useT } from '../i18n'
 import { t as agentText, type Key } from '@shared/i18n'
 
-type Mode = 'free' | BoardExecution['mode']
+type Mode = BoardExecution['mode']
 type Report = BoardExecution['report']
 
 const MODES: { id: Mode; label: Key; description: Key }[] = [
-  { id: 'free', label: 'execution.new.mode.free', description: 'execution.new.mode.freeHint' },
   { id: 'direct', label: 'execution.new.mode.direct', description: 'execution.new.mode.directHint' },
   { id: 'planned', label: 'execution.new.mode.planned', description: 'execution.new.mode.plannedHint' },
   { id: 'automatic', label: 'execution.new.mode.automatic', description: 'execution.new.mode.automaticHint' }
@@ -121,7 +120,7 @@ function ExecutionForm(): React.JSX.Element {
     agents.find((agent) => agent.id === stage?.owner) ?? agents[0]
   const selectedAgent = agents.find((agent) => agent.id === agentId) ??
     (agentId === undefined && mode === 'direct' ? suggestedAgent : undefined)
-  const loading = Boolean(projectId && !current && file === undefined && mode !== 'free')
+  const loading = Boolean(projectId && !current && file === undefined)
   const planners = localBrains(current ? nodes : file?.nodes ?? [])
   const chosenPlanner = planners.find((agent) => agent.id === plannerId) ??
     planners.find((agent) => !agent.data.unloaded) ?? planners[0]
@@ -168,10 +167,8 @@ function ExecutionForm(): React.JSX.Element {
         if (!active()) return
         const latest = useWorkspace.getState()
         if (latest.workspaceId !== projectId) throw new Error(t('execution.new.err.planProjectChanged'))
-        const { x, y, zoom } = latest.viewport
         const role = latest.roles.find((item) => item.id === 'cerebro')
-        terminalId = latest.addTerminal({ title: agentText('agenttext.member.cerebro'), kind, cwd, roleId: 'cerebro', model: role?.defaultModel,
-          center: { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom } })
+        terminalId = latest.addTerminal({ title: agentText('agenttext.member.cerebro'), kind, cwd, roleId: 'cerebro', model: role?.defaultModel })
       }
       pending.terminalId = terminalId
       setPlanning({ ...pending })
@@ -208,11 +205,6 @@ function ExecutionForm(): React.JSX.Element {
       await switchWorkspace(projectId)
       const state = useWorkspace.getState()
       if (state.workspaceId !== projectId) throw new Error(t('execution.new.err.openProject'))
-      if (mode === 'free') {
-        close()
-        return
-      }
-
       if (mode === 'automatic') {
         const location = await createAutomaticExecution(projectId, automatic, { id: requestId, mode, report, title, detail, criteria, plannerId: proposalPlanner })
         await openExecution(projectId, location)
@@ -223,8 +215,7 @@ function ExecutionForm(): React.JSX.Element {
       let target = projectOptions(state.nodes).boards.find((item) => item.id === board?.id)
       if (!target && board) throw new Error(t('execution.new.err.boardChanged'))
       if (!target) {
-        const { x, y, zoom } = state.viewport
-        const newId = state.addBoard({ x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom })
+        const newId = state.addBoard()
         state.setBoardData(newId, {
           title: executionsBoard(),
           stages: [
@@ -252,9 +243,9 @@ function ExecutionForm(): React.JSX.Element {
     }
   }
 
-  const canSubmit = Boolean(projectId && !loading && (mode === 'free' ||
-    ((current || file) && title.trim() && (mode === 'automatic' ? automatic.cwd.trim() : mode === 'planned' || selectedAgent))))
-  const action = t(mode === 'free' ? 'execution.new.openCanvas' : mode === 'planned' ? 'execution.new.saveDraft' : 'execution.new.start')
+  const canSubmit = Boolean(projectId && !loading && (current || file) && title.trim() &&
+    (mode === 'automatic' ? automatic.cwd.trim() : mode === 'planned' || selectedAgent))
+  const action = t(mode === 'planned' ? 'execution.new.saveDraft' : 'execution.new.start')
   const reporting = (
     <label className="field">
       <span className="field__label">{t('execution.new.reportLevel')}</span>
@@ -312,8 +303,7 @@ function ExecutionForm(): React.JSX.Element {
               {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
             </select>
           </label>
-          {mode !== 'free' && (
-            <>
+          <>
               <label className="field">
                 <span className="field__label">{t('execution.new.goal')}</span>
                 <input className="input" value={title} maxLength={140} required placeholder={t('execution.new.goalPlaceholder')}
@@ -388,15 +378,14 @@ function ExecutionForm(): React.JSX.Element {
                 </>
               )}
               {mode === 'planned' ? briefing : <details><summary>{t('execution.new.addContext')}</summary>{briefing}</details>}
-            </>
-          )}
+          </>
         </fieldset>
         {planning && (
           <div className="execution-planner__status">
             <span role="status">{t('execution.new.waitingProposalEllipsis')}</span>
             {planning.terminalId && <button type="button" className="button" onClick={() => {
               setPlannerHidden(true)
-              goToAgent(planning.terminalId!)
+              goTo(planning.terminalId!)
             }}>{t('execution.new.viewTerminal')}</button>}
             <button type="button" className="button" onClick={cancelPlanning}>{t('execution.new.cancelRequest')}</button>
           </div>

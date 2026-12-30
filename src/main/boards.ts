@@ -1,5 +1,5 @@
 import { needsIntegration, unseenCompletion } from '@shared/attention'
-import { pendingDependencies, planTasks, taskExecution } from '@shared/execution-plan'
+import { awaitsPerson, pendingDependencies, planTasks, taskExecution } from '@shared/execution-plan'
 import { pendingGitDelivery, TASK_ATTEMPT_LABELS, type AttentionItem, type BoardNodeData, type BoardTask, type FlowStage } from '@shared/ipc'
 import { localeOf, t } from '@shared/i18n'
 
@@ -109,6 +109,7 @@ export function boardAttention(workspaceId: string, boardId: string, board: Boar
     if (task.attempt?.state === 'uncertain') return [entry('uncertain',
       task.checkout?.error ?? t('backend.board.checkLastSend'))]
     if (task.returned && task.attempt?.state !== 'accepted') return [entry('returned', task.returned.reason, task.returned.at)]
+    if (awaitsPerson(board, task)) return [entry('review', t('backend.board.awaitsPerson'))]
     if (!execution) return []
     if (isLastStage(board, task.stage)) {
       const unseen = unseenCompletion(workspaceId, board, task)

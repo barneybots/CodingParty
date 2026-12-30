@@ -9,7 +9,6 @@ import {
   type AppInfo,
   type PhoneStatus,
   type SecondBrainInfo,
-  type TerminalSizePref,
   type UpdateCheck
 } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
@@ -171,9 +170,6 @@ function AboutField(): React.JSX.Element {
         )}
       </div>
       <div className="input-row">
-        <button className="button" onClick={() => useWorkspace.getState().setOnboardingOpen(true)}>
-          {t('settings.about.onboarding')}
-        </button>
         <button
           className="button"
           title={t('settings.about.reportTitle')}
@@ -262,11 +258,6 @@ function fontInstalled(name: string): boolean {
   })
 }
 
-const SIZES: { id: TerminalSizePref; label: 'settings.size.compact' | 'settings.size.normal' | 'settings.size.large' }[] = [
-  { id: 'compacto', label: 'settings.size.compact' },
-  { id: 'normal', label: 'settings.size.normal' },
-  { id: 'grande', label: 'settings.size.large' }
-]
 
 export function SettingsDialog(): React.JSX.Element | null {
   const open = useWorkspace((s) => s.settingsOpen)
@@ -324,7 +315,7 @@ function Settings(): React.JSX.Element {
                 key={th.id}
                 data-theme-id={th.id}
                 className={`theme-option theme-option--${th.id}${prefs.theme === th.id ? ' is-active' : ''}`}
-                style={{ '--preview-accent': th.id === 'claro' ? accent.onLight : accent.color } as React.CSSProperties}
+                style={{ '--preview-accent': th.id === 'papel' ? accent.onLight : accent.color } as React.CSSProperties}
                 onClick={() => setPrefs({ theme: th.id })}
               >
                 <span className="theme-option__preview" aria-hidden="true">
@@ -351,7 +342,7 @@ function Settings(): React.JSX.Element {
               >
                 <span
                   className="accent-option__swatch"
-                  style={{ '--swatch': resolveTheme(prefs.theme) === 'claro' ? a.onLight : a.color } as React.CSSProperties}
+                  style={{ '--swatch': resolveTheme(prefs.theme) === 'papel' ? a.onLight : a.color } as React.CSSProperties}
                 />
                 {a.label}
               </button>
@@ -375,22 +366,6 @@ function Settings(): React.JSX.Element {
               </option>
             ))}
           </select>
-        </div>
-
-        <div className="field">
-          <span className="field__label">{t('settings.size')}</span>
-          <div className="segmented">
-            {SIZES.map((s) => (
-              <button
-                key={s.id}
-                className={`segmented__option${prefs.terminalSize === s.id ? ' is-active' : ''}`}
-                onClick={() => setPrefs({ terminalSize: s.id })}
-              >
-                {t(s.label)}
-              </button>
-            ))}
-          </div>
-          <span className="field__hint">{t('settings.sizeHint')}</span>
         </div>
 
         <div className="field">
@@ -426,13 +401,6 @@ function Settings(): React.JSX.Element {
           value={prefs.animations}
           onChange={(animations) => setPrefs({ animations })}
         />
-        <Toggle
-          label={t('settings.toggle.dashboardOnStart')}
-          hint={t('settings.toggle.dashboardOnStartHint')}
-          value={prefs.dashboardOnStart}
-          onChange={(dashboardOnStart) => setPrefs({ dashboardOnStart })}
-        />
-
         <h3 className="settings__section">{t('settings.section.agents')}</h3>
         <Toggle
           label={t('settings.toggle.notifications')}

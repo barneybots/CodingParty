@@ -5,6 +5,7 @@ import os from 'node:os'
 import QRCode from 'qrcode'
 import type { AgentKind, AttentionItem, DeliveryDiff, GitDelivery, PhoneDeviceAction, PhonePermissions, PhoneStatus } from '@shared/ipc'
 import { t } from '@shared/i18n'
+import { isBeta } from './beta'
 import { phonePage } from './phone-page'
 
 // Cada QR carrega uma credencial revogável para um celular. A rede local usa HTTP.
@@ -33,7 +34,7 @@ export interface PhoneDeps {
   approve(id: string, receipt: string, device: string): Promise<void>
 }
 
-const PORT = 47821
+const PORT = isBeta ? 47822 : 47821
 const MAX_BODY = 64 * 1024
 const CLOCK_SKEW_MS = 120_000
 const SEEN_MS = 30_000

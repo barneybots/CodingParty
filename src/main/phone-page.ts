@@ -202,7 +202,7 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
           card.appendChild(el('p', 'note', item.project + ' · ' + labels[item.kind]));
           card.appendChild(el('strong', '', item.title));
           card.appendChild(el('p', '', item.detail));
-          if (item.kind === 'review') {
+          if (item.kind === 'review' && item.deliveryId) {
             var review = el('button', '', L.viewDelivery);
             review.onclick = function () { showReview(item, data.permissions.approve); };
             card.appendChild(review);

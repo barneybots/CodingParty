@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { release } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   app,
@@ -13,6 +13,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  systemPreferences,
   Notification,
   screen,
   shell,
@@ -24,7 +25,9 @@ import {
   pendingGitDelivery,
   AI_AGENTS,
   IPC,
+  type ActivityEntry,
   type AgentRequestResult,
+  type AllowAll,
   type AgentKind,
   type AttentionItem,
   type BoardNodeData,
@@ -43,7 +46,7 @@ import {
   type GeneratorRun,
   type ImageSetupChoice,
   type Prefs,
-  type PtySpawnOptions,
+  type PtyOpenRequest,
   type PtyStatusEvent,
   type Role,
   type Routine,
@@ -52,6 +55,7 @@ import {
   type WorkspaceFile
 } from '@shared/ipc'
 import { onLanguageChange, t } from '@shared/i18n'
+import { buildTopology } from '@shared/project'
 import { discardTaskCheckout, prepareTaskCheckouts, readDeliveryDiff } from './delivery-git'
 import { getPrefs, getWindowState, initLanguage, setPrefs, setWindowState } from './app-settings'
 import { BackgroundWindow } from './background-window'
@@ -59,6 +63,11 @@ import { attentionHasNotice } from '@shared/attention'
 import { taskExecution } from '@shared/execution-plan'
 import { boardAttention } from './boards'
 import { AgentBus } from './bus'
+import { AllowAllStore } from '../core/allow-all'
+import { PermissionSwitcher } from '../core/permission-switch'
+import { messageOf, ProjectEngine } from '../core/engine'
+import { PtyHostClient } from '../core/pty-host-client'
+import { AgentTrust } from './agent-trust'
 import { cliScript, setupCli } from './cli-setup'
 import { ComfyLauncher } from './comfy-launcher'
 import { ComfySetup, takePendingChoice } from './comfy-setup'
@@ -71,6 +80,7 @@ import { installLogging, logDir, writeLog } from './log'
 import { PortalManager } from './portals'
 import { PtyManager, type SpawnContext } from './pty-manager'
 import { openLicenses, reportProblem, setupCheck } from './support'
+import { ActivityLog } from './activity-log'
 import { agentUpdates } from './agent-updates'
 import { cancelSetup, isSetupRunning, runSetup, runToolsSetup, takeToolsPending, type AgentTool } from './setup-runner'
 import { listSkills } from './skills'
@@ -78,19 +88,24 @@ import { PhoneBridge } from './phone'
 import { DEFAULT_ROLES, findRole, loadRoles, saveRoles } from './roles'
 import { RoutineRunner } from './routines'
 import { insideBrain, inspectSecondBrain, readNote, recentNotes } from './second-brain'
-import { Splash } from './splash'
 import { checkForUpdate, offerUpdate } from './updater'
+import { windowPalette } from './window-theme'
 import { loadTeams, removeTeam, saveTeam } from './teams-store'
 import {
   backupsFolder,
+  activityDir,
   cleanupTempFiles,
   createWorkspace,
   deleteWorkspace,
   emptyWorkspace,
   getCurrentWorkspace,
+  latestWorkspace,
   listBackups,
   listWorkspaces,
   loadWorkspace,
+  migrateFromCanvas,
+  migration,
+  migrationSeen,
   pauseWorkspaceTerminals,
   peekWorkspace,
   renameWorkspace,
@@ -101,17 +116,16 @@ import {
   setCurrentWorkspace,
   withUnloadedTerminals
 } from './workspace-store'
+import { isBeta, legacyData } from './beta'
 import { readLimits, scanTokens } from './usage-report'
 import { handleZoomKeys } from './zoom'
 
 // Perfil alternativo: outra pasta de dados (workspaces, papéis, configurações). Usado nos
 // testes para não mexer nos dados de quem está usando o app ao mesmo tempo.
 if (process.env.SPACEPART_PROFILE_DIR) app.setPath('userData', process.env.SPACEPART_PROFILE_DIR)
-// O app se chamava SpacePart: quem já usava continua com os dados na pasta antiga
-// (%APPDATA%\SpacePart: workspaces, papéis, equipes, configurações e cópias de segurança)
-else {
-  const legacy = join(app.getPath('appData'), 'SpacePart')
-  if (existsSync(legacy) && !existsSync(join(app.getPath('appData'), app.getName()))) app.setPath('userData', legacy)
+else if (!isBeta) {
+  const legacy = legacyData()
+  if (legacy) app.setPath('userData', legacy)
 }
 
 // Abrir pelo atalho novamente mostra a janela que já está rodando na bandeja.
@@ -122,7 +136,6 @@ installLogging()
 crashReporter.start({ uploadToServer: false })
 
 let mainWindow: BrowserWindow | null = null
-let splash: Splash | null = null
 let shuttingDown = false
 const creatingExecutions = new Set<string>()
 const stoppedTerminals = new Map<string, Set<string>>()
@@ -130,12 +143,12 @@ const savedAttention = new Map<string, AttentionItem[]>()
 let attention: AttentionItem[] = []
 let attentionKey = ''
 let attentionScheduled = false
-// Mostra a janela principal (definida em createWindow)
-let revealMain: (() => void) | null = null
 
 const send = (channel: string, ...args: unknown[]): void => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
 }
+
+const activity = new ActivityLog(activityDir)
 
 const bus = new AgentBus({
   attentionChanged: scheduleAttention,
@@ -145,8 +158,16 @@ const bus = new AgentBus({
     return data && (!data.host || data.host.type === 'local') ? data.cwd : undefined
   },
   guardResolved: (id) => send(IPC.guardResolved, id),
-  activity: (a) => send(IPC.busActivity, a),
-  noteAppend: (n) => send(IPC.noteAppend, n),
+  activity: (a) => {
+    const workspaceId = bus.projectOf(a.from) ?? bus.projectOf(a.to)
+    if (!workspaceId) return
+    const nameOf = (id: string): string => bus.nameOf(workspaceId, id) ?? '?'
+    const entry: ActivityEntry = { ...a, id: crypto.randomUUID(), at: Date.now(), fromTitle: nameOf(a.from), toTitle: nameOf(a.to), summary: a.summary.replace(/\s+/g, ' ').trim().slice(0, 500) }
+    activity.add(workspaceId, entry)
+    send(IPC.busActivity, workspaceId, entry)
+  },
+  noteAppend: (n) => engine.appendNote(n),
+  guardOff: (workspaceId) => allowAll.get(workspaceId) === 'total',
   boardUpdate: (u) => send(IPC.boardUpdate, u),
   persistBoard: (u) => {
     try {
@@ -156,10 +177,18 @@ const bus = new AgentBus({
       throw err
     }
   },
-  bandRequest: (r) => send(IPC.bandRequest, r),
+  // No projeto que está na tela, quem cria é a interface (ela tem a cópia viva do projeto); nos
+  // outros, o motor cria direto no projeto
+  bandRequest: async (r) => {
+    if (engine.isOnScreen(r.workspaceId)) send(IPC.bandRequest, r)
+    else await engine.createBand(r)
+  },
   agentRequest: (r) => {
-    if (mainWindow && !mainWindow.isDestroyed()) send(IPC.agentRequest, r)
-    else bus.resolveAgentRequest(r.requestId, { error: t('agentsetup.windowClosed') })
+    if (engine.isOnScreen(r.workspaceId)) return send(IPC.agentRequest, r)
+    engine.createAgent(r).then(
+      (result) => bus.resolveAgentRequest(r.requestId, result),
+      (err) => bus.resolveAgentRequest(r.requestId, { error: messageOf(err) })
+    )
   },
   guardRequest: (r) => {
     send(IPC.guardRequest, r)
@@ -176,7 +205,48 @@ const bus = new AgentBus({
   }
 })
 
+// Projetos com "/all on" (agentes sem pedir permissão)
+const agentTrust = new AgentTrust(join(app.getPath('userData'), 'pastas-de-confianca.json'), homedir(), process.env)
+const allowAll = new AllowAllStore(join(app.getPath('userData'), 'liberados.json'))
+
+// Liga os agentes e grava o que eles escrevem, com o projeto aberto na tela ou não
+const engine = new ProjectEngine({
+  read: latestWorkspace,
+  write: (id, ws) =>
+    saveWorkspace(id, withUnloadedTerminals(ws, stoppedTerminals.get(id))).catch((err) => {
+      console.error('Falha ao salvar o workspace:', err)
+      send(IPC.workspaceSaveFailed, { id, error: messageOf(err) })
+      throw err
+    }),
+  topology: (id) => bus.topologyOf(id),
+  register: (id, topology) => {
+    savedAttention.delete(id)
+    bus.setTopology(id, topology)
+  },
+  roles: loadRoles,
+  spawn: (opts) => ptys.spawn(opts),
+  kill: (id) => ptys.kill(id),
+  allowAll: (id) => allowAll.get(id),
+  noteWritten: (note) => send(IPC.noteAppend, note)
+})
+
 let ptys: PtyManager
+// Trocar "/all" com os agentes ligados
+const permissions = new PermissionSwitcher({
+  running: (workspaceId) => ptys.launched(workspaceId),
+  ownBypass: (workspaceId, id) => bus.topologyOf(workspaceId)?.terminals.find((terminal) => terminal.id === id)?.launch?.bypass === true,
+  isFree: (id) => ptys.canDispatchTask(id),
+  isWaiting: (id) => bus.reasonOf(id) === 'waiting',
+  relaunch: async (workspaceId, id, resumes) => {
+    ptys.kill(id)
+    await engine.reopen(id, workspaceId, resumes ? t('agenttext.permission.resume') : undefined)
+    send(IPC.ptyRelaunched, id)
+  }
+})
+// Os terminais rodam num processo à parte (compilado em out/main/pty-host.js)
+const terminalHost = new PtyHostClient(join(__dirname, 'pty-host.js'))
+// Agentes que estavam ligados quando esse processo caiu, com o projeto de cada um
+const lostAgents = new Map<string, string>()
 // Ambiente dos terminais (PATH e como achar os agentes), também usado pelos Primeiros passos
 let spawnContext: SpawnContext
 // Andares: teste do projeto depois de cada turno, o que mudou e conflitos entre andares
@@ -190,7 +260,11 @@ const comfySetup = new ComfySetup(
   () => getPrefs().comfyPath
 )
 const generators = new GeneratorManager(
-  (e) => send(IPC.generatorUpdate, e),
+  (e) => {
+    send(IPC.generatorUpdate, e)
+    if (e.state !== 'done' || !e.images?.length || engine.isOnScreen(e.workspaceId)) return
+    engine.addImages(e.workspaceId, e.nodeId, e.images).catch((err) => console.error('Falha ao guardar as imagens na galeria:', err))
+  },
   () => getPrefs().comfyUrl,
   () => comfy.ensure(),
   () => comfy.checkpoints()
@@ -221,6 +295,13 @@ const background = new BackgroundWindow(() => mainWindow, showMainWindow, () => 
   const otherWork = isSetupRunning() || comfySetup.running || generators.isBusy() || Boolean(floorTools?.hasRunningTests()) || bus.hasDeliveryTests() || creatingExecutions.size > 0
   return { agents: sessions.length - shells, shells, otherWork }
 }, () => app.quit(), openAttention)
+
+const LEAVE_MS = 220
+background.leave = async () => {
+  if (!mainWindow?.isVisible() || mainWindow.isMinimized() || getPrefs().animations === false || systemPreferences.getAnimationSettings().prefersReducedMotion) return
+  send(IPC.windowLeaving)
+  await new Promise((resolve) => setTimeout(resolve, LEAVE_MS))
+}
 
 // A pergunta de fechar aparece como diálogo do app. Se a interface não confirmar que mostrou em
 // 3 s (travada ou carregando), volta para a caixa do Windows.
@@ -263,16 +344,8 @@ function scheduleAttention(): void {
 }
 
 function ensureAttentionWorkspace(workspaceId: string, workspace: WorkspaceFile): void {
-  if (bus.hasWorkspace(workspaceId)) return
-  const terminals = workspace.nodes.flatMap((node) => {
-    if (node.type !== 'terminal') return []
-    const data = node.data as TerminalNodeData
-    return [{ id: node.id, title: data.title, kind: data.kind, roleId: data.roleId, delegatedBy: data.delegatedBy,
-      remote: data.host?.type === 'local' ? undefined : data.host?.type }]
-  })
-  const boards = workspace.nodes.flatMap((node) => node.type === 'board'
-    ? [{ id: node.id, ...node.data as BoardNodeData }] : [])
-  bus.setTopology(workspaceId, { terminals, boards, notes: [], portals: [], edges: [] })
+  if (bus.topologyOf(workspaceId)) return
+  bus.setTopology(workspaceId, buildTopology(workspace.nodes, workspace.edges, loadRoles()))
   savedAttention.delete(workspaceId)
 }
 
@@ -292,6 +365,7 @@ function beginShutdown(): void {
   if (shuttingDown) return
   shuttingDown = true
   routines.stop()
+  permissions.stop()
   bus.stop()
   phone?.stop()
   for (const { id, workspaceId } of ptys?.list() ?? []) {
@@ -300,6 +374,7 @@ function beginShutdown(): void {
     stoppedTerminals.set(workspaceId, group)
   }
   ptys?.shutdown()
+  terminalHost.stop()
   floorTools?.stopAllTests()
   generators.stop()
   cancelSetup()
@@ -368,14 +443,15 @@ function restoredBounds(): { x?: number; y?: number; width: number; height: numb
   return visible ? saved : { width: saved.width, height: saved.height, maximized: saved.maximized }
 }
 
-// Windows 11 22H2 ou mais novo: a janela usa o material Mica (a barra lateral deixa ver um tom
-// do papel de parede, como nos apps do próprio Windows). No 10, fundo sólido.
-const MICA = process.platform === 'win32' && Number(release().split('.')[2] ?? 0) >= 22621 && !process.env.SPACEPART_NO_MICA
-
-// O Mica segue o tema claro/escuro do Windows; aqui ele segue o tema do app
+// As partes desenhadas pelo Windows (bandeja, caixas de escolher pasta) seguem o tema do app
 function syncNativeTheme(theme: Prefs['theme']): void {
-  nativeTheme.themeSource = theme === 'claro' ? 'light' : theme === 'sistema' ? 'system' : 'dark'
+  nativeTheme.themeSource = theme === 'papel' ? 'light' : theme === 'sistema' ? 'system' : 'dark'
 }
+
+// Identidade do app no Windows (barra de tarefas, notificações). O modo de desenvolvimento usa
+// outra: com a mesma, o Windows passava a mostrar o ícone do electron.exe também no app instalado.
+const APP_ID = !app.isPackaged ? 'com.codingparty.app.dev' : isBeta ? 'com.codingparty.beta' : 'com.spacepart.app'
+const picture = (installed: string, source: string): string => app.isPackaged ? join(process.resourcesPath, installed) : join(__dirname, '../../build', source)
 
 function createWindow(): void {
   const bounds = restoredBounds()
@@ -388,8 +464,7 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 500,
     show: false,
-    backgroundColor: MICA ? '#00000000' : '#000000',
-    ...(MICA ? { backgroundMaterial: 'mica' as const } : {}),
+    backgroundColor: windowPalette(getPrefs()).light ? '#f4f4f2' : '#0a0a0b',
     // Empacotado, a janela usa o ícone do .exe
     icon: app.isPackaged ? undefined : join(__dirname, '../../build/icon.png'),
     // Sem a barra do Windows: minimizar, maximizar e fechar são desenhados pela interface,
@@ -405,6 +480,9 @@ function createWindow(): void {
   })
 
   handleZoomKeys(mainWindow.webContents)
+  // A interface caiu ou recarregou: os terminais que ela desenhava não existem mais
+  mainWindow.webContents.on('render-process-gone', () => ptys.detachAll())
+  mainWindow.webContents.on('did-navigate', () => ptys.detachAll())
 
   // Portals: a página nunca ganha preload nem acesso ao Node, e fica numa sessão própria.
   mainWindow.webContents.on('will-attach-webview', (e, prefs, params) => {
@@ -431,24 +509,17 @@ function createWindow(): void {
     })
   })
 
-  // A janela principal aparece quando a interface avisa que o workspace carregou (app:ready),
-  // trocando de lugar com a tela de carregamento. Se o aviso não vier, aparece mesmo assim.
-  let shown = false
-  revealMain = (): void => {
-    if (shown || shuttingDown || !mainWindow || mainWindow.isDestroyed()) return
-    shown = true
-    const reveal = (): void => {
-      if (bounds.maximized) mainWindow?.maximize()
-      mainWindow?.show()
-    }
-    const current = splash
-    splash = null
-    if (current) current.close(reveal)
-    else reveal()
-  }
+  // Aparece assim que há o que desenhar; o projeto termina de carregar já na tela
   mainWindow.once('ready-to-show', () => {
-    splash?.status(t('main.splash.loadingWorkspace'))
-    setTimeout(() => revealMain?.(), 10_000)
+    if (shuttingDown || !mainWindow || mainWindow.isDestroyed()) return
+    if (bounds.maximized) mainWindow.maximize()
+    mainWindow.show()
+    // Barras personalizadas (mods do Windhawk) copiam o ícone com o botão ainda entrando e o guardam
+    // pela metade. Entregar outra imagem igual, com o botão já parado, faz a cópia sair inteira.
+    const opened = mainWindow
+    setTimeout(() => {
+      if (!opened.isDestroyed()) opened.setIcon(picture('window.png', 'window.png'))
+    }, 1500)
   })
   mainWindow.on('focus', () => mainWindow?.flashFrame(false))
   for (const event of ['maximize', 'unmaximize'] as const)
@@ -496,6 +567,8 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null
+    engine.setScreen('')
+    ptys.detachAll()
   })
 }
 
@@ -548,7 +621,7 @@ function registerIpc(): void {
   onIpc(IPC.openFolder, (_e, path: string) => {
     if (typeof path === 'string' && existsSync(path) && statSync(path).isDirectory()) shell.openPath(path)
   })
-  onIpc(IPC.appReady, () => revealMain?.())
+  onIpc(IPC.appReady, () => console.log(`Pronto para usar em ${Math.round(process.uptime() * 1000)} ms`))
   // -1: a interface mostrou a pergunta; >= 0: botão escolhido
   onIpc(IPC.windowAskDone, (_e, requestId: string, choice: number) => {
     const entry = pendingAsks.get(requestId)
@@ -585,21 +658,50 @@ function registerIpc(): void {
   })
 
   // Terminais
-  handleIpc(IPC.ptySpawn, (_e, opts: PtySpawnOptions, topology?: Topology) => {
+  handleIpc(IPC.ptySpawn, (_e, request: PtyOpenRequest, topology?: Topology) => {
     if (topology) {
-      if (!topology.terminals.some((terminal) => terminal.id === opts.id && terminal.kind === opts.kind)) {
+      if (!topology.terminals.some((terminal) => terminal.id === request.id)) {
         throw new Error(t('main.error.terminalNotOnCanvas'))
       }
-      bus.setTopology(opts.workspaceId, topology)
-      savedAttention.delete(opts.workspaceId)
+      bus.setTopology(request.workspaceId, topology)
+      savedAttention.delete(request.workspaceId)
     }
-    if (!bus.terminalInWorkspace(opts.workspaceId, opts.id)) throw new Error(t('main.error.terminalNotRegistered'))
-    return ptys.spawn(opts)
+    // A janela já fica ligada ao agente enquanto ele abre: nada do que ele escrever se perde
+    const opened = engine.open(request)
+    if (request.view) ptys.attach(request.id, request.view.token, request.view.visible)
+    return opened
+  })
+  onIpc(IPC.ptyDrawn, (_e, id: string, token: number, length: number) => ptys.drawn(id, token, length))
+  onIpc(IPC.ptyVisible, (_e, id: string, token: number, visible: boolean) => ptys.setVisible(id, token, visible))
+  onIpc(IPC.ptyDetach, (_e, id: string, token: number) => ptys.detach(id, token))
+  // Religar depois de uma queda; devolve os que voltaram, para a janela se ligar a eles
+  handleIpc(IPC.ptyReopenLost, async () => {
+    const agents = [...lostAgents]
+    lostAgents.clear()
+    const reopened = await Promise.all(agents.map(async ([id, workspaceId]) => {
+      try {
+        await engine.reopen(id, workspaceId)
+        return [id]
+      } catch (err) {
+        // Apagado enquanto isso, ou a pasta não existe mais
+        console.error('Não religou o terminal', id, err)
+        return []
+      }
+    }))
+    return reopened.flat()
+  })
+  handleIpc(IPC.allowAllGet, (_e, workspaceId: string) => allowAll.state(workspaceId))
+  handleIpc(IPC.allowAllSet, (_e, workspaceId: string, mode?: AllowAll) => {
+    allowAll.set(workspaceId, mode)
+    return permissions.apply(workspaceId, mode)
   })
   onIpc(IPC.ptyWrite, (_e, id: string, data: string) => ptys.userWrite(id, data))
   handleIpc(IPC.ptySubmit, (_e, id: string, text: string) => ptys.submit(id, text))
   onIpc(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
-  onIpc(IPC.ptyKill, (_e, id: string) => ptys.kill(id))
+  onIpc(IPC.ptyKill, (_e, id: string) => {
+    lostAgents.delete(id)
+    ptys.kill(id)
+  })
 
   // Workspaces
   handleIpc(IPC.workspaceList, () => listWorkspaces())
@@ -610,29 +712,40 @@ function registerIpc(): void {
     savedAttention.delete(id)
     ptys.killWorkspace(id)
     bus.forgetWorkspace(id)
+    activity.forget(id)
     routines.forgetWorkspace(id)
     // Lê o andar antes de o arquivo ir para a Lixeira
     const saved = peekWorkspace(id)?.floor
     if (saved) floorTools.stopTests(saved)
     const floor = removeWorktrees ? saved : undefined
     await deleteWorkspace(id)
+    allowAll.forget(id)
     return floor ? removeFloor(floor) : []
   })
-  // Descarregar: encerra os processos do workspace para liberar memória. O canvas fica salvo e
+  // Descarregar: encerra os processos do workspace para liberar memória. O projeto fica salvo e
   // eles voltam, continuando a conversa, quando o workspace é aberto de novo.
-  handleIpc(IPC.workspaceUnload, (_e, id: string) => ptys.killWorkspace(id))
+  handleIpc(IPC.workspaceUnload, (_e, id: string) => {
+    if (engine.isOnScreen(id)) engine.setScreen('')
+    for (const [terminalId, workspaceId] of lostAgents) if (workspaceId === id) lostAgents.delete(terminalId)
+    return ptys.killWorkspace(id)
+  })
   handleIpc(IPC.workspaceRunning, () => ptys.runningByWorkspace())
   handleIpc(IPC.workspacePeek, (_e, id: string) => peekWorkspace(id))
   handleIpc(IPC.workspaceLoad, (_e, id: string) => {
     setCurrentWorkspace(id)
+    engine.setScreen(id)
     return loadWorkspace(id)
   })
   onIpc(IPC.workspaceSave, (_e, id: string, ws: WorkspaceFile) => {
-    saveWorkspace(id, withUnloadedTerminals(ws, stoppedTerminals.get(id))).catch((err) => {
+    saveWorkspace(id, withUnloadedTerminals(engine.withRecentNotes(id, ws), stoppedTerminals.get(id))).catch((err) => {
       console.error('Falha ao salvar o workspace:', err)
       send(IPC.workspaceSaveFailed, { id, error: (err as Error).message })
     })
   })
+  handleIpc(IPC.migrationGet, () => migration())
+  onIpc(IPC.migrationSeen, () => migrationSeen())
+  handleIpc(IPC.activityList, (_e, id: string) => activity.read(id))
+  onIpc(IPC.activityAdd, (_e, id: string, entry: ActivityEntry) => activity.add(id, entry))
   handleIpc(IPC.workspaceBackups, (_e, id: string) => listBackups(id))
   handleIpc(IPC.workspaceRestore, (_e, id: string, name: string) => {
     const restored = restoreBackup(id, name)
@@ -642,7 +755,7 @@ function registerIpc(): void {
   onIpc(IPC.workspaceBackupsFolder, (_e, id: string) => void shell.openPath(backupsFolder(id)))
   onIpc(IPC.workspaceSaveSync, (e, id: string, ws: WorkspaceFile) => {
     try {
-      saveWorkspaceSync(id, withUnloadedTerminals(ws, stoppedTerminals.get(id)))
+      saveWorkspaceSync(id, withUnloadedTerminals(engine.withRecentNotes(id, ws), stoppedTerminals.get(id)))
     } catch (err) {
       console.error('Falha ao salvar o workspace ao fechar:', err)
     } finally {
@@ -683,7 +796,8 @@ function registerIpc(): void {
   handleIpc(IPC.fileList, (_e, path: string) => listFolder(path))
   onIpc(IPC.fileReveal, (_e, path: string) => revealFile(path))
   onIpc(IPC.fileOpen, (_e, path: string) => openFile(path))
-  handleIpc(IPC.chatRead, (_e, id: string, cwd: string) => ptys?.chatOf(id, String(cwd ?? '')) ?? [])
+  handleIpc(IPC.chatRead, (_e, id: string, kind: AgentKind, cwd: string, rev?: string) => ptys.chatOf(id, kind, String(cwd ?? ''), rev))
+  handleIpc(IPC.ptyScreen, (_e, id: string, lines: number) => ptys.readScreen(id, Math.min(60, Number(lines) || 12)) ?? '')
   onIpc(IPC.guardAnswer, (_e, id: string, allow: boolean) => bus.answerGuard(id, allow === true))
   onIpc(IPC.boardAction, (_e, workspaceId: string, boardId: string, action: BoardAction) => {
     try {
@@ -752,9 +866,12 @@ function registerIpc(): void {
   handleIpc(IPC.teamsSave, (_e, team: SavedTeam) => saveTeam(team))
   handleIpc(IPC.teamsRemove, (_e, id: string) => removeTeam(id))
 
-  handleIpc(IPC.floorCreate, (_e, sourceId: string, ws: WorkspaceFile, name: string) =>
-    createFloor(sourceId, ws, name)
-  )
+  handleIpc(IPC.floorCreate, async (_e, sourceId: string, ws: WorkspaceFile, name: string) => {
+    const result = await createFloor(sourceId, ws, name)
+    // A cópia isolada segue a permissão do projeto de onde saiu
+    allowAll.set(result.meta.id, allowAll.get(sourceId))
+    return result
+  })
   handleIpc(IPC.floorStatus, () => {
     const floors = listWorkspaces().flatMap((meta) => {
       const floor = meta.floor ? peekWorkspace(meta.id)?.floor : undefined
@@ -785,9 +902,12 @@ function registerIpc(): void {
       })
       const result = await createFloor(sourceId, ws, `${kind} ${short}`, race)
       created.push(result.meta)
+      allowAll.set(result.meta.id, allowAll.get(sourceId))
       const node = peekWorkspace(result.meta.id)?.nodes[0]
-      const data = node?.data as { kind: AgentKind; cwd: string } | undefined
-      if (node && data) ptys.spawn({ id: node.id, workspaceId: result.meta.id, kind, cwd: data.cwd, cols: 110, rows: 34, prompt: task })
+      if (node) {
+        await engine.open({ id: node.id, workspaceId: result.meta.id, cols: 110, rows: 34, fresh: true, prompt: task })
+          .catch((err) => console.error('Um agente da corrida não abriu:', err))
+      }
     }
     return created
   })
@@ -813,6 +933,7 @@ function registerIpc(): void {
     const floor = floorOf(id)
     ptys.killWorkspace(id)
     bus.forgetWorkspace(id)
+    activity.forget(id)
     routines.forgetWorkspace(id)
     floorTools.stopTests(floor)
     const failures = await finishFloor(floor)
@@ -834,8 +955,7 @@ function registerIpc(): void {
   handleIpc(IPC.appInfo, () => ({
     version: app.getVersion(),
     portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
-    dev: !app.isPackaged,
-    mica: MICA
+    dev: !app.isPackaged
   }))
   handleIpc(IPC.updateCheck, () => checkForUpdate())
   handleIpc(IPC.updateInstall, async () => offerUpdate(await checkForUpdate(), mainWindow, () => undefined))
@@ -843,7 +963,7 @@ function registerIpc(): void {
   // Primeiros passos, relatório de problema e licenças
   handleIpc(IPC.setupCheck, () => setupCheck(spawnContext.findExecutable))
   onIpc(IPC.agentRequestDone, (_e, requestId: string, result: AgentRequestResult) => bus.resolveAgentRequest(requestId, result))
-  // Instalar e atualizar agentes fora do canvas (janela de instalação)
+  // Instalar e atualizar agentes sem abrir um terminal (janela de instalação)
   handleIpc(IPC.toolsPending, () => takeToolsPending())
   // Só o que falta: com os dois instalados, nada roda
   handleIpc(IPC.setupTools, () => {
@@ -903,6 +1023,8 @@ function registerIpc(): void {
     return file
   })
 
+  handleIpc(IPC.folderChoose, (_e, folder: string) => agentTrust.choose(String(folder)))
+  handleIpc(IPC.folderAnswer, (_e, folder: string, yes: boolean) => agentTrust.answer(String(folder), yes === true))
   handleIpc(IPC.pickFolder, async (_e, defaultPath?: string) => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: t('main.pickFolder.title'),
@@ -911,18 +1033,34 @@ function registerIpc(): void {
     })
     return result.canceled ? null : result.filePaths[0]
   })
+  handleIpc(IPC.makeFolder, async (_e, name: string) => {
+    // Nome que o Windows aceita
+    const clean = String(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 80)
+    if (!clean || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(clean)) return { error: t('main.makeFolder.badName') }
+    const path = join(app.getPath('documents'), 'CodingParty', clean)
+    if (existsSync(path)) return { error: t('main.makeFolder.exists', { path }) }
+    try {
+      await mkdir(path, { recursive: true })
+      return { path }
+    } catch (err) {
+      return { error: messageOf(err) }
+    }
+  })
 }
 
-// Identidade do app no Windows (barra de tarefas, notificações). O modo de desenvolvimento usa
-// outra: com a mesma, o Windows passava a mostrar o ícone do electron.exe também no app instalado.
-app.setAppUserModelId(app.isPackaged ? 'com.spacepart.app' : 'com.spacepart.app.dev')
+app.setAppUserModelId(APP_ID)
 
 app.whenReady().then(async () => {
   initLanguage()
-  splash = new Splash()
-  // Versão nova antes de abrir: se a pessoa quiser atualizar, o app fecha e reabre já atualizado
-  splash.status(t('main.splash.checkingUpdates'))
-  if (await offerUpdate(await checkForUpdate(), splash.window, (text) => splash?.status(text))) return
+  try {
+    const converted = migrateFromCanvas()
+    if (converted) console.info(`Projetos convertidos do canvas: ${converted.projects.length}. Ilegíveis: ${converted.unreadable.join(', ') || 'nenhum'}`)
+  } catch (err) {
+    // Abrir assim mostraria o app vazio, como se os projetos tivessem sumido
+    console.error('Falha ao converter os projetos:', err)
+    dialog.showErrorBox('CodingParty', t('main.migration.failed', { error: messageOf(err) }))
+    return app.exit(1)
+  }
   await bus.start()
   cleanupTempFiles()
   for (const { id } of listWorkspaces()) {
@@ -931,8 +1069,7 @@ app.whenReady().then(async () => {
     if (items?.length) savedAttention.set(id, items)
   }
   scheduleAttention()
-  splash.status(t('main.splash.preparingTerminals'))
-  spawnContext = setupCli(bus, findRole, getPrefs)
+  spawnContext = setupCli(bus, findRole, getPrefs, agentTrust)
   floorTools = new FloorTools(join(app.getPath('userData'), 'testes-aprovados.json'))
   phone = new PhoneBridge(join(app.getPath('userData'), 'celular.json'), {
     agents: () => {
@@ -967,8 +1104,12 @@ app.whenReady().then(async () => {
     }
   })
   ptys = new PtyManager(spawnContext, {
-    data: (id, data, offset) => send(IPC.ptyData, id, data, offset),
+    output: (items) => send(IPC.ptyOutput, items),
     exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
+    lost: (id, workspaceId) => {
+      lostAgents.set(id, workspaceId)
+      send(IPC.ptyLost, lostAgents.size)
+    },
     stopped: (id) => bus.onTerminalStopped(id),
     status: (ev) => {
       if (shuttingDown) return
@@ -983,16 +1124,16 @@ app.whenReady().then(async () => {
       notifyIdle(ev)
       routines.onStatus(ev.id, ev.state)
     }
-  })
+  }, terminalHost.spawn)
+  terminalHost.start()
   ptys.watchSignals()
   void phone.start()
   bus.attach(ptys, portals, generators)
   routines.start()
   registerIpc()
-  background.start(app.isPackaged ? join(process.resourcesPath, 'tray.ico') : join(__dirname, '../../build/icon.ico'))
+  background.start(picture('tray.ico', 'icon.ico'))
   // Trocar o idioma nas Configurações refaz o menu da bandeja na hora
   onLanguageChange(() => background.updateMenu())
-  splash.status(t('main.splash.openingWindow'))
   createWindow()
 
   app.on('activate', showMainWindow)

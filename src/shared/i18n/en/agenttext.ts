@@ -60,7 +60,7 @@ export default {
   'agenttext.gallery.thriftyBrain.planText': 'Goal:\n\nDecisions:\n',
   'agenttext.gallery.webApp.portal': 'App',
   'agenttext.gallery.webApp.done.program': 'the change made and the app running',
-  'agenttext.gallery.webApp.done.test': 'it works in the {portal} portal',
+  'agenttext.gallery.webApp.done.test': 'it works on the {portal} page',
   'agenttext.gallery.bugHunt.done.investigate': 'the cause found and explained',
   'agenttext.gallery.bugHunt.done.fix': 'the fix made',
   'agenttext.gallery.bugHunt.done.confirm': 'the bug no longer happens',
@@ -68,7 +68,7 @@ export default {
   'agenttext.gallery.bugHunt.noteText': 'Symptom:\n\nHow to reproduce:\n\nCause:\n',
 
   'agenttext.score.fallback.note': 'Note',
-  'agenttext.score.fallback.portal': 'Portal',
+  'agenttext.score.fallback.portal': 'Page',
   'agenttext.score.fallback.board': 'Board',
   'agenttext.score.fallback.generator': 'Generator',
   'agenttext.score.fallback.name': 'Score',
@@ -82,23 +82,24 @@ export default {
   'agenttext.execution.taskTitle': '{title} · Task {n}',
   'agenttext.execution.defaultStep': 'Carry out the goal',
 
+  'agenttext.permission.resume': 'Continue where you left off.',
+  'agenttext.mention.task': '[Task #{id} on the board {board}: {title}]\n{details}',
   'agenttext.mention.emptyNote': '(empty)',
   'agenttext.mention.note': '[Contents of note {title}]',
   'agenttext.mention.agents': '[Mentioned agents: {names}. To talk to them use spacepart send <name>.]',
   'agenttext.mention.noUrl': 'no address',
-  'agenttext.mention.portal': '[Portal {title} ({url}): use spacepart portal {title} read to see the page.]',
+  'agenttext.mention.portal': '[Page {title} ({url}): use spacepart portal {title} read to see it.]',
   'agenttext.composer.foreignSkill': 'Read the file {path} and follow the instructions of this skill ({name}). ',
   'agenttext.composer.foreignInstruction': 'Read the file {path} and follow these instructions ({name}). ',
   'agenttext.composer.image': '[image: {path}] ',
-  'agenttext.cite.file': 'File: "{path}"',
 
-  'agenttext.newAgent.workspaceClosed': "This agent's workspace isn't open in CodingParty: ask the person to open it and try again.",
-  'agenttext.newAgent.notFound': "You weren't found on the canvas.",
+  'agenttext.newAgent.workspaceClosed': 'The person is switching projects on screen right now: try again in a few seconds.',
+  'agenttext.newAgent.notFound': 'You were not found in the project.',
   'agenttext.newAgent.unknownRole': 'There is no role "{role}". Roles: {roles}.',
 
   'agenttext.crossReview.repo': 'in the folder {path}, compare against the base commit {base} (git diff {base} and git status for new files)',
   'agenttext.crossReview.prompt':
-    'Review the work done on this floor (branch {branch}) without changing any file: {parts}. ' +
+    'Review the work done in this copy (branch {branch}) without changing any file: {parts}. ' +
     'List bugs, risks, unhandled cases and missing tests, from most to least severe, with file and line. ' +
-    'At the end, say whether it is ready to land.'
+    'At the end, say whether it is ready to merge into the project.'
 } satisfies Record<keyof typeof pt, string>

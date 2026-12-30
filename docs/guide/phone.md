@@ -2,10 +2,10 @@
 
 [← Back to the README](../../README.md)
 
-Follow the Work center and reply to agents from your phone's browser, on the same Wi-Fi network.
+Follow the pending list and reply to agents from your phone's browser, on the same Wi-Fi network.
 
 In **Settings → Phone**, turn on access, give the device a name and choose **Add phone**.
-Scan the QR code with the phone's camera while on the same Wi-Fi. Each device can follow the Work center, see an
+Scan the QR code with the phone's camera while on the same Wi-Fi. Each device can follow the pending list, see an
 agent's terminal and view the diff of a delivery. QR codes from earlier versions must be generated again.
 
 Use the controls next to each device to allow **Send messages**, **Approve Git delivery** or **Interrupt agent**.

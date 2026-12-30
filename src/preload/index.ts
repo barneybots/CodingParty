@@ -1,7 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import {
   IPC,
+  type ActivityEntry,
   type AgentLimits,
+  type MigrationReport,
   type AgentUsage,
   type AppInfo,
   type SetupCheck,
@@ -10,6 +12,7 @@ import {
   type WindowAsk,
   type AgentUpdate,
   type FloorStatusMap,
+  type FolderTrust,
   type RaceRequest,
   type SetupItemId,
   type SetupRunEvent,
@@ -30,9 +33,11 @@ import {
   type ExecutionPlanningRequest,
   type ExecutionPlanStep,
   type BrainNote,
-  type ChatEntry,
+  type AllowAll,
+  type AllowAllState,
+  type ChatSnapshot,
+  type PermissionSwitch,
   type BoardUpdate,
-  type BusActivity,
   type ComfyStatus,
   type DirListing,
   type FileInfo,
@@ -51,8 +56,8 @@ import {
   type Prefs,
   type SecondBrainInfo,
   type PtyExitEvent,
-  type PtySpawnOptions,
-  type PtySpawnResult,
+  type PtyOpenRequest,
+  type PtyOutput,
   type PtyStatusEvent,
   type Role,
   type SavedTeam,
@@ -68,25 +73,50 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   return () => ipcRenderer.removeListener(channel, listener)
 }
 
+// Um ouvinte só para a saída de todos os terminais; cada pacote vai direto a quem desenha aquele
+const outputListeners = new Map<string, Set<(data: string, whole: boolean) => void>>()
+ipcRenderer.on(IPC.ptyOutput, (_e: IpcRendererEvent, items: PtyOutput[]) => {
+  for (const { id, data, whole } of items) for (const cb of outputListeners.get(id) ?? []) cb(data, whole)
+})
+
 const api = {
   pty: {
-    spawn: (opts: PtySpawnOptions, topology?: Topology): Promise<PtySpawnResult> => ipcRenderer.invoke(IPC.ptySpawn, opts, topology),
+    spawn: (opts: PtyOpenRequest, topology?: Topology): Promise<void> => ipcRenderer.invoke(IPC.ptySpawn, opts, topology),
     write: (id: string, data: string): void => ipcRenderer.send(IPC.ptyWrite, id, data),
     // Digita o texto e aperta Enter (com colagem segura para textos de várias linhas)
     submit: (id: string, text: string): Promise<void> => ipcRenderer.invoke(IPC.ptySubmit, id, text),
     // Conversa do Claude Code do terminal, já resumida para a visão de conversa
-    chat: (id: string, cwd: string): Promise<ChatEntry[]> => ipcRenderer.invoke(IPC.chatRead, id, cwd),
+    // Só o que mudou desde a revisão conhecida (null: nada)
+    chat: (id: string, kind: AgentKind, cwd: string, rev?: string): Promise<ChatSnapshot | null> => ipcRenderer.invoke(IPC.chatRead, id, kind, cwd, rev),
+    // Últimas linhas da tela do agente, sem cores
+    screen: (id: string, lines: number): Promise<string> => ipcRenderer.invoke(IPC.ptyScreen, id, lines),
     resize: (id: string, cols: number, rows: number): void =>
       ipcRenderer.send(IPC.ptyResize, id, cols, rows),
     kill: (id: string): void => ipcRenderer.send(IPC.ptyKill, id),
 
-    onData(id: string, cb: (data: string, offset: number) => void): () => void {
-      const listener = (_e: IpcRendererEvent, from: string, data: string, offset: number): void => {
-        if (from === id) cb(data, offset)
+    // whole: a tela inteira, em vez de uma continuação
+    onOutput(id: string, cb: (data: string, whole: boolean) => void): () => void {
+      const listeners = outputListeners.get(id) ?? new Set()
+      outputListeners.set(id, listeners.add(cb))
+      return () => {
+        listeners.delete(cb)
+        if (!listeners.size && outputListeners.get(id) === listeners) outputListeners.delete(id)
       }
-      ipcRenderer.on(IPC.ptyData, listener)
-      return () => ipcRenderer.removeListener(IPC.ptyData, listener)
     },
+    // O terminal da janela (token) desenhou o que recebeu, apareceu ou sumiu da vista, ou fechou
+    drawn: (id: string, token: number, length: number): void => ipcRenderer.send(IPC.ptyDrawn, id, token, length),
+    setVisible: (id: string, token: number, visible: boolean): void => ipcRenderer.send(IPC.ptyVisible, id, token, visible),
+    detach: (id: string, token: number): void => ipcRenderer.send(IPC.ptyDetach, id, token),
+
+    // O processo dos terminais caiu (quantos agentes estavam ligados) e o pedido para religar
+    onLost: (cb: (count: number) => void): (() => void) => subscribe(IPC.ptyLost, cb),
+    reopenLost: (): Promise<string[]> => ipcRenderer.invoke(IPC.ptyReopenLost),
+
+    // Um agente reabriu com outra permissão ("/all"): as telas dele se ligam ao processo novo
+    onRelaunched: (cb: (id: string) => void): (() => void) => subscribe(IPC.ptyRelaunched, cb),
+
+    // Fim de qualquer agente, com ou sem terminal na tela
+    onAnyExit: (cb: (ev: PtyExitEvent) => void): (() => void) => subscribe(IPC.ptyExit, cb),
 
     onExit(id: string, cb: (exitCode: number) => void): () => void {
       return subscribe<PtyExitEvent>(IPC.ptyExit, (ev) => {
@@ -107,6 +137,9 @@ const api = {
     // Num andar, removeWorktrees também apaga as worktrees; devolve as que falharam
     remove: (id: string, removeWorktrees = false): Promise<string[]> =>
       ipcRenderer.invoke(IPC.workspaceDelete, id, removeWorktrees),
+    // "/all": os agentes do projeto não pedem permissão
+    allowAll: (id: string): Promise<AllowAllState> => ipcRenderer.invoke(IPC.allowAllGet, id),
+    setAllowAll: (id: string, mode: AllowAll | undefined): Promise<PermissionSwitch> => ipcRenderer.invoke(IPC.allowAllSet, id, mode),
     load: (id: string): Promise<WorkspaceFile | null> => ipcRenderer.invoke(IPC.workspaceLoad, id),
     // Lê outro workspace sem abrir (visão dos andares)
     peek: (id: string): Promise<WorkspaceFile | null> => ipcRenderer.invoke(IPC.workspacePeek, id),
@@ -117,6 +150,9 @@ const api = {
     },
     // Gravação que falhou mesmo depois das novas tentativas (a mensagem do erro)
     onSaveFailed: (cb: (e: { id: string; error: string }) => void): (() => void) => subscribe(IPC.workspaceSaveFailed, cb),
+    // O que veio da versão 1.x (null: não havia nada para trazer)
+    migration: (): Promise<MigrationReport | null> => ipcRenderer.invoke(IPC.migrationGet),
+    migrationSeen: (): void => ipcRenderer.send(IPC.migrationSeen),
     backups: (id: string): Promise<WorkspaceBackup[]> => ipcRenderer.invoke(IPC.workspaceBackups, id),
     // Devolve o conteúdo da cópia; o estado atual fica guardado como "antes de voltar"
     restore: (id: string, name: string): Promise<WorkspaceFile> => ipcRenderer.invoke(IPC.workspaceRestore, id, name),
@@ -151,7 +187,14 @@ const api = {
 
   bus: {
     setTopology: (workspaceId: string, t: Topology): void => ipcRenderer.send(IPC.topology, workspaceId, t),
-    onActivity: (cb: (a: BusActivity) => void): (() => void) => subscribe(IPC.busActivity, cb),
+    onActivity: (cb: (workspaceId: string, entry: ActivityEntry) => void): (() => void) => {
+      const listener = (_e: unknown, workspaceId: string, entry: ActivityEntry): void => cb(workspaceId, entry)
+      ipcRenderer.on(IPC.busActivity, listener)
+      return () => void ipcRenderer.off(IPC.busActivity, listener)
+    },
+    // O histórico guardado do projeto, do mais novo para o mais antigo
+    activity: (id: string): Promise<ActivityEntry[]> => ipcRenderer.invoke(IPC.activityList, id),
+    addActivity: (id: string, entry: ActivityEntry): void => ipcRenderer.send(IPC.activityAdd, id, entry),
     onNoteAppend: (cb: (n: NoteAppend) => void): (() => void) => subscribe(IPC.noteAppend, cb),
     // Quadros de tarefas: as mudanças passam pelo bus, que entrega a tarefa a quem for a vez
     onBoardUpdate: (cb: (u: BoardUpdate) => void): (() => void) => subscribe(IPC.boardUpdate, cb),
@@ -200,7 +243,7 @@ const api = {
     setupCheck: (): Promise<SetupCheck> => ipcRenderer.invoke(IPC.setupCheck),
     // Agentes do npm com versão nova (force: confere de novo em vez de usar o resultado guardado)
     agentUpdates: (force = false): Promise<AgentUpdate[]> => ipcRenderer.invoke(IPC.agentUpdates, force),
-    // Instala ou atualiza um item dos Primeiros passos fora do canvas; a saída chega por onSetupRun
+    // Instala ou atualiza um item dos Primeiros passos sem abrir um terminal; a saída chega por onSetupRun
     setupRun: (id: SetupItemId, action: 'install' | 'update'): Promise<{ runId: string; command: string } | { error: string }> =>
       ipcRenderer.invoke(IPC.setupRun, id, action),
     // O instalador pediu o Node.js e o Git? (lê e apaga a marca)
@@ -235,6 +278,8 @@ const api = {
   // Botões da janela (minimizar, maximizar, fechar), desenhados pela própria barra de título
   window: {
     control: (action: 'minimize' | 'maximize' | 'close' | 'state' | 'quit'): Promise<boolean> => ipcRenderer.invoke(IPC.windowControl, action),
+    // A janela vai se esconder ou fechar já, já
+    onLeaving: (cb: () => void): (() => void) => subscribe(IPC.windowLeaving, cb),
     onMaximized: (cb: (maximized: boolean) => void): (() => void) => subscribe(IPC.windowMaximized, cb),
     // Pergunta de fechar: a interface mostra e devolve o índice do botão escolhido
     onAsk: (cb: (ask: WindowAsk) => void): (() => void) => subscribe(IPC.windowAsk, cb),
@@ -242,7 +287,7 @@ const api = {
   },
 
   portal: {
-    // Liga o nó do canvas ao conteúdo da página, para os agentes poderem agir nela
+    // Liga a página do projeto ao conteúdo dela, para os agentes poderem agir nela
     register: (nodeId: string, webContentsId: number): void =>
       ipcRenderer.send(IPC.portalRegister, nodeId, webContentsId),
     unregister: (nodeId: string, webContentsId: number): void =>
@@ -267,7 +312,12 @@ const api = {
 
   dialog: {
     pickFolder: (defaultPath?: string): Promise<string | null> =>
-      ipcRenderer.invoke(IPC.pickFolder, defaultPath)
+      ipcRenderer.invoke(IPC.pickFolder, defaultPath),
+    // A pessoa escolheu esta pasta para os agentes, e a resposta dela quando é preciso perguntar
+    trustFolder: (folder: string): Promise<FolderTrust> => ipcRenderer.invoke(IPC.folderChoose, folder),
+    answerTrust: (folder: string, yes: boolean): Promise<void> => ipcRenderer.invoke(IPC.folderAnswer, folder, yes),
+    // Pasta nova em Documentos\\CodingParty
+    makeFolder: (name: string): Promise<{ path: string } | { error: string }> => ipcRenderer.invoke(IPC.makeFolder, name)
   },
 
   clipboard: {

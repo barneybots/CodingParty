@@ -1,14 +1,5 @@
 // Textos em português (a referência). Chaves começam por 'main.' (ou 'common.' nos comuns).
 export default {
-  // Tela de carregamento
-  'main.splash.tagline': 'Sua equipe de agentes de IA, toda junta num canvas',
-  'main.splash.starting': 'Iniciando…',
-  'main.splash.by': 'por {name} · {site}',
-  'main.splash.checkingUpdates': 'Procurando atualizações…',
-  'main.splash.preparingTerminals': 'Preparando os terminais…',
-  'main.splash.openingWindow': 'Abrindo a janela…',
-  'main.splash.loadingWorkspace': 'Carregando seu workspace…',
-
   // Tela de atualização
   'main.update.windowTitle': 'Atualização do CodingParty',
   'main.update.empty': 'Melhorias e correções.',
@@ -59,14 +50,17 @@ export default {
 
   // Diálogos e erros mostrados na interface
   'main.pickFolder.title': 'Pasta do agente',
+  'main.makeFolder.badName': 'Esse nome não serve para uma pasta. Tente outro.',
+  'main.makeFolder.exists': 'Já existe uma pasta em {path}.',
   'main.error.deliveryChanged': 'A entrega mudou. Abra a lista novamente.',
   'main.error.deliveryReviewed': 'A entrega já foi revisada ou substituída.',
-  'main.error.notFloor': 'Este workspace não é um andar.',
-  'main.error.terminalNotOnCanvas': 'O terminal precisa estar no canvas antes de iniciar.',
+  'main.error.notFloor': 'Este projeto não é uma cópia isolada.',
+  'main.error.terminalNotOnCanvas': 'O agente precisa estar no projeto antes de iniciar.',
   'main.error.terminalNotRegistered': 'O terminal ainda não foi registrado neste projeto.',
   'main.error.executionUnavailable': 'O projeto ou o quadro da execução não está disponível.',
   'main.error.executionPreparing': 'Esta execução já está sendo preparada.',
   'main.error.executionClosed': 'O projeto da execução foi fechado.',
+  'main.migration.failed': "Não consegui trazer seus projetos da versão anterior. Nada foi alterado: os arquivos continuam na pasta workspaces. Feche o app e abra de novo; se continuar, use a versão anterior.\n\n{error}",
   'main.error.planUnavailable': 'O projeto do plano não está disponível.',
   'main.error.raceAgents': 'Escolha de 2 a 4 agentes.',
   'main.error.raceTask': 'Escreva a tarefa.',

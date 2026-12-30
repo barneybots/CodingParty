@@ -6,7 +6,7 @@ import type { ComfyStatus, GeneratorEvent, GeneratorRun } from '@shared/ipc'
 import { cancelPrompt, ComfyError, download, queuePrompt, textToImage, waitForImages } from './comfy'
 import { t } from '@shared/i18n'
 
-// Fila dos geradores de imagem do canvas. Cada nó Gerador tem a sua: os pedidos (da pessoa ou
+// Fila dos geradores de imagem. Cada gerador tem a sua: os pedidos (da pessoa ou
 // de agentes) rodam um de cada vez no ComfyUI, e as imagens vão para Imagens\CodingParty.
 
 const JOB_TIMEOUT_MS = 20 * 60 * 1000

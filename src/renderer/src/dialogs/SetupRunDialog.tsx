@@ -3,8 +3,8 @@ import { create } from 'zustand'
 import type { SetupItemId } from '@shared/ipc'
 import { useT } from '../i18n'
 
-// Janela de instalação: instala ou atualiza um agente (ou o Node.js e o Git) sem terminal no
-// canvas e sem precisar de um workspace aberto. O comando roda no app (ver setup-runner.ts) e a
+// Janela de instalação: instala ou atualiza um agente (ou o Node.js e o Git) sem abrir um
+// terminal nem precisar de um projeto aberto. O comando roda no app (ver setup-runner.ts) e a
 // saída aparece aqui.
 
 interface SetupRunState {

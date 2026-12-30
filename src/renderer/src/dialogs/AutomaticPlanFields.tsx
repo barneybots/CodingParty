@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { MAX_EXECUTION_STEPS } from '@shared/execution-plan'
 import { AGENT_LABELS, AI_AGENTS, type AgentKind, type ExecutionPlanStep, type Partitura, type SavedTeam } from '@shared/ipc'
 import { t as agentText } from '@shared/i18n'
-import { gallery, parsePartitura, partituraDescription, partituraName } from '../canvas/partituras'
+import { gallery, parsePartitura, partituraDescription, partituraName } from '../teams/partituras'
 import { useT } from '../i18n'
 
 export interface AutomaticSetup {

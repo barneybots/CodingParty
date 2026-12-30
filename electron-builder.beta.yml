@@ -1,0 +1,14 @@
+# "CodingParty Beta": installs next to the regular app, with its own data folder, and never updates
+# itself. Built and handed over by hand (npm run dist:beta); nothing here publishes.
+extends: ./electron-builder.yml
+appId: com.codingparty.beta
+productName: CodingParty Beta
+extraMetadata:
+  productName: CodingParty Beta
+nsis:
+  include: null
+  shortcutName: CodingParty Beta
+  artifactName: CodingParty-Beta-Setup-${version}.${ext}
+portable:
+  artifactName: CodingParty-Beta-Portable-${version}.${ext}
+publish: null

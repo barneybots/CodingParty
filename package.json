@@ -1,7 +1,7 @@
 {
   "name": "spacepart",
   "productName": "CodingParty",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Infinite canvas for orchestrating AI coding agents",
   "main": "./out/main/index.js",
   "author": {
@@ -16,10 +16,12 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "icon": "node scripts/make-icon.mjs",
-    "verificar": "electron-vite build && node tests/e2e/verificar.mjs",
+    "icon": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/make-icon.mjs",
+    "test": "node --test tests/*.test.mjs tests/*.test.cjs",
+    "verificar": "electron-vite build && node tests/e2e/console.mjs",
     "dist": "node scripts/licencas.mjs && electron-vite build && electron-builder --win",
     "dist:dir": "electron-vite build && electron-builder --win --dir",
+    "dist:beta": "node scripts/licencas.mjs && electron-vite build && electron-builder --win --config electron-builder.beta.yml --publish never",
     "publicar": "node scripts/licencas.mjs && electron-vite build && electron-builder --win --publish always",
     "licencas": "node scripts/licencas.mjs"
   },
@@ -42,7 +44,6 @@
     "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/addon-webgl": "^0.19.0",
     "@xterm/xterm": "^6.0.0",
-    "@xyflow/react": "^12.12.0",
     "dompurify": "^3.4.17",
     "electron": "^45.0.0",
     "electron-builder": "^26.15.3",

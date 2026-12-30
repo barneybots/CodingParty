@@ -6,18 +6,18 @@ import {
   type ExecutionLocation,
   type FloorRepoStatus,
   type FloorResult,
+  type Level,
   type RaceRequest,
-  type SavedNode,
   type WorkspaceMeta
 } from '@shared/ipc'
 import { t } from '@shared/i18n'
+import { findRoleByName } from '@shared/project'
 import { applyTheme } from '../components/theme'
-import { travel, type TravelKind } from '../motion'
 import { clearHistory, initHistory } from './history'
-import { setPendingPrompt, useWorkspace, type TerminalFlowNode } from './workspace'
+import { newId, setPendingPrompt, useWorkspace, type TerminalFlowNode } from './workspace'
 import { startToolsSetup } from '../dialogs/SetupRunDialog'
 
-// Liga o estado do canvas ao disco e ao AgentBus:
+// Liga o estado do projeto ao disco e ao AgentBus:
 // - carrega o último workspace aberto e os papéis
 // - salva sozinho a cada mudança (com um pequeno atraso para não gravar a cada pixel arrastado)
 // - mantém o main sabendo quem está ligado a quem, por workspace
@@ -39,7 +39,7 @@ export function saveNow(): void {
   if (s.workspaceId) api().workspace.save(s.workspaceId, s.toFile())
 }
 
-function pushTopology(): void {
+export function pushTopology(): void {
   const s = useWorkspace.getState()
   const topology = s.topology()
   const json = s.workspaceId + JSON.stringify(topology)
@@ -59,14 +59,7 @@ export async function initWorkspace(): Promise<void> {
   window.addEventListener('error', (e) => api().log.error(`${e.message} (${e.filename}:${e.lineno})`))
   window.addEventListener('unhandledrejection', (e) => api().log.error(`Promise rejeitada: ${String(e.reason)}`))
 
-  const [roles, current, prefs, info] = await Promise.all([
-    api().roles.load(),
-    api().workspace.current(),
-    api().prefs.get(),
-    api().app.info()
-  ])
-  // Janela com Mica: o fundo da página fica transparente onde a interface deixa
-  document.documentElement.classList.toggle('has-mica', info.mica)
+  const [roles, current, saved] = await Promise.all([api().roles.load(), api().workspace.current(), api().prefs.get()])
   useWorkspace.getState().setRoles(roles)
   useWorkspace.getState().setRoutines(await api().routines.list())
   api().routines.onChanged((list) => useWorkspace.getState().setRoutines(list))
@@ -75,14 +68,14 @@ export async function initWorkspace(): Promise<void> {
     if (e.workspaceId !== useWorkspace.getState().workspaceId) return
     useWorkspace.getState().logActivity({ from: 'voce', to: e.targetId, kind: 'composer', summary: t('panels.routineActivity', { name: e.name, text: e.text }) })
   })
-  applyTheme(prefs.theme, prefs.accent)
-  useWorkspace.setState({ prefs, dashboardOpen: prefs.dashboardOnStart })
+  applyTheme(saved.theme, saved.accent)
+  useWorkspace.setState({ prefs: saved })
   await offerNewRole('cerebro')
-  await refreshList()
-  // Abrindo na tela inicial, o último workspace só carrega (e liga os agentes) quando a pessoa
-  // entra nele; depois disso, voltar à tela inicial não desliga nada
-  if (prefs.dashboardOnStart) useWorkspace.setState({ pendingWorkspace: current, name: current.name })
-  else await openWorkspace(current)
+  const list = await refreshList()
+  // Primeira vez no 2.0: quem já juntava vários agentes num projeto começa vendo tudo
+  if (!saved.level) useWorkspace.getState().setPrefs({ level: await guessLevel(list) })
+  // O último projeto só carrega (e liga os agentes) quando a pessoa entra nele
+  useWorkspace.setState({ pendingWorkspace: current })
   initHistory()
   // Título da janela (aparece na barra de tarefas): quantos agentes esperam você
   // (escreve de novo também quando o idioma muda)
@@ -91,19 +84,15 @@ export async function initWorkspace(): Promise<void> {
     const waiting = Object.keys(s.attention).length
     document.title = waiting ? t('panels.windowTitleWaiting', { n: waiting }) : 'CodingParty'
   })
-  // Fechou a tela inicial sem escolher (Esc, Ctrl+Shift+H, Início): abre o último workspace
-  useWorkspace.subscribe((s, prev) => {
-    if (prev.dashboardOpen && !s.dashboardOpen && s.pendingWorkspace && !s.workspaceId) void switchWorkspace(s.pendingWorkspace.id)
-  })
 
   useWorkspace.subscribe((s, prev) => {
     if (s.workspaceId !== prev.workspaceId) return // troca de workspace: tratada em switchWorkspace
     const persisted =
       s.nodes !== prev.nodes ||
       s.edges !== prev.edges ||
-      s.viewport !== prev.viewport ||
       s.name !== prev.name ||
       s.drafts !== prev.drafts ||
+      s.view !== prev.view ||
       s.lastCwd !== prev.lastCwd ||
       s.lastKind !== prev.lastKind ||
       s.lastRoleId !== prev.lastRoleId
@@ -123,34 +112,27 @@ export async function initWorkspace(): Promise<void> {
     if (s.workspaceId) api().workspace.saveSync(s.workspaceId, s.toFile())
   })
 
-  api().bus.onActivity((a) => {
-    const s = useWorkspace.getState()
-    if (a.kind !== 'task') s.pulse(a.from, a.to, a.kind === 'message' ? a.summary : undefined)
-    s.logActivity(a)
+  // Já está guardada no disco pelo motor
+  api().bus.onActivity((id, entry) => {
+    if (id === useWorkspace.getState().workspaceId) useWorkspace.getState().addActivity(entry)
   })
-  api().bus.onNoteAppend(({ noteId, text }) => useWorkspace.getState().appendNote(noteId, text))
+  // Já está gravada: falta só aparecer aqui
+  api().bus.onNoteAppend((n) => void whenOpen(n.workspaceId, () => useWorkspace.getState().appendNote(n.noteId, n.text)))
   // Pedidos da trava de segurança de qualquer workspace aparecem (o agente está esperando);
   // sem resposta em 3 minutos o bus bloqueia e o pedido some da tela
   api().bus.onGuardRequest((r) => useWorkspace.getState().addGuard(r))
   api().bus.onGuardResolved((id) => useWorkspace.getState().resolveGuard(id))
   // Um agente pediu outro (spacepart agente novo): nasce ao lado dele, ligado (ele manda no novo)
-  api().bus.onAgentRequest((r) => api().bus.agentRequestDone(r.requestId, createLedAgent(r)))
-  api().bus.onBandRequest((r) => {
-    if (r.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().createBand(r.members, r.title)
+  // (só pedidos do projeto que está na tela; os dos outros o motor atende)
+  api().bus.onAgentRequest(async (r) => {
+    await opening
+    api().bus.agentRequestDone(r.requestId, createLedAgent(r))
   })
+  api().bus.onBandRequest((r) => void whenOpen(r.workspaceId, () => useWorkspace.getState().createBand(r.members, r.title)))
   api().bus.onBoardUpdate((u) => {
     if (u.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyBoardUpdate(u)
   })
-  // Imagens prontas num workspace que não está aberto também entram na galeria do gerador
-  api().generator.onUpdate((e) => {
-    if (e.workspaceId === useWorkspace.getState().workspaceId) useWorkspace.getState().applyGeneratorEvent(e)
-    else if (e.state === 'done' && e.images?.length) {
-      patchInBackground(e.workspaceId, e.nodeId, 'generator', (data) => ({
-        ...data,
-        images: [...e.images!, ...((data as { images?: string[] }).images ?? [])].slice(0, 60)
-      }))
-    }
-  })
+  api().generator.onUpdate((e) => void whenOpen(e.workspaceId, () => useWorkspace.getState().applyGeneratorEvent(e)))
   api().pty.onUsage((report) => useWorkspace.getState().setUsage(report))
   // Geração de imagens: o andamento da instalação e, no primeiro início, a escolha feita no
   // instalador do CodingParty (o download começa na hora)
@@ -159,13 +141,17 @@ export async function initWorkspace(): Promise<void> {
   if (pending) api().generator.setupStart(pending)
   // O instalador pediu o Node.js e o Git: confere e instala só o que faltar
   if (await api().app.toolsPending()) void startToolsSetup()
-  // Primeira vez: Primeiros passos (que mostra também o andamento das imagens). Se já viu, e o
-  // instalador pediu modelos, abre a janela das imagens com o andamento.
-  if (!prefs.onboardingDone) {
-    useWorkspace.getState().setOnboardingOpen(true)
-    useWorkspace.getState().setPrefs({ onboardingDone: true })
-  } else if (pending) useWorkspace.getState().openImageSetup(pending)
+  // O instalador pediu modelos: a janela das imagens mostra o andamento
+  if (pending) useWorkspace.getState().openImageSetup(pending)
   api().pty.onStatus(({ id, state, notify, reason }) => useWorkspace.getState().setStatus(id, state, notify, reason))
+}
+
+async function guessLevel(list: WorkspaceMeta[]): Promise<Level> {
+  for (const { id } of list) {
+    const ws = await api().workspace.peek(id)
+    if ((ws?.nodes ?? []).filter((node) => node.type === 'terminal').length > 1) return 'completo'
+  }
+  return 'essencial'
 }
 
 function createLedAgent(r: AgentRequest): AgentRequestResult {
@@ -175,14 +161,8 @@ function createLedAgent(r: AgentRequest): AgentRequestResult {
   }
   const leader = s.nodes.find((n): n is TerminalFlowNode => n.id === r.leaderId && n.type === 'terminal')
   if (!leader) return { error: t('agenttext.newAgent.notFound') }
-  const wanted = r.role?.trim().toLowerCase()
-  const role = wanted ? s.roles.find((x) => x.id.toLowerCase() === wanted || x.name.toLowerCase() === wanted) : undefined
-  if (wanted && !role) return { error: t('agenttext.newAgent.unknownRole', { role: r.role, roles: s.roles.map((x) => x.name).join(', ') }) }
-  // Ao lado do líder (a posição de um nó dentro de um grupo é relativa ao grupo)
-  const parent = leader.parentId ? s.nodes.find((n) => n.id === leader.parentId) : undefined
-  const x = leader.position.x + (parent?.position.x ?? 0)
-  const y = leader.position.y + (parent?.position.y ?? 0)
-  const center = { x: x + (leader.width ?? 640) + 420, y: y + 220 }
+  const role = findRoleByName(r.role, s.roles)
+  if (r.role?.trim() && !role) return { error: t('agenttext.newAgent.unknownRole', { role: r.role, roles: s.roles.map((x) => x.name).join(', ') }) }
   const id = s.addTerminal({
     title: r.title?.trim() || role?.name || AGENT_LABELS[r.kind],
     kind: r.kind,
@@ -190,54 +170,37 @@ function createLedAgent(r: AgentRequest): AgentRequestResult {
     roleId: role?.id,
     delegatedBy: r.leaderId,
     // Só ganha o bypass quem foi criado por um líder em bypass
-    bypass: leader.data.bypass === true,
-    center
+    bypass: leader.data.bypass === true
   })
   setPendingPrompt(id, r.prompt)
-  useWorkspace.setState({
-    edges: [
-      ...useWorkspace.getState().edges,
-      {
-        id: `e-${crypto.randomUUID().slice(0, 8)}`,
-        source: leader.id,
-        target: id,
-        sourceHandle: 'r',
-        targetHandle: 'l',
-        type: 'neon',
-        data: { kind: 'comanda' }
-      }
-    ]
-  })
+  useWorkspace.setState({ edges: [...useWorkspace.getState().edges, { id: newId('e'), source: leader.id, target: id, data: { kind: 'comanda' } }] })
   const title = useWorkspace.getState().nodes.find((n) => n.id === id)?.data.title ?? r.title ?? AGENT_LABELS[r.kind]
   useWorkspace.getState().logActivity({ from: leader.id, to: id, kind: 'message', summary: t('panels.newAgentActivity', { prompt: r.prompt }) })
   pushTopology()
   return { id, title }
 }
 
-// Um nó mudou num workspace que não está aberto (tarefas de um quadro, imagens de um gerador:
-// os agentes dele continuam trabalhando). Grava direto no arquivo dele, uma gravação por vez.
-let backgroundSaves: Promise<void> = Promise.resolve()
-function patchInBackground(
-  workspaceId: string,
-  nodeId: string,
-  type: SavedNode['type'],
-  patch: (data: SavedNode['data']) => SavedNode['data']
-): void {
-  backgroundSaves = backgroundSaves
-    .then(async () => {
-      const ws = await api().workspace.load(workspaceId)
-      const node = ws?.nodes.find((n) => n.id === nodeId && n.type === type)
-      if (!ws || !node) return
-      node.data = patch(node.data)
-      await api().workspace.save(workspaceId, ws)
-    })
-    .catch((err: unknown) => api().log.error(`Falha ao salvar em segundo plano: ${String(err)}`))
+// Projeto sendo aberto agora: o que chegar para ele espera a tela ter o conteúdo
+let opening: Promise<void> | undefined
+
+async function whenOpen(workspaceId: string, run: () => void): Promise<void> {
+  await opening
+  if (workspaceId === useWorkspace.getState().workspaceId) run()
 }
 
-async function openWorkspace(meta: WorkspaceMeta, arrival?: TravelKind): Promise<void> {
-  const ws = await api().workspace.load(meta.id)
-  if (arrival) travel(arrival, meta.name)
+function openWorkspace(meta: WorkspaceMeta): Promise<void> {
+  const run = loadIntoScreen(meta)
+  const settled = run.catch(() => undefined).then(() => {
+    if (opening === settled) opening = undefined
+  })
+  opening = settled
+  return run
+}
+
+async function loadIntoScreen(meta: WorkspaceMeta): Promise<void> {
+  const [ws, activity] = await Promise.all([api().workspace.load(meta.id), api().bus.activity(meta.id)])
   useWorkspace.getState().hydrate(meta.id, ws, meta.name)
+  useWorkspace.setState({ activity })
   pushTopology()
 }
 
@@ -257,18 +220,14 @@ export async function restoreBackup(name: string): Promise<void> {
 }
 
 // Os terminais do workspace anterior continuam rodando em segundo plano.
-export async function switchWorkspace(id: string, arrival?: TravelKind): Promise<void> {
-  // Sai da espera do início antes de fechar a tela inicial (senão abriria o workspace pendente)
+export async function switchWorkspace(id: string): Promise<void> {
   if (useWorkspace.getState().pendingWorkspace) useWorkspace.setState({ pendingWorkspace: null })
   const s = useWorkspace.getState()
-  s.setDashboardOpen(false)
   if (id === s.workspaceId) return
   saveNow()
   const meta = s.workspaces.find((w) => w.id === id)
   if (!meta) return
-  // Entrar num andar sobe; voltar dele desce. A visão em 3D já tem o próprio movimento.
-  const direction = s.floorsOverviewOpen ? undefined : meta.floor ? 'up' : s.floor ? 'down' : undefined
-  await openWorkspace(meta, arrival ?? direction)
+  await openWorkspace(meta)
 }
 
 export async function openExecution(workspaceId: string, location: ExecutionLocation): Promise<void> {
@@ -337,7 +296,7 @@ export async function finishLanding(id: string, baseId: string): Promise<string[
   const s = useWorkspace.getState()
   const target = s.workspaces.find((w) => w.id === baseId) ?? s.workspaces.find((w) => w.id !== id)
   if (!target) return []
-  await switchWorkspace(target.id, 'land')
+  await switchWorkspace(target.id)
   const failures = await api().floor.finish(id)
   await refreshList()
   return failures
@@ -388,11 +347,8 @@ export async function startCrossReview(repos: FloorRepoStatus[]): Promise<string
   const prompt = t('agenttext.crossReview.prompt', { branch: s.floor.branch, parts: parts.join('; ') })
   // O papel padrão pelo id (o nome pode estar traduzido); o nome continua valendo para papéis antigos
   const reviewer = s.roles.find((r) => r.id === 'revisor') ?? s.roles.find((r) => r.name.toLowerCase() === 'revisor')
-  const { x, y, zoom } = s.viewport
-  const center = { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom }
-  const id = s.addTerminal({ title: t('panels.reviewTitle', { agent: AGENT_LABELS[kind] }), kind, cwd: repos[0].path, roleId: reviewer?.id, center })
+  const id = s.addTerminal({ title: t('panels.reviewTitle', { agent: AGENT_LABELS[kind] }), kind, cwd: repos[0].path, roleId: reviewer?.id })
   setPendingPrompt(id, prompt)
-  s.setDashboardOpen(false)
   return id
 }
 

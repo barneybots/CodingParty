@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-Agents connected on the canvas exchange messages through the `spacepart` CLI (also available as `codingparty`) and the
+Agents that can reach each other (see [Teams and runs](guide/teams-and-runs.md)) exchange messages through the `spacepart` CLI (also available as `codingparty`) and the
 `spacepart_*` MCP tools. This guide covers the commands and how each agent receives its instructions.
 
 ## The `spacepart` CLI
@@ -12,19 +12,19 @@ Portuguese ones (`tarefa`, `gerar`, `esperar`...) still work. Some flags exist o
 `--tentativa`, `--quadro`, `--modelo`, `--negativo`, `--tamanho`, `--passos`): type them as shown.
 
 ```
-spacepart whoami                       your name and role on the canvas
-spacepart list                         terminals, notes and portals connected to you
-spacepart send <name> "<message>"      sends to a connected terminal
-spacepart send all "<message>"         sends to every connected terminal
-spacepart notes                        reads the connected notes
-spacepart note "<text>" [--to <note>]  writes to the connected note
+spacepart whoami                       your name and role
+spacepart list                         agents, notes and pages available to you
+spacepart send <name> "<message>"      sends to one agent
+spacepart send all "<message>"         sends to every agent you can reach
+spacepart notes                        reads the notes available to you
+spacepart note "<text>" [--to <note>]  writes to a note
 spacepart portal <portal> read         page text and numbered elements
 spacepart portal <portal> click <no. or text>
 spacepart portal <portal> type <no. or text> "<text>"
 spacepart portal <portal> key <Enter | Tab | Esc | ...>
 spacepart portal <portal> open <address>
 spacepart portal <portal> screenshot   saves a screenshot and shows the path
-spacepart tasks                        connected board: stages, owners and tasks
+spacepart tasks                        your board: stages, owners and tasks
 spacepart task new "<title>" [--detalhe "<text>"] [--etapa <stage>]
 spacepart task accept <no.> --tentativa <id>   confirms the stage you received
 spacepart plan <request-id> --file <plan.json>  proposes the requested plan (JSON array of tasks)
@@ -35,12 +35,12 @@ spacepart task move <no.> <stage>
 spacepart task assign <no.> <agent>
 spacepart task show <no.>              details and history
                                        (use --tentativa <id> on replies, --quadro <name> with more than one board)
-spacepart band "<name>" <agent> <agent>   groups agents connected to you into a band
+spacepart band "<name>" <agent> <agent>   groups agents into a band
 spacepart agent new <kind> "<task>" [--name N] [--role R] [--cwd F]
-                                       creates an agent next to you, connected to you (you command it), already on the task
+                                       creates an agent in your team (you command it), already on the task
 spacepart wait <name> [--max s]        waits for it to finish its turn or ask for an answer; shows the end of its screen
                                        (default 600 s, max 1800)
-spacepart read <name> [--lines n]      state and last lines of a connected agent's screen
+spacepart read <name> [--lines n]      state and last lines of an agent's screen
 spacepart stop <name>                  stops an agent you created or command
 spacepart generate <generator> "<prompt>" [--modelo anime|realistic|<file>] [--negativo "<text>"]
                    [--tamanho 512x768] [--seed <no.>] [--passos <no.>]
@@ -57,18 +57,18 @@ tools: `spacepart_whoami`, `spacepart_list`, `spacepart_send`, `spacepart_read_n
 `spacepart_portal`, `spacepart_tasks`, `spacepart_task_create`, `spacepart_task_accept`, `spacepart_task_done`,
 `spacepart_task_failed`, `spacepart_task_move` (with `assignTo`, it hands the task to another agent),
 `spacepart_band` and `spacepart_generate_image`. For planning there are `spacepart_plan_propose` (the MCP version of
-`spacepart plan`) and `spacepart_execution_progress` (progress of the connected boards and of the plans this Brain
+`spacepart plan`) and `spacepart_execution_progress` (progress of your boards and of the plans this Brain
 prepared). For an agent that leads others: `spacepart_start_agent`, `spacepart_wait_agent`, `spacepart_read_agent`
 and `spacepart_stop_agent`.
 
 **Agents that lead agents:** with `agent new`, a lead (the Brain, for example) builds its own team: the new agent
-appears next to it on the canvas, with a command link, and starts on the task right away. Claude Code and OpenCode
+joins its team, under its command, and starts on the task right away. Claude Code and OpenCode
 get the task at launch (`claude -- "<task>"`, `opencode --prompt`) and send it when they finish loading; Codex also
 gets it as a launch argument (see below). For the other agents, or when the task is too long for the command line
 or has double quotes, backticks or line breaks (which PowerShell does not pass correctly), the task is typed in once
 the agent's screen settles. Then `wait` returns when the agent finishes its turn
 or asks for an answer, with the end of its screen (the app keeps a copy of the screen with `@xterm/headless`). Rules:
-the workspace must be open; at most 8 started agents running per lead; you can only stop agents you created or
+the project must be open; at most 8 started agents running per lead; you can only stop agents you created or
 command; permissions and questions from the new agent are still answered by the person, in its terminal.
 
 ## How each agent receives its instructions
@@ -86,7 +86,7 @@ command; permissions and questions from the new agent are still answered by the 
   `--no-daemon`. The setup was checked with CLI 0.167.0. To test the flow without using the model, run
   `node --test tests/codex-integration.test.mjs`.
 - **Freebuff, ZCode and remote agents:** the instructions go with the first message the agent receives through
-  CodingParty (from another agent or from the Composer). Nothing is typed on its own: the agent may be on a login
+  CodingParty (from another agent or from the line). Nothing is typed on its own: the agent may be on a login
   screen, where an Enter would do something else.
 - **Roles in agents without the `spacepart_*` tools** (Freebuff, ZCode, Kilo, Qwen Code, Kimi Code, Pi, Grok Build and
   Antigravity): they talk, delegate and create tasks with the `spacepart` command. In a "coordinates only" role (such
@@ -97,11 +97,9 @@ command; permissions and questions from the new agent are still answered by the 
 - **Agent not installed:** the terminal shows how to install it. CodingParty runs the agent's executable directly
   (not the npm `.ps1` shim, which PowerShell blocks) and also looks in `%USERPROFILE%\.local\bin` and
   `%APPDATA%\npm`.
-- **When the app reopens:** each Claude Code and OpenCode agent resumes its own conversation (the app stores each
-  terminal's conversation ID, so several agents in the same folder do not get mixed up; for OpenCode, the CodingParty
-  plugin records the ID and the app passes `--session <id>` on reopen). An OpenCode agent with no recorded
-  conversation, Freebuff and ZCode (`--continue`) resume the folder's last conversation when they are the only agent of
-  that type in it. New or restarted terminals start fresh. You can turn this off in Settings (*Resume conversations on
+- **When the app reopens:** each Claude Code, Codex and OpenCode agent resumes its own conversation (the app stores
+  each terminal's conversation, so several agents in the same folder do not get mixed up). The others (`--continue`)
+  resume the folder's last conversation when they already talked there and are the only agent of that type in it. New or restarted terminals start fresh. You can turn this off in Settings (*Resume conversations on
   reopen*).
 - **Environment variables:** markers from a Claude Code session that launched CodingParty are not passed to the
   terminals (they would make the agents think they are "child sessions"). Variables you set in Windows are passed

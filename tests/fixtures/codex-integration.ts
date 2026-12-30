@@ -32,6 +32,8 @@ test('Codex starts with a literal folder, full task, and per-terminal MCP identi
     assert.ok(args.includes('developer_instructions="Instruções completas"'))
     assert.ok(args.includes('mcp_servers.spacepart.env={ "ELECTRON_RUN_AS_NODE" = "1", "SPACEPART_BUS" = "current-pipe", "SPACEPART_TOKEN" = "current-token", "SPACEPART_TERMINAL_ID" = "child" }'))
     assert.ok(args.includes('shell_environment_policy.set.SPACEPART_TERMINAL_ID="child"'))
+    const again = launchArguments({ ...config, session: 'conversa-1' })
+    assert.deepEqual([again[0], again.at(-3), again.at(-2), again.at(-1)], ['resume', 'conversa-1', '--', task])
     assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'))
     assert.ok(launchArguments({ ...config, bypass: true }).includes('--dangerously-bypass-approvals-and-sandbox'))
     writeFileSync(taskFile, 'linha completa\n'.repeat(4000), 'utf8')
@@ -60,13 +62,13 @@ test('Codex initial tasks bypass TUI paste, and later messages serialize paste a
     baseEnv: {}, env: { SPACEPART_BUS: 'current-pipe' }, signalCmd: '',
     agentInstructions: 'briefing', remoteInstructions: '', findRole: () => undefined,
     findExecutable: () => 'codex.cmd', getPrefs: () => ({ resumeConversations: true }),
-    tokenFor: (id) => 'token-' + id,
+    trust: { has: () => false, prepare: () => [] }, tokenFor: (id) => 'token-' + id,
     codexLaunchFor(...args) {
       launches.push(args)
       return { file: 'runner.exe', args: ['codex-launch.cjs', 'request.json'], env: { ELECTRON_RUN_AS_NODE: '1' } }
     }
   }
-  const manager = new PtyManager(ctx, { data() {}, status() {}, exit() {} })
+  const manager = new PtyManager(ctx, { output() {}, status() {}, exit() {} }, (...args) => globalThis.cpMockPtySpawn(...args))
   const task = 'Tarefa "completa"\nsegunda linha'
   manager.spawn({ id: 'child', workspaceId: 'ws', kind: 'codex', cwd: 'C:\\Projeto com espaço', prompt: task, cols: 90, rows: 30 })
   assert.equal(launches[0][2], 'C:\\Projeto com espaço')
@@ -101,6 +103,52 @@ test('Codex initial tasks bypass TUI paste, and later messages serialize paste a
   manager.kill('child')
   assert.equal(await interrupted, false)
   delete globalThis.cpMockPtySpawn
+})
+
+test('reabrir volta para a conversa: a exata no Codex, a última da pasta nos outros', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'codingparty-retomar-'))
+  const uuid = '01a24f67-a397-7f23-867c-0e6f0269ffab'
+  const file = join(root, `rollout-2026-12-07T04-28-42-${uuid}.jsonl`)
+  writeFileSync(file, '')
+  const store = (entries = {}) => ({ get: (id) => entries[id], set: (id, value) => { entries[id] = value } })
+  const opened = []
+  const sessions = []
+  const ctx = {
+    baseEnv: {}, env: {}, signalCmd: '', agentInstructions: 'x', remoteInstructions: '', findRole: () => undefined,
+    findExecutable: (name) => `${name}.exe`, getPrefs: () => ({ resumeConversations: true }), trust: { has: () => false, prepare: () => [] }, tokenFor: () => 't',
+    codexSessions: store({ c1: file, c2: join(root, 'apagada.jsonl') }), folderTalks: store(),
+    codexLaunchFor: (...args) => { sessions.push(args[7]); return { file: 'codex.exe', args: [], env: {} } }
+  }
+  const manager = new PtyManager(ctx, { output() {}, status() {}, exit() {} }, (command, args) => {
+    opened.push(args.join(' '))
+    return { write() {}, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), kill() {}, resize() {} }
+  })
+  const open = (id, kind, resume = true, cwd = root) => manager.spawn({ id, workspaceId: 'ws', kind, cwd, resume, cols: 80, rows: 24 })
+  try {
+    open('c1', 'codex'); open('c2', 'codex')
+    manager.kill('c1'); open('c1', 'codex', false)
+    assert.deepEqual(sessions, [uuid, undefined, undefined])
+    for (const kind of ['pi', 'grok', 'agy', 'kilo', 'qwen', 'kimi']) {
+      const id = `a-${kind}`
+      // Nunca conversou: abre do zero, para não dar erro
+      open(id, kind)
+      assert.doesNotMatch(opened.at(-1), /--continue/, kind)
+      manager.userWrite(id, 'oi'); manager.userWrite(id, '\r'); manager.kill(id)
+      open(id, kind)
+      assert.match(opened.at(-1), /--continue/, kind)
+      manager.kill(id); open(id, kind, false)
+      assert.doesNotMatch(opened.at(-1), /--continue/, kind)
+    }
+    // Dois iguais na mesma pasta: reabrir sozinho traria a conversa errada
+    const resumes = () => Object.fromEntries(manager.launched('ws').map((one) => [one.id, one.resumes]))
+    assert.equal(resumes()['a-pi'], true)
+    open('b-pi', 'pi')
+    assert.equal(resumes()['a-pi'], false)
+    assert.equal(resumes()['b-pi'], true)
+  } finally {
+    for (const { id } of manager.launched('ws')) manager.kill(id)
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('the bus reports failed sends, preserves reply authorization, and validates terminal registration', async () => {

@@ -63,7 +63,8 @@ function toml(value) {
 }
 
 function launchArguments(config) {
-  const args = ['--no-daemon', '--cd', config.cwd, '--no-alt-screen']
+  // session: volta para uma conversa já começada
+  const args = [...(config.session ? ['resume'] : []), '--no-daemon', '--cd', config.cwd, '--no-alt-screen']
   const override = (key, value) => args.push('-c', key + '=' + toml(value))
   const L = text(config.lang)
   const instructions = readFileSync(config.instructionsFile, 'utf8')
@@ -75,8 +76,11 @@ function launchArguments(config) {
   }
   override('mcp_servers.spacepart.enabled', true)
   for (const [key, value] of Object.entries(config.shellEnv)) override('shell_environment_policy.set.' + key, value)
+  // Só para esta abertura: a configuração da pessoa fica como está
+  if (config.trusted) override('projects', { [config.cwd]: { trust_level: 'trusted' } })
   if (config.notify) args.push('-c', config.notify)
   if (config.bypass) args.push('--dangerously-bypass-approvals-and-sandbox')
+  if (config.session) args.push(config.session)
   if (config.taskFile) {
     const task = readFileSync(config.taskFile, 'utf8')
     const size = args.join(' ').length + task.length

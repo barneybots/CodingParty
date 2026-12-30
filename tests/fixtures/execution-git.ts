@@ -104,7 +104,7 @@ test('task worktrees isolate parallel edits and land only the tested combination
     assert.deepEqual(location.terminalFolders, Object.fromEntries([...checkouts].map(([id, value]) => [id, value.cwd])))
     assert.throws(() => bus.executionControl(workspace, boardId, 2, {
       type: 'replace', stage: 'work', attemptId: board().tasks[1].attempt.id, terminalId: 'api'
-    }), /pasta do andar/)
+    }), /pasta da cópia/)
     await pump()
     assert.deepEqual(sent.map((item) => item.id).sort(), ['api', 'front'])
     assert.match(sent.find((item) => item.id === 'front').text, /Branch: spacepart\/tarefa-/)

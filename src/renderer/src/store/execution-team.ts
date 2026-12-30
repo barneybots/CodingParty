@@ -1,8 +1,8 @@
 import { isolatedPlanKeys, validateExecutionPlan } from '@shared/execution-plan'
 import { t } from '@shared/i18n'
 import type { ExecutionLocation, ExecutionRequest, TerminalNodeData } from '@shared/ipc'
-import { applyRolePlan, planRoles } from '../canvas/partituras'
-import { buildTeam, savedTemplate, type TeamItem } from '../canvas/teams'
+import { applyRolePlan, planRoles } from '../teams/partituras'
+import { buildTeam, savedTemplate, type TeamItem } from '../teams/blueprint'
 import type { AutomaticSetup } from '../dialogs/AutomaticPlanFields'
 import { ensureRole, saveNow } from './persistence'
 import { useWorkspace } from './workspace'
@@ -42,8 +42,6 @@ export async function createAutomaticExecution(
   const originalBoard = blueprint.items.find((item) => item.type === 'board')
   const board: TeamItem = {
     key: originalBoard?.key ?? crypto.randomUUID(), type: 'board',
-    x: originalBoard?.x ?? 0, y: originalBoard?.y ?? Math.max(...blueprint.items.map((item) => item.y + item.height)) + 60,
-    width: originalBoard?.width ?? 1060, height: Math.max(originalBoard?.height ?? 0, 460),
     data: {
       title: t('agenttext.execution.planBoard', { title: request.title.trim() }),
       executionBoard: true, tasks: [], nextId: 1,
@@ -58,7 +56,6 @@ export async function createAutomaticExecution(
   const isolated = isolatedPlanKeys(steps)
   const assigned = new Map<string, string>()
   const occupied = new Set(steps.filter((step) => !isolated.has(step.key)).map((step) => step.assignee))
-  const bottom = Math.max(...blueprint.items.map((item) => item.y + item.height))
   for (const [index, step] of steps.entries()) {
     assigned.set(step.key, step.assignee)
     if (!isolated.has(step.key)) continue
@@ -71,8 +68,7 @@ export async function createAutomaticExecution(
     }
     const original = team.members.find((member) => member.key === step.assignee)!
     const key = crypto.randomUUID()
-    blueprint.items.push({ ...template, key, x: (index % 3) * (template.width + 60),
-      y: bottom + 60 + Math.floor(index / 3) * (template.height + 60), data: { ...data, title: t('agenttext.execution.taskTitle', { title: original.title, n: index + 1 }) } })
+    blueprint.items.push({ ...template, key, data: { ...data, title: t('agenttext.execution.taskTitle', { title: original.title, n: index + 1 }) } })
     const links = templateLinks.filter(([a, b]) => a === template.key || b === template.key)
     for (const [a, b, edge] of links) blueprint.links.push([a === template.key ? key : a, b === template.key ? key : b, edge])
     assigned.set(step.key, key)
@@ -83,8 +79,8 @@ export async function createAutomaticExecution(
     if (!linked) blueprint.links.push([board.key, member, { readOnly: true }])
   }
 
-  const { x, y, zoom } = state.viewport
-  const { groupId, ids } = state.addTeam(blueprint, { x: (window.innerWidth / 2 - x) / zoom, y: (window.innerHeight / 2 - y) / zoom })
+  const { teamId, ids } = state.addTeam(blueprint)
+  const created = [...ids.values(), ...(teamId ? [teamId] : [])]
   const updated = useWorkspace.getState()
   let location: ExecutionLocation
   try {
@@ -94,7 +90,7 @@ export async function createAutomaticExecution(
     }, updated.toFile(), updated.topology())
   } catch (error) {
     if (useWorkspace.getState().workspaceId === workspaceId) {
-      updated.removeNodes([groupId, ...ids.values()])
+      updated.removeNodes(created)
       saveNow()
     }
     throw error
@@ -103,7 +99,7 @@ export async function createAutomaticExecution(
     if (location.boardId === ids.get(board.key)) {
       if (location.terminalFolders) updated.setTerminalFolders(location.terminalFolders)
       updated.setUnloaded(assignees.map((id) => ids.get(id)!), false)
-    } else updated.removeNodes([groupId, ...ids.values()])
+    } else updated.removeNodes(created)
     saveNow()
   }
   return location

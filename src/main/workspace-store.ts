@@ -3,14 +3,22 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
-import type { BoardNodeData, BoardUpdate, WorkspaceBackup, WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
+import type { BoardNodeData, BoardUpdate, MigrationReport, WorkspaceBackup, WorkspaceFile, WorkspaceMeta } from '@shared/ipc'
+import { parseProject, toProject } from '@shared/project-file'
+import { oldData } from './beta'
+import { markMigrationSeen, migrateProjects, readMigration } from './project-migration'
 import { getCurrentWorkspaceId, setCurrentWorkspaceId } from './app-settings'
 import { t } from '@shared/i18n'
 
-// Um arquivo JSON por workspace em %APPDATA%\CodingParty\workspaces\<id>.json.
-// O workspace aberto por último fica em settings.json.
+// Um arquivo JSON por projeto em %APPDATA%\CodingParty\projetos\<id>.json (formato em
+// shared/project-file.ts). O projeto aberto por último fica em settings.json. A pasta workspaces\,
+// da versão 1.x, é só lida, uma vez (project-migration.ts).
 
-const dir = (): string => join(app.getPath('userData'), 'workspaces')
+const dir = (): string => join(app.getPath('userData'), 'projetos')
+export const activityDir = (): string => join(dir(), 'atividade')
+export const migrateFromCanvas = (): MigrationReport | undefined => migrateProjects(join(oldData(), 'workspaces'), dir())
+export const migration = (): MigrationReport | null => readMigration(dir())
+export const migrationSeen = (): void => markMigrationSeen(dir())
 const fileFor = (id: string): string => join(dir(), `${id}.json`)
 const progressDir = (): string => join(dir(), 'progresso')
 const progressFile = (id: string): string => join(progressDir(), `${id}.json`)
@@ -64,14 +72,31 @@ function readJson<T>(file: string): T {
   return JSON.parse(readFileSync(file, 'utf8').replace(/^﻿/, '')) as T
 }
 
+const readProject = (file: string): WorkspaceFile => parseProject(readJson(file))
+const write = (id: string, ws: WorkspaceFile): string => JSON.stringify(toProject(withBoardProgress(id, ws)), null, 2)
+
+// O que ainda não chegou ao disco (na fila ou sendo gravado agora) é mais novo do que o arquivo
+function unsaved(id: string): WorkspaceFile | undefined {
+  const inFlight = writing.get(id)
+  return queued.get(id)?.ws ?? (inFlight && !stale(id, inFlight.seq) ? inFlight.ws : undefined)
+}
+
+// A versão mais nova do projeto, gravada ou não
+export function latestWorkspace(id: string): WorkspaceFile | null {
+  assertId(id)
+  const pending = unsaved(id)
+  return pending ? withBoardProgress(id, pending) : peekWorkspace(id)
+}
+
 export function loadWorkspace(id: string): WorkspaceFile | null {
   assertId(id)
+  const pending = unsaved(id)
+  if (pending) return withBoardProgress(id, pending)
   const file = fileFor(id)
   if (!existsSync(file)) return null
   let data: WorkspaceFile
   try {
-    data = readJson<WorkspaceFile>(file)
-    if (data.version !== 1) throw new Error(`versão desconhecida: ${data.version}`)
+    data = readProject(file)
   } catch (err) {
     // Guarda o arquivo ilegível (com outra extensão, para não aparecer na lista)
     // antes que o salvamento automático grave por cima.
@@ -87,7 +112,7 @@ export function loadWorkspace(id: string): WorkspaceFile | null {
 export function peekWorkspace(id: string): WorkspaceFile | null {
   assertId(id)
   try {
-    return withBoardProgress(id, readJson<WorkspaceFile>(fileFor(id)))
+    return withBoardProgress(id, readProject(fileFor(id)))
   } catch {
     return null
   }
@@ -141,7 +166,7 @@ async function writeAtomic(id: string, ws: WorkspaceFile, seq: number): Promise<
   await mkdir(dir(), { recursive: true })
   backupOncePerDay(id)
   const tmp = `${fileFor(id)}.${seq}.tmp`
-  await writeFile(tmp, JSON.stringify(withBoardProgress(id, ws), null, 2), 'utf8')
+  await writeFile(tmp, write(id, ws), 'utf8')
   try {
     for (let attempt = 0; ; attempt++) {
       // Uma gravação mais nova (a do fechamento do app) já foi para o disco
@@ -169,7 +194,7 @@ export function saveWorkspaceSync(id: string, ws: WorkspaceFile): void {
   queued.delete(id)
   backupOncePerDay(id)
   const tmp = `${fileFor(id)}.${seq}.tmp`
-  writeFileSync(tmp, JSON.stringify(withBoardProgress(id, ws), null, 2), 'utf8')
+  writeFileSync(tmp, write(id, ws), 'utf8')
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -196,8 +221,7 @@ export function withUnloadedTerminals(ws: WorkspaceFile, terminals?: ReadonlySet
 }
 
 export function pauseWorkspaceTerminals(id: string, terminals: ReadonlySet<string>): void {
-  const inFlight = writing.get(id)
-  const ws = queued.get(id)?.ws ?? (inFlight && !stale(id, inFlight.seq) ? inFlight.ws : peekWorkspace(id))
+  const ws = latestWorkspace(id)
   if (ws) saveWorkspaceSync(id, withUnloadedTerminals(ws, terminals))
 }
 
@@ -249,7 +273,7 @@ export function listBackups(id: string): WorkspaceBackup[] {
       const stat = statSync(join(backupDir(id), f))
       let nodes = 0
       try {
-        nodes = readJson<WorkspaceFile>(join(backupDir(id), f)).nodes.length
+        nodes = readProject(join(backupDir(id), f)).nodes.length
       } catch {
         // cópia ilegível: aparece sem a contagem
       }
@@ -262,12 +286,11 @@ export function listBackups(id: string): WorkspaceBackup[] {
 export function restoreBackup(id: string, name: string): WorkspaceFile {
   assertId(id)
   if (!/^(\d{4}-\d{2}-\d{2}|antes-de-voltar)$/.test(name)) throw new Error(t('backend.ws.invalidBackup', { name }))
-  const data = readJson<WorkspaceFile>(join(backupDir(id), `${name}.json`))
-  if (data.version !== 1) throw new Error(t('backend.ws.unknownVersion', { version: String(data.version) }))
+  const data = readProject(join(backupDir(id), `${name}.json`))
   if (existsSync(fileFor(id))) {
     mkdirSync(backupDir(id), { recursive: true })
-    const current = withBoardProgress(id, readJson<WorkspaceFile>(fileFor(id)))
-    writeFileSync(join(backupDir(id), `${BEFORE_RESTORE}.json`), JSON.stringify(current, null, 2), 'utf8')
+    const current = withBoardProgress(id, readProject(fileFor(id)))
+    writeFileSync(join(backupDir(id), `${BEFORE_RESTORE}.json`), JSON.stringify(toProject(current), null, 2), 'utf8')
   }
   const progress: Record<string, BoardProgress> = Object.create(null)
   for (const node of data.nodes) {
@@ -294,17 +317,16 @@ export function listWorkspaces(): WorkspaceMeta[] {
       let name = id
       let floor = false
       try {
-        const ws = readJson<WorkspaceFile>(file)
-        name = ws.name || id
-        floor = Boolean(ws.floor)
+        const project = readJson<{ name?: string; copy?: unknown }>(file)
+        name = project.name || id
+        floor = Boolean(project.copy)
       } catch {
         // arquivo ilegível: aparece com o id; ao abrir, vira backup
       }
-      const { birthtimeMs, mtimeMs } = statSync(file)
-      return { id, name, floor, created: birthtimeMs, modified: mtimeMs }
+      return { id, name, floor, modified: statSync(file).mtimeMs }
     })
     .filter((w) => VALID_ID.test(w.id))
-    .sort((a, b) => a.created - b.created)
+    .sort((a, b) => b.modified - a.modified)
     .map(({ id, name, floor, modified }) => ({ id, name, modified, ...(floor ? { floor } : {}) }))
 }
 

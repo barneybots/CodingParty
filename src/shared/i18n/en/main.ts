@@ -2,15 +2,6 @@ import type pt from '../pt/main'
 
 // Textos em inglês: as mesmas chaves de pt/main.ts (se faltar uma, o typecheck acusa)
 export default {
-  // Tela de carregamento
-  'main.splash.tagline': 'Your team of AI agents, all together on one canvas',
-  'main.splash.starting': 'Starting…',
-  'main.splash.by': 'by {name} · {site}',
-  'main.splash.checkingUpdates': 'Checking for updates…',
-  'main.splash.preparingTerminals': 'Getting the terminals ready…',
-  'main.splash.openingWindow': 'Opening the window…',
-  'main.splash.loadingWorkspace': 'Loading your workspace…',
-
   // Tela de atualização
   'main.update.windowTitle': 'CodingParty update',
   'main.update.empty': 'Improvements and fixes.',
@@ -61,14 +52,17 @@ export default {
 
   // Diálogos e erros mostrados na interface
   'main.pickFolder.title': 'Agent folder',
+  'main.makeFolder.badName': 'That name does not work for a folder. Try another one.',
+  'main.makeFolder.exists': 'There is already a folder at {path}.',
   'main.error.deliveryChanged': 'The delivery changed. Open the list again.',
   'main.error.deliveryReviewed': 'The delivery was already reviewed or replaced.',
-  'main.error.notFloor': "This workspace isn't a floor.",
-  'main.error.terminalNotOnCanvas': 'The terminal needs to be on the canvas before it starts.',
+  'main.error.notFloor': 'This project is not an isolated copy.',
+  'main.error.terminalNotOnCanvas': 'The agent needs to be in the project before it starts.',
   'main.error.terminalNotRegistered': "The terminal hasn't been registered in this project yet.",
   'main.error.executionUnavailable': "The run's project or board isn't available.",
   'main.error.executionPreparing': 'This run is already being prepared.',
   'main.error.executionClosed': "The run's project was closed.",
+  'main.migration.failed': "I couldn't bring over your projects from the previous version. Nothing was changed: the files are still in the workspaces folder. Close the app and open it again; if it keeps happening, use the previous version.\n\n{error}",
   'main.error.planUnavailable': "The plan's project isn't available.",
   'main.error.raceAgents': 'Choose 2 to 4 agents.',
   'main.error.raceTask': 'Write the task.',

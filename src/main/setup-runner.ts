@@ -3,7 +3,7 @@ import { SETUP_AGENTS, SETUP_TOOLS, type SetupItemId, type SetupRunEvent } from 
 import { stopChildTree } from './stop-child'
 import { t } from '@shared/i18n'
 
-// Instala ou atualiza um agente (ou o Node.js e o Git) fora do canvas: o comando roda aqui, sem
+// Instala ou atualiza um agente (ou o Node.js e o Git) sem abrir um terminal: o comando roda aqui, sem
 // terminal e sem workspace, e a saída vai para a janela de instalação da interface. A interface só
 // diz qual item e o que fazer; o comando vem do catálogo (nada digitado chega a ser executado).
 // Roda no PowerShell com -ExecutionPolicy Bypass só neste processo, e o npm pelo npm.cmd: o atalho

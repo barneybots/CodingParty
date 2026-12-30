@@ -12,11 +12,12 @@ export function LandDialog(): React.JSX.Element | null {
 
 const errorText = (err: unknown): string => String(err).replace(/^.*Error: /, '')
 
-// Aterrissar o andar: mostra o que entra em cada repositório e junta na branch aberta nele. Só
-// entra o que tem commit; com conflito ou mudança sem commit no original, nada é forçado.
+// Juntar a cópia ao original: mostra o que entra em cada repositório, salva (commit) o que ainda
+// não estava salvo e junta na branch aberta nele. Com conflito ou mudança sem commit no original,
+// nada é forçado.
 function LandForm(): React.JSX.Element {
   const { t, tn } = useT()
-  // O andar de quando a janela abriu: aterrissar troca o workspace aberto antes de ela fechar
+  // A cópia de quando a janela abriu: juntar troca o projeto aberto antes de ela fechar
   const [{ workspaceId, name, floor }] = useState(() => useWorkspace.getState())
   const race = floor?.race
   const [dropOthers, setDropOthers] = useState(true)
@@ -32,9 +33,12 @@ function LandForm(): React.JSX.Element {
   const load = useCallback(async () => {
     setError(null)
     try {
-      setPreview(await window.spacepart.floor.preview(workspaceId))
+      const next = await window.spacepart.floor.preview(workspaceId)
+      setPreview(next)
+      return next
     } catch (err) {
       setError(errorText(err))
+      return null
     }
   }, [workspaceId])
 
@@ -44,26 +48,23 @@ function LandForm(): React.JSX.Element {
 
   const repos = preview?.repos ?? []
   const dirty = repos.some((r) => r.dirty.length > 0)
-  const blocked = repos.some((r) => r.error || r.targetDirty || r.conflicts.length > 0)
-  const nothing = repos.every((r) => r.commits.length === 0)
-
-  const commit = async (): Promise<void> => {
-    if (!message.trim()) return
-    setBusy(true)
-    setError(null)
-    const failures = await window.spacepart.floor.commit(workspaceId, message.trim()).catch((err: unknown) => [errorText(err)])
-    if (failures.length) setError(failures.join('\n'))
-    await load()
-    setBusy(false)
-  }
+  const stuck = (found: LandPreview['repos']): boolean => found.some((r) => r.error || r.targetDirty || r.conflicts.length > 0)
+  const nothing = repos.every((r) => r.commits.length === 0 && r.dirty.length === 0)
 
   const land = async (): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
+      if (dirty) {
+        const failures = await window.spacepart.floor.commit(workspaceId, message.trim())
+        // O que acabou de ser salvo pode bater com o original: confere de novo antes de juntar
+        const now = await load()
+        if (failures.length) setError(failures.join('\n'))
+        if (failures.length || !now || stuck(now.repos)) return setBusy(false)
+      }
       const landed = await window.spacepart.floor.land(workspaceId)
       setResult(landed)
-      // Vencedor da corrida: os outros andares dela saem (worktrees e branches)
+      // Vencedora da corrida: as outras cópias saem (pastas e branches)
       if (!landed.failures.length && race && dropOthers) {
         const failures = await discardRace(race.id, workspaceId)
         if (failures.length) landed.failures.push(...failures)
@@ -122,15 +123,10 @@ function LandForm(): React.JSX.Element {
         ))}
 
         {dirty && (
-          <div className="field">
+          <label className="field">
             <span className="field__label">{t('execution.land.commitRest')}</span>
-            <div className="input-row">
-              <input className="input" value={message} onChange={(e) => setMessage(e.target.value)} />
-              <button className="button" disabled={busy || !message.trim()} onClick={() => void commit()}>
-                {t('execution.land.commit')}
-              </button>
-            </div>
-          </div>
+            <input className="input" value={message} onChange={(e) => setMessage(e.target.value)} />
+          </label>
         )}
 
         <label className="toggle">
@@ -161,7 +157,7 @@ function LandForm(): React.JSX.Element {
             {result ? t('common.close') : t('common.cancel')}
           </button>
           {!result && (
-            <button type="button" className="button button--primary" disabled={busy || !preview || blocked || nothing} onClick={() => void land()}>
+            <button type="button" className="button button--primary" disabled={busy || !preview || stuck(repos) || nothing || (dirty && !message.trim())} onClick={() => void land()}>
               {busy ? t('execution.land.landing') : t('execution.land.land')}
             </button>
           )}

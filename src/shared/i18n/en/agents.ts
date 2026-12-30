@@ -5,61 +5,22 @@ export default {
   // Comuns da área
   'agents.name': 'Name',
   'agents.delete': 'Delete',
-  'agents.noRole': 'No role',
   'agents.homeFolder': "User's home folder",
 
-  // Aviso de "só coordena" nos agentes em que ele é só instrução (canvas/roleSupport.ts)
+  // Aviso de "só coordena" nos agentes em que ele é só instrução (teams/roleSupport.ts)
   'agents.coordinatorNote.codex':
     'In Codex, "coordinates only" is just an instruction: it coordinates through the spacepart_* tools, but the app does not block it from running commands. For a real lock, use Claude Code or OpenCode.',
   'agents.coordinatorNote.other':
     'In this agent, "coordinates only" is just an instruction: it coordinates and proposes plans through the spacepart command (the only command the role allows). For a real lock, use Claude Code or OpenCode.',
 
-  // Novo agente
-  'agents.new.title': 'New agent',
-  'agents.new.nameHint': 'This is the name other agents will use to reach it in the CLI.',
-  'agents.new.type': 'Type',
-  'agents.new.model': 'Model',
-  'agents.new.role': 'Role',
-  'agents.new.whereRuns': 'Runs on',
-  'agents.new.wslHint': 'The spacepart command works inside WSL.',
-  'agents.new.remoteHint': "The agent receives messages, but can't use the spacepart command from there (it runs on another machine).",
-  'agents.new.bypassTitle': 'Skip permission prompts (bypass)',
-  'agents.new.bypassHint':
-    "The agent runs commands and edits files without asking ({flags}). Only use it in folders where you're fine with that. CodingParty's safety guard still applies in Claude Code.",
-  'agents.new.folder': 'Folder',
-  'agents.new.remoteFolder': 'Folder on the other side (optional)',
-  'agents.new.remoteFolderPlaceholder': 'e.g. /home/user/project',
-  'agents.new.create': 'Create agent',
-  'agents.new.wslLabel': 'Distribution (optional)',
-  'agents.new.wslPlaceholder': 'the WSL default, or e.g. Ubuntu',
-  'agents.new.sshLabel': 'SSH target',
-  'agents.new.sshPlaceholder': 'user@server',
-  'agents.new.dockerLabel': 'Container',
-  'agents.new.dockerPlaceholder': 'name or ID of a running container',
-
-  // Descrição de cada tipo de agente
-  'agents.kind.claude': "Anthropic's agent (claude command)",
-  'agents.kind.codex': "OpenAI's agent (codex command)",
-  'agents.kind.opencode': 'Open source agent (opencode command)',
-  'agents.kind.freebuff': "Codebuff's free agent (freebuff command)",
-  'agents.kind.zcode': "Z.ai's agent, GLM models (zcode command)",
-  'agents.kind.kilo': 'Kilo CLI, open and multi-provider (kilo command)',
-  'agents.kind.qwen': "Alibaba's agent, Qwen models (qwen command)",
-  'agents.kind.kimi': "Moonshot's agent, Kimi models (kimi command)",
-  'agents.kind.pi': 'Lean, extensible terminal agent (pi command)',
-  'agents.kind.grok': "xAI's agent, Grok models (grok command)",
-  'agents.kind.agy': "Google's Antigravity CLI, successor to Gemini CLI (agy command)",
-  'agents.kind.shell': 'Plain PowerShell, no agent',
-
   // Equipe pronta
   'agents.teams.title': 'Ready-made team',
-  'agents.teams.lead': 'Agents with roles, already linked and inside a group.',
+  'agents.teams.lead': 'Agents with roles, already on a team.',
   'agents.teams.openScore': 'Open score…',
   'agents.teams.step1': 'Choose the team',
   'agents.teams.step2': 'Who plays each role',
   'agents.teams.step3': 'Project folder',
   'agents.teams.extraNote': 'note',
-  'agents.teams.extraPortal': 'portal',
   'agents.teams.extraBoard': 'board',
   'agents.teams.tagScore': 'score',
   'agents.teams.tagSaved': 'saved',
@@ -76,25 +37,6 @@ export default {
   'agents.teams.dupla.description': 'A leader who plans and a programmer who executes.',
   'agents.teams.codigo.name': 'Code team',
   'agents.teams.codigo.description': 'Leader, programmer, reviewer and tester, with a plan note.',
-
-  // Salvar como equipe pronta
-  'agents.saveTeam.title': 'Save as ready-made team',
-  'agents.saveTeam.subtitle':
-    'The team shows up in Ready-made team so you can create it again in one click, in any workspace. It brings along the agents (type, model and role), notes, boards (the flow, without the tasks), portals, image generators (the recipe, without the images) and the links between them.',
-  'agents.saveTeam.nameHint': 'A saved team with the same name gets replaced.',
-  'agents.saveTeam.description': 'Description',
-  'agents.saveTeam.descriptionPlaceholder': 'What this team is for',
-  'agents.saveTeam.saved': 'Saved ✓',
-  'agents.saveTeam.save': 'Save team',
-  'agents.saveTeam.defaultDescription': '{n} agents',
-
-  // Etiquetas de papel e de modelo no terminal
-  'agents.roleChip.restart': 'Restart the agent to apply the new role',
-  'agents.roleChip.change': 'Change role',
-  'agents.roleChip.add': '+ role',
-  'agents.roleChip.manage': 'Manage roles…',
-  'agents.modelChip.restart': 'Restart the agent (↻) to use the new model',
-  'agents.modelChip.title': 'Model: {hint}',
 
   // Papéis
   'agents.roles.title': 'Roles',
@@ -149,14 +91,14 @@ export default {
 
   // Prompts salvos
   'agents.prompts.title': 'Saved prompts',
-  'agents.prompts.subtitleBefore': 'Messages you use all the time. In the Prompt Composer, type',
+  'agents.prompts.subtitleBefore': 'Messages you use often. In the line below, type',
   'agents.prompts.subtitleAfter': 'to pick one.',
   'agents.prompts.onlyIn': 'only in {name}',
-  'agents.prompts.deletedWorkspace': 'a deleted workspace',
-  'agents.prompts.allWorkspaces': 'all workspaces',
+  'agents.prompts.deletedWorkspace': 'a deleted project',
+  'agents.prompts.allWorkspaces': 'all projects',
   'agents.prompts.namePlaceholder': 'e.g. review before committing',
   'agents.prompts.message': 'Message',
-  'agents.prompts.onlyHere': 'Only in this workspace',
+  'agents.prompts.onlyHere': 'Only in this project',
   'agents.prompts.onlyHereHint': 'When off, it shows up in all of them.',
   'agents.prompts.empty': 'No saved prompts yet.',
   'agents.prompts.new': '+ New prompt',
@@ -172,31 +114,14 @@ export default {
   'agents.routines.interval': 'Interval in minutes',
   'agents.routines.prompt': 'Prompt',
   'agents.routines.stepsHint': 'To send in steps, put && alone on a line: each step only goes once the agent finishes the previous one.',
-  'agents.routines.empty': 'No routines in this workspace.',
+  'agents.routines.empty': 'No routines in this project.',
   'agents.routines.paused': 'paused',
   'agents.routines.next': 'next at {time}',
   'agents.routines.runNow': 'Run now',
   'agents.routines.resume': 'Resume',
   'agents.routines.pause': 'Pause',
-  'agents.routines.needAgent': 'Create an agent in this workspace to be able to add a routine.',
+  'agents.routines.needAgent': 'Create an agent in this project to be able to add a routine.',
   'agents.routines.new': '+ New routine',
 
   // Prompt Composer
-  'agents.composer.to': 'To',
-  'agents.composer.groups': 'Groups (all agents inside)',
-  'agents.composer.groupOption': '{name} · {n} agents',
-  'agents.composer.draftSaved': 'draft saved',
-  'agents.composer.close': 'Close (Esc). The draft stays saved.',
-  'agents.composer.placeholder': 'Write to {name}… Use @ to mention agents and notes. Paste images with Ctrl+V.',
-  'agents.composer.foreignSkill': ' (from another agent: goes as "read the file and follow it")',
-  'agents.composer.hintSend': 'send',
-  'agents.composer.hintMention': 'mention',
-  'agents.composer.hintPrompts': 'prompts',
-  'agents.composer.hintSkills': 'skills',
-  'agents.composer.hintClose': 'close',
-  'agents.composer.savingImage': ' · saving image…',
-  'agents.composer.promptName': 'Prompt name (Enter saves)',
-  'agents.composer.saveAsPromptTitle': 'Keep this text as a saved prompt',
-  'agents.composer.saveAsPrompt': 'Save as prompt',
-  'agents.composer.send': 'Send'
 } satisfies Record<keyof typeof pt, string>

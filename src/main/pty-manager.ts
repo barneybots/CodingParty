@@ -1,34 +1,39 @@
-import { spawnSync } from 'node:child_process'
+import { isAsking } from '../core/screen-question'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, watch } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
-import * as pty from 'node-pty'
 import type {
   AgentKind,
   AgentUsage,
-  ChatEntry,
+  ChatSnapshot,
   ClaudeModel,
   Prefs,
+  PtyOutput,
   PtySpawnOptions,
-  PtySpawnResult,
   PtyStatusEvent,
   Role,
   RolePermissions,
   TerminalHost
 } from '@shared/ipc'
 import { BYPASS_FLAGS, SETUP_AGENTS } from '@shared/ipc'
-import { Terminal } from '@xterm/headless'
 import { getLanguage, t } from '@shared/i18n'
+import { AgentScreen } from '../core/agent-screen'
+import { OutputBatch } from '../core/output-batch'
+import type { Disposable, StartProcess, TerminalProcess } from '../core/pty-host-client'
 import { codexNotifyOverride, parseSignal, type AgentSignal } from './agent-signals'
 import { secondBrainBriefing } from './second-brain'
 import { claudeUsage, openCodeUsage } from './usage'
-import { readChat } from './chat'
+import type { RunningAgent } from '../core/permission-switch'
+import { canReadChat, ConversationReader, findCodexSession } from '../core/conversation'
 
 interface Listeners {
   stopped?(id: string): void
-  data(id: string, data: string, offset: number): void
+  // Saída para a janela: só dos terminais que estão à vista
+  output(items: PtyOutput[]): void
   exit(id: string, exitCode: number): void
+  // O processo dos terminais caiu e levou este junto (exit também é chamado)
+  lost?(id: string, workspaceId: string): void
   status(ev: PtyStatusEvent): void
 }
 
@@ -51,18 +56,24 @@ export interface SpawnContext {
   // Escreve a configuração MCP do terminal e devolve o caminho do arquivo
   mcpConfigFor(terminalId: string): string
   codexLaunchFor(id: string, executable: string, cwd: string, instructions: string, prompt: string | undefined,
-    bypass: boolean, notify: string | undefined): { file: string; args: string[]; env: Record<string, string> } | undefined
+    bypass: boolean, notify: string | undefined, session: string | undefined, trusted: boolean): { file: string; args: string[]; env: Record<string, string> } | undefined
+  // Pastas em que a pessoa confia: avisa o agente e devolve as opções dele (ver agent-trust.ts)
+  trust: { has(folder: string): boolean; prepare(kind: AgentKind, folder: string): string[] }
   tokenFor(terminalId: string): string
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
   // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
   openCodeConfigFor(terminalId: string, briefingFile: string, permission?: Record<string, unknown>): string
   // Configuração do Claude Code com o gancho da trava de segurança; devolve o caminho
-  claudeSettingsFor(terminalId: string): string | undefined
+  claudeSettingsFor(terminalId: string, unguarded: boolean): string | undefined
   // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
   claudeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
   // ID da conversa do OpenCode de cada terminal (gravado pelo plugin do CodingParty)
   openCodeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
+  codexSessions: { get(terminalId: string): string | undefined; set(terminalId: string, file: string): void }
+  // Pasta em que cada agente de CONTINUES_FOLDER já conversou: sem conversa nenhuma, pedir para
+  // continuar faria alguns deles nem abrir
+  folderTalks: { get(terminalId: string): string | undefined; set(terminalId: string, cwd: string): void }
   // Caminho do executável (.exe/.cmd) no PATH dos terminais, ou null se não estiver instalado
   findExecutable(name: string): string | null
   findRole(id: string | undefined): Role | undefined
@@ -71,18 +82,35 @@ export interface SpawnContext {
   secondBrain(): { dir: string; entry?: string } | undefined
 }
 
+// Um terminal desenhado na janela. Fora da vista, ele não recebe nada; ao voltar, recebe a tela pronta.
+interface View {
+  token: number
+  visible: boolean
+  // Falta alguma coisa nele: a próxima entrega é a tela inteira
+  missed: boolean
+  preparing: boolean
+  // Enviado e ainda não desenhado
+  unread: number
+}
+
 interface Session {
   agentRunning: boolean
   waiting: boolean
-  proc: pty.IPty
+  // Já recebeu um pedido por aqui
+  talked?: boolean
+  proc: TerminalProcess
   kind: AgentKind
   workspaceId: string
-  disposables: pty.IDisposable[]
+  disposables: Disposable[]
   startedAt: number
-  // Histórico recente da saída, para redesenhar o terminal ao voltar para ele
-  buffer: string
-  // Total de caracteres já emitidos (posição no fluxo de saída)
-  offset: number
+  // Fim da saída crua do OpenCode (o consumo dele é lido dali)
+  tail: string
+  // Já escreveu alguma coisa
+  started: boolean
+  view?: View
+  // Saída que ainda não entrou na cópia da tela; passando do limite, o programa espera
+  pending: number
+  paused: boolean
   lastInputAt: number
   // O que a pessoa digitou e ainda não enviou (contagem aproximada de caracteres) e quando
   // ela apertou a última tecla: mensagens de outros agentes esperam o rascunho ser enviado.
@@ -93,8 +121,8 @@ interface Session {
   // decidir quando ele começa a trabalhar, e o silêncio só vale como reserva (Esc interrompe sem aviso)
   hooked: boolean
   lastSignal?: string
-  // Cópia da tela, para outros agentes lerem (spacepart ler / esperar)
-  screen: Terminal
+  // Cópia da tela com o histórico: outros agentes leem dela e as telas são montadas a partir dela
+  screen: AgentScreen
   state: 'working' | 'idle'
   workStartedAt: number
   idleTimer?: ReturnType<typeof setTimeout>
@@ -107,9 +135,24 @@ interface Session {
   // Pasta e se roda no Windows (para achar a conversa do Claude Code e medir o consumo)
   cwd: string
   local: boolean
+  // Como abriu: sem pedir aprovação, e sem a trava de segurança
+  bypass: boolean
+  unguarded: boolean
+  resumed: boolean
+  // Codex: já achou o arquivo da conversa desta abertura, e quando procurou
+  codexFile?: string
+  codexLookedAt?: number
 }
 
-const BUFFER_LIMIT = 256 * 1024
+const TAIL_LIMIT = 40_000
+const CODEX_LOOK_MS = 2500
+// Uma entrega por quadro para a janela
+const FRAME_MS = 16
+// A janela está atrasada além disto: pula o meio e recebe a tela inteira quando alcançar
+const MAX_UNREAD = 1_000_000
+// Saída acumulada que faz o programa esperar, e quando ele volta
+const PAUSE_AT = 2_000_000
+const RESUME_AT = 200_000
 // Saída logo depois de uma tecla é eco, não trabalho do agente
 const ECHO_WINDOW_MS = 600
 // Silêncio que conta como "parou"
@@ -117,10 +160,10 @@ const IDLE_AFTER_MS = 3000
 // Só avisa se trabalhou pelo menos isso e não está na partida do processo
 const MIN_WORK_MS = 2000
 const STARTUP_GRACE_MS = 8000
+// Linhas guardadas da tela de quem fechou, para dizer o motivo
+const LAST_WORDS = 24
 // Com o estado vindo do próprio agente, silêncio só conta como parada depois disto
 const HOOKED_IDLE_AFTER_MS = 20000
-// Linhas guardadas na cópia da tela
-const SCREEN_SCROLLBACK = 400
 // Intervalo entre colar o texto e apertar Enter: sem ele, alguns agentes tratam
 // texto + Enter como uma colagem e não enviam.
 const ENTER_DELAY_MS = 150
@@ -151,11 +194,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 let cachedShell: string | undefined
 
-function resolveShell(): string {
-  if (cachedShell) return cachedShell
-  const hasPwsh = spawnSync('where', ['pwsh.exe'], { windowsHide: true }).status === 0
-  cachedShell = hasPwsh ? 'pwsh.exe' : 'powershell.exe'
-  return cachedShell
+function resolveShell(ctx: SpawnContext): string {
+  return (cachedShell ??= ctx.findExecutable('pwsh.exe') ? 'pwsh.exe' : 'powershell.exe')
 }
 
 // Aspas simples do PowerShell: só precisa dobrar as aspas internas.
@@ -184,13 +224,10 @@ const AGENT_BINARIES: Record<AgentKind, string | null> = {
   agy: 'agy'
 }
 
-// Flag para continuar a última conversa na pasta (o Claude Code usa o ID da conversa de cada
-// terminal; o Codex não tem uma equivalente simples)
-const RESUME_FLAGS: Partial<Record<AgentKind, string>> = {
-  opencode: '--continue',
-  freebuff: '--continue',
-  zcode: '--continue'
-}
+// Quem só sabe continuar a última conversa da pasta. O Claude Code, o Codex e o OpenCode voltam à
+// conversa de cada terminal.
+const CONTINUES_FOLDER: AgentKind[] = ['freebuff', 'zcode', 'kilo', 'qwen', 'kimi', 'pi', 'grok', 'agy']
+const codexSessionId = (file: string): string | undefined => /([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i.exec(file)?.[1]
 
 // Como instalar cada agente (o mesmo catálogo da janela Primeiros passos)
 function installHint(kind: AgentKind): string | undefined {
@@ -303,11 +340,11 @@ const GUARD_PATTERNS = [
   'rmdir /s *'
 ]
 
-function openCodePermission(role: Role | undefined, ctx: SpawnContext): Record<string, unknown> | undefined {
+function openCodePermission(role: Role | undefined, ctx: SpawnContext, unguarded: boolean): Record<string, unknown> | undefined {
   const perms = effectivePermissions(role, ctx)
   const permission: Record<string, unknown> = {}
   // Primeiro o que pergunta; o que o papel bloqueia vem depois e vale mais
-  const bash: Record<string, string> = ctx.getPrefs().securityGuard ? Object.fromEntries(GUARD_PATTERNS.map((p) => [p, 'ask'])) : {}
+  const bash: Record<string, string> = ctx.getPrefs().securityGuard && !unguarded ? Object.fromEntries(GUARD_PATTERNS.map((p) => [p, 'ask'])) : {}
   if (!perms.admin) for (const p of ADMIN_PATTERNS) bash[p] = 'deny'
   if (!perms.commands) permission.bash = 'deny'
   else if (Object.keys(bash).length) permission.bash = bash
@@ -335,11 +372,16 @@ interface LaunchExtra {
   sharesFolder?: boolean
   // Modo bypass: sem pedir aprovação (BYPASS_FLAGS)
   bypass?: boolean
+  // Sem a trava de segurança
+  unguarded?: boolean
 }
 
 // Tarefa que dá para passar na linha de comando do PowerShell. Aspas duplas somem no caminho até
 // o programa (PowerShell 5.1) e quebras de linha cortam o comando: nesses casos ela é digitada.
 const promptFitsCommandLine = (text: string): boolean => text.length <= 4000 && !/["\r\n`]/.test(text)
+
+// Caminho absoluto numa regra de permissão do Claude Code: //c/Users/…
+const claudePath = (path: string): string => `//${path.replace(/^([a-z]):/i, (_, drive: string) => drive.toLowerCase()).replace(/\\/g, '/')}`
 
 interface LocalAgent {
   // A tarefa foi na linha de comando (não precisa ser digitada)
@@ -381,7 +423,7 @@ function localAgentCommand(
     return { command, running: false, resumed: false, briefed: false }
   }
 
-  const parts = [`& ${psQuote(exe)}`]
+  const parts = [`& ${psQuote(exe)}`, ...(cwd ? ctx.trust.prepare(kind, cwd) : [])]
   let resumed = false
   if (kind === 'claude') {
     // Cada terminal tem a própria conversa, identificada por um ID que o app guarda. Assim dois
@@ -406,8 +448,8 @@ function localAgentCommand(
       parts.push('--continue')
       resumed = true
     }
-  } else if (resume && RESUME_FLAGS[kind]) {
-    parts.push(RESUME_FLAGS[kind]!)
+  } else if (resume && CONTINUES_FOLDER.includes(kind) && ctx.folderTalks.get(id) === (cwd ?? '')) {
+    parts.push('--continue')
     resumed = true
   }
   // Primeira tarefa: o Claude Code e o OpenCode recebem pela linha de comando e enviam sozinhos
@@ -436,16 +478,16 @@ function localAgentCommand(
     // Pasta do segundo cérebro liberada mesmo trabalhando em outro projeto
     const brain = brainFor(role, ctx)
     if (brain) parts.push('--add-dir', psQuote(brain.dir))
-    // Imagens dos geradores: o agente abre o que pediu para conferir o resultado
-    parts.push('--add-dir', psQuote(ctx.imagesDir))
     // O que o papel bloqueia (só coordena, sem comandos, sem editar, sem internet, sem administrador)
     const blocked = blockedTools(role, ctx)
     if (blocked.length) parts.push('--disallowedTools', ...blocked.map(psQuote))
-    if (ctx.getPrefs().autoAllowSpacepartTools) {
-      parts.push('--allowedTools', psQuote('mcp__spacepart'), psQuote('Bash(spacepart:*)'))
-    }
+    // Imagens dos geradores: o agente abre o que pediu para conferir o resultado. Só leitura: com
+    // --add-dir, o Claude Code pararia em toda abertura para perguntar se a pasta é de confiança
+    const allowed = [`Read(${claudePath(ctx.imagesDir)}/**)`]
+    if (ctx.getPrefs().autoAllowSpacepartTools) allowed.push('mcp__spacepart', 'Bash(spacepart:*)')
+    parts.push('--allowedTools', ...allowed.map(psQuote))
     // Trava de segurança (um gancho confere cada comando) e a barra de status que lê os limites do plano
-    const settings = ctx.claudeSettingsFor(id)
+    const settings = ctx.claudeSettingsFor(id, extra.unguarded === true)
     if (settings) parts.push('--settings', psQuote(settings))
     parts.push('--mcp-config', psQuote(ctx.mcpConfigFor(id)))
     // A tarefa vai por último: o Claude Code toma o argumento solto como primeira mensagem
@@ -457,7 +499,7 @@ function localAgentCommand(
   // Se a pessoa já usa OPENCODE_CONFIG, não mexe: as instruções vão com a primeira mensagem.
   if (kind === 'opencode' && !Object.keys(ctx.baseEnv).some((k) => k.toUpperCase() === 'OPENCODE_CONFIG')) {
     const briefing = ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role, ctx))
-    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing, openCodePermission(role, ctx)) }
+    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing, openCodePermission(role, ctx, extra.unguarded === true)) }
     return { command: parts.join(' '), running: true, resumed, briefed: true, env, prompted }
   }
   // Sem a configuração extra, o --prompt mandaria a tarefa sem as instruções: vai digitada
@@ -504,7 +546,7 @@ function resolveExecutable(name: string, args: string[], ctx: SpawnContext): Lau
       .map((l) => `Write-Host ${psQuote(l)} -ForegroundColor Yellow`)
       .join('; ')
     return {
-      file: resolveShell(),
+      file: resolveShell(ctx),
       args: ['-NoLogo', '-NoExit', '-Command', `${UTF8_INIT}; ${message}`],
       agentRunning: false,
       resumed: false
@@ -534,14 +576,16 @@ function launchFor(
     case 'local': {
       if (kind === 'codex') {
         const executable = ctx.findExecutable('codex')
+        const file = resume ? ctx.codexSessions.get(id) : undefined
+        const session = file && existsSync(file) ? codexSessionId(file) : undefined
         const codex = executable && ctx.codexLaunchFor(id, executable, cwd || os.homedir(),
-          agentBriefing(ctx.agentInstructions, role, ctx), extra.prompt, extra.bypass === true, codexNotifyOverride(ctx.signalCmd))
-        if (codex) return { ...codex, agentRunning: true, resumed: false, briefed: true, prompted: Boolean(extra.prompt) }
+          agentBriefing(ctx.agentInstructions, role, ctx), extra.prompt, extra.bypass === true, codexNotifyOverride(ctx.signalCmd), session, Boolean(cwd && ctx.trust.has(cwd)))
+        if (codex) return { ...codex, agentRunning: true, resumed: Boolean(session), briefed: true, prompted: Boolean(extra.prompt) }
       }
       const local = localAgentCommand(id, kind, cwd, role, resume, model, ctx, extra)
       return {
         prompted: local.prompted,
-        file: resolveShell(),
+        file: resolveShell(ctx),
         args: ['-NoLogo', ...(local.running ? [] : ['-NoExit']), '-Command', local.command ? `${UTF8_INIT}; ${local.command}` : UTF8_INIT],
         env: local.env,
         agentRunning: local.running,
@@ -559,7 +603,9 @@ function launchFor(
       return { ...resolveExecutable('wsl', args, ctx), env: { WSLENV: wslenv, SPACEPART_BIN: ctx.binDir } }
     }
     case 'ssh': {
-      const remote = `${cwd ? `cd ${shQuote(cwd)} && ` : ''}exec ${agent ?? '$SHELL -l'}`
+      // O ~ (pasta da pessoa do outro lado) só vale fora das aspas
+      const folder = cwd && (/^~(\/|$)/.test(cwd) ? `~${cwd.length > 2 ? `/${shQuote(cwd.slice(2))}` : ''}` : shQuote(cwd))
+      const remote = `${folder ? `cd ${folder} && ` : ''}exec ${agent ?? '$SHELL -l'}`
       return resolveExecutable('ssh', ['-t', host.target, remote], ctx)
     }
     case 'docker': {
@@ -571,30 +617,33 @@ function launchFor(
 
 export class PtyManager {
   private sessions = new Map<string, Session>()
+  private lastWords = new Map<string, string>()
   private stopping = false
+  private batch = new OutputBatch<string>(FRAME_MS, (items) => this.on.output(items.map(({ key, data, whole }) => ({ id: key, data, whole }))))
 
   constructor(
     private ctx: SpawnContext,
-    private on: Listeners
+    private on: Listeners,
+    private startProcess: StartProcess
   ) {}
 
-  spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder, bypass }: PtySpawnOptions): PtySpawnResult {
+  // Termina quando o programa abriu
+  async spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder, bypass, unguarded }: PtySpawnOptions): Promise<void> {
     if (this.stopping) throw new Error(t('agentsetup.shuttingDown'))
-    // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes):
-    // devolve o histórico para o terminal ser redesenhado.
+    // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes)
     const existing = this.sessions.get(id)
     if (existing) {
       this.resize(id, cols, rows)
-      return { replay: existing.buffer, offset: existing.offset }
+      return existing.proc.started
     }
 
     const where: TerminalHost = host ?? { type: 'local' }
     const role = this.ctx.findRole(roleId)
     // Retomar só vale para agentes locais (do outro lado não dá para saber se há conversa)
     const wantsResume = Boolean(resume) && where.type === 'local' && this.ctx.getPrefs().resumeConversations
-    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder, bypass })
+    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder, bypass, unguarded })
 
-    const proc = pty.spawn(launch.file, launch.args, {
+    const proc = this.startProcess(launch.file, launch.args, {
       name: 'xterm-256color',
       cols,
       rows,
@@ -621,30 +670,47 @@ export class PtyManager {
       workspaceId,
       disposables: [],
       startedAt: now,
-      buffer: '',
-      offset: 0,
+      tail: '',
+      started: false,
+      pending: 0,
+      paused: false,
       lastInputAt: 0,
       draft: 0,
       lastKeyAt: 0,
       lastOutputAt: now,
       hooked: false,
-      screen: new Terminal({ cols, rows, scrollback: SCREEN_SCROLLBACK, allowProposedApi: true }),
+      // Sem tela à vista, quem responde às perguntas do programa é a cópia
+      screen: new AgentScreen(cols, rows, (reply) => {
+        if (this.sessions.get(id) === s && !this.isShown(s)) s.proc.write(reply)
+      }),
       state: 'idle',
       workStartedAt: now,
       cwd: cwd ?? '',
-      local: where.type === 'local'
+      local: where.type === 'local',
+      bypass: bypass === true,
+      unguarded: unguarded === true,
+      resumed: launch.resumed,
+      codexFile: kind === 'codex' && launch.resumed ? this.ctx.codexSessions.get(id) : undefined
     }
     s.disposables.push(
       proc.onData((data) => this.handleOutput(id, s, data)),
-      proc.onExit(({ exitCode }) => {
+      proc.onExit(({ exitCode, lost }) => {
         clearTimeout(s.idleTimer)
-        s.screen.dispose()
+        clearTimeout(s.promptTimer)
         this.sessions.delete(id)
         this.on.stopped?.(id)
-        this.on.exit(id, exitCode)
+        if (lost) this.on.lost?.(id, workspaceId)
+        // As últimas linhas ainda podem estar a caminho da tela
+        s.screen.write('', () => {
+          this.sendLastScreen(id, s)
+          this.lastWords.set(id, s.screen.lastLines(LAST_WORDS))
+          s.screen.dispose()
+          this.on.exit(id, exitCode)
+        })
       })
     )
     this.sessions.set(id, s)
+    this.lastWords.delete(id)
 
     // Sem instruções na abertura (Codex, Freebuff e qualquer agente remoto), o briefing vai junto
     // com a primeira mensagem que o agente receber pelo CodingParty. Nada é digitado às cegas:
@@ -660,22 +726,120 @@ export class PtyManager {
       const remote = where.type === 'ssh' || where.type === 'docker'
       s.pendingBriefing = agentBriefing(base, role, this.ctx, remote)
     }
-    return { replay: '', offset: 0 }
+    try {
+      await proc.started
+    } catch (err) {
+      if (this.sessions.get(id) === s) this.kill(id)
+      if (where.type === 'local' && cwd && !existsSync(cwd)) throw new Error(t('agentsetup.folderMissing', { cwd }))
+      throw err
+    }
+  }
+
+  // ---------- O que a janela mostra ----------
+
+  // Um terminal da janela passou a desenhar este agente (token diz qual, se ele for trocado por outro)
+  attach(id: string, token: number, visible: boolean): void {
+    const s = this.sessions.get(id)
+    if (!s) return
+    this.batch.drop(id)
+    s.view = { token, visible, missed: true, preparing: false, unread: 0 }
+    this.sendScreen(id, s)
+  }
+
+  detach(id: string, token: number): void {
+    const s = this.sessions.get(id)
+    if (s?.view?.token !== token) return
+    s.view = undefined
+    this.batch.drop(id)
+  }
+
+  setVisible(id: string, token: number, visible: boolean): void {
+    const s = this.sessions.get(id)
+    if (s?.view?.token !== token) return
+    s.view.visible = visible
+    this.sendScreen(id, s)
+  }
+
+  // A janela desenhou o que recebeu
+  drawn(id: string, token: number, length: number): void {
+    const s = this.sessions.get(id)
+    if (s?.view?.token !== token) return
+    s.view.unread = Math.max(0, s.view.unread - length)
+    this.sendScreen(id, s)
+  }
+
+  // A janela fechou, caiu ou recarregou
+  detachAll(): void {
+    for (const [id, s] of this.sessions) {
+      s.view = undefined
+      this.batch.drop(id)
+    }
+  }
+
+  // Na partida o terminal conta como visível: alguns agentes perguntam as cores da tela ao abrir, e
+  // só a janela sabe responder
+  private isShown(s: Session): boolean {
+    return Boolean(s.view && (s.view.visible || Date.now() - s.startedAt < STARTUP_GRACE_MS))
+  }
+
+  // Entrega a tela inteira, se falta alguma coisa e ela está à vista
+  private sendScreen(id: string, s: Session): void {
+    const { view } = s
+    if (!view?.missed || view.preparing || view.unread > RESUME_AT || !this.isShown(s)) return
+    view.preparing = true
+    // Espera a saída que já chegou entrar na cópia; a que vier depois segue como continuação
+    s.screen.write('', () => {
+      view.preparing = false
+      if (s.view !== view || this.sessions.get(id) !== s || !this.isShown(s)) return
+      const data = s.screen.snapshot()
+      view.missed = false
+      view.unread += data.length
+      this.batch.replace(id, data)
+    })
+  }
+
+  // O programa saiu: a tela dele não muda mais, então vai completa mesmo fora da vista
+  private sendLastScreen(id: string, s: Session): void {
+    if (s.view?.missed) this.batch.replace(id, s.screen.snapshot())
+    this.batch.flush()
+  }
+
+  private deliver(id: string, s: Session, data: string): void {
+    s.pending -= data.length
+    if (s.paused && s.pending <= RESUME_AT) {
+      s.paused = false
+      s.proc.resume()
+    }
+    const { view } = s
+    if (!view || view.missed) return
+    if (!this.isShown(s) || view.unread > MAX_UNREAD) {
+      view.missed = true
+      return
+    }
+    view.unread += data.length
+    this.batch.push(id, data)
   }
 
   private handleOutput(id: string, s: Session, data: string): void {
     const now = Date.now()
     s.lastOutputAt = now
-    s.offset += data.length
-    s.buffer += data
-    if (s.buffer.length > BUFFER_LIMIT) s.buffer = s.buffer.slice(s.buffer.length - BUFFER_LIMIT)
-    s.screen.write(data)
-    this.on.data(id, data, s.offset)
+    s.started = true
+    if (s.kind === 'opencode') s.tail = (s.tail + data).slice(-TAIL_LIMIT)
+    s.pending += data.length
+    if (!s.paused && s.pending > PAUSE_AT) {
+      s.paused = true
+      s.proc.pause()
+    }
+    // A janela recebe na mesma ordem em que a cópia é atualizada: nada falta nem se repete entre
+    // uma tela inteira e a continuação dela
+    s.screen.write(data, () => this.deliver(id, s, data))
 
     // Com o estado vindo do agente, a tela não decide quando ele começa (redesenhos e o
     // cursor piscando não são trabalho); o silêncio longo só cobre uma interrupção com Esc
     const isEcho = now - s.lastInputAt < ECHO_WINDOW_MS
-    if (!s.hooked && !isEcho && s.state === 'idle') {
+    // A tela de abertura de um agente também não
+    const opening = s.kind !== 'shell' && !s.talked && now - s.startedAt < STARTUP_GRACE_MS
+    if (!s.hooked && !isEcho && !opening && s.state === 'idle') {
       s.state = 'working'
       s.workStartedAt = now
       this.on.status({ id, state: 'working', notify: false })
@@ -683,6 +847,7 @@ export class PtyManager {
     clearTimeout(s.idleTimer)
     s.idleTimer = setTimeout(
       () => {
+        if (!s.hooked && this.checkQuestion(id, s)) return
         if (s.state !== 'working') return
         s.state = 'idle'
         const worked = s.lastOutputAt - s.workStartedAt >= MIN_WORK_MS
@@ -698,12 +863,25 @@ export class PtyManager {
     }
   }
 
+  // Parado numa pergunta da tela (confiar na pasta, entrar na conta…): quem responde é a pessoa
+  private checkQuestion(id: string, s: Session): boolean {
+    if (!s.agentRunning || this.sessions.get(id) !== s) return false
+    const asking = isAsking(s.screen.lastLines(24), !s.talked)
+    if (asking === s.waiting) return asking
+    s.waiting = asking
+    s.state = 'idle'
+    this.on.status({ id, state: 'idle', notify: asking, ...(asking ? { reason: 'waiting' as const } : {}) })
+    return asking
+  }
+
   private sendPendingPrompt(id: string): void {
     const s = this.sessions.get(id)
     if (!s?.pendingPrompt) return
+    // Fica guardado: a próxima parada da tela tenta de novo
+    if (!s.hooked && this.checkQuestion(id, s)) return
     const text = s.pendingPrompt
     s.pendingPrompt = undefined
-    void this.submit(id, text)
+    void this.waitForDraft(id).then((quiet) => quiet && this.sessions.get(id) === s && this.submitPrompt(id, s, text))
   }
 
   // Aviso do próprio agente (ver agent-signals.ts)
@@ -722,6 +900,8 @@ export class PtyManager {
       }
       return
     }
+    // Já dá para saber qual é a conversa, mesmo sem o console à vista
+    if (s.kind === 'codex' && s.local) this.chatSource(id, 'codex', s, s.cwd)
     clearTimeout(s.idleTimer)
     const wasWorking = s.state === 'working'
     s.state = 'idle'
@@ -766,15 +946,9 @@ export class PtyManager {
     }
   }
 
-  // Últimas linhas com texto da tela do agente (como ele mostra agora, sem cores)
+  // Últimas linhas com texto da tela do agente (como ele mostra agora ou, se fechou, como ficou), sem cores
   readScreen(id: string, maxLines = 40): string | undefined {
-    const s = this.sessions.get(id)
-    if (!s) return undefined
-    const buffer = s.screen.buffer.active
-    const lines: string[] = []
-    for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? '')
-    while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
-    return lines.slice(-maxLines).join('\n')
+    return this.sessions.get(id)?.screen.lastLines(maxLines) ?? this.lastWords.get(id)?.split('\n').slice(-maxLines).join('\n')
   }
 
   // Terminais rodando (para o celular)
@@ -794,7 +968,9 @@ export class PtyManager {
 
   // Encerra a pedido de outro agente: a interface fica sabendo (o nó mostra "Encerrado")
   stop(id: string): void {
-    if (!this.sessions.has(id)) return
+    const s = this.sessions.get(id)
+    if (!s) return
+    this.sendLastScreen(id, s)
     this.kill(id)
     this.on.exit(id, 0)
   }
@@ -808,12 +984,33 @@ export class PtyManager {
     return this.sessions.get(id)?.lastOutputAt
   }
 
-  // Conversa do Claude Code deste terminal (visão de conversa); vazio para outros tipos
-  // (também depois que o Claude Code saiu: a pasta vem do nó)
-  chatOf(id: string, cwd: string): ChatEntry[] {
-    const sessionId = this.ctx.claudeSessions.get(id)
-    if (!sessionId) return []
-    return readChat(claudeTranscript(this.sessions.get(id)?.cwd ?? cwd, sessionId))
+  private conversations = new ConversationReader()
+
+  // A conversa deste agente, para o console (também depois que ele saiu: a pasta vem do projeto).
+  // null: nada mudou desde a revisão conhecida.
+  chatOf(id: string, kind: AgentKind, cwd: string, rev?: string): ChatSnapshot | null {
+    const s = this.sessions.get(id)
+    const empty = rev === '' ? null : { rev: '', entries: [] }
+    if (!canReadChat(kind) || s?.local === false) return empty
+    const source = this.chatSource(id, kind, s, cwd)
+    return source ? this.conversations.read(kind, source, rev) : empty
+  }
+
+  private chatSource(id: string, kind: AgentKind, s: Session | undefined, cwd: string): string | undefined {
+    if (kind === 'opencode') return this.ctx.openCodeSessions.get(id)
+    if (kind === 'claude') {
+      const sessionId = this.ctx.claudeSessions.get(id)
+      return sessionId && claudeTranscript(s?.cwd ?? cwd, sessionId)
+    }
+    if (!s || s.codexFile) return s?.codexFile ?? this.ctx.codexSessions.get(id)
+    // O arquivo só nasce com o primeiro pedido
+    if (Date.now() - (s.codexLookedAt ?? 0) > CODEX_LOOK_MS) {
+      s.codexLookedAt = Date.now()
+      const taken = new Set([...this.sessions].flatMap(([other, session]) => (other !== id && session.codexFile ? [session.codexFile] : [])))
+      s.codexFile = findCodexSession(s.cwd || os.homedir(), s.startedAt, s.resumed, taken)
+      if (s.codexFile) this.ctx.codexSessions.set(id, s.codexFile)
+    }
+    return s.codexFile ?? (s.resumed ? this.ctx.codexSessions.get(id) : undefined)
   }
 
   // Consumo de contexto de cada agente rodando (Claude Code e OpenCode; os outros não mostram)
@@ -825,11 +1022,27 @@ export class PtyManager {
         const sessionId = this.ctx.claudeSessions.get(id)
         if (sessionId) measure = claudeUsage(claudeTranscript(s.cwd, sessionId))
       } else if (s.kind === 'opencode') {
-        measure = openCodeUsage(s.buffer)
+        measure = openCodeUsage(s.tail)
       }
       if (measure) report.push({ id, kind: s.kind, ...measure })
     }
     return report
+  }
+
+  // Quem está ligado num projeto e com qual permissão abriu
+  launched(workspaceId: string): RunningAgent[] {
+    return [...this.sessions].filter(([, s]) => s.workspaceId === workspaceId)
+      .map(([id, s]) => ({ id, kind: s.kind, local: s.local, bypass: s.bypass, unguarded: s.unguarded, resumes: this.canResume(id, s) }))
+  }
+
+  // Reabrir não perde a conversa
+  private canResume(id: string, s: Session): boolean {
+    if (!this.ctx.getPrefs().resumeConversations) return false
+    if (s.kind === 'claude' || s.kind === 'opencode') return true
+    if (s.kind === 'codex') return this.chatSource(id, 'codex', s, s.cwd) !== undefined || (!s.talked && !s.lastKeyAt)
+    // Só dá para continuar a última da pasta: com outro igual ali, voltaria na conversa errada
+    const alone = ![...this.sessions].some(([other, one]) => other !== id && one.kind === s.kind && one.cwd === s.cwd)
+    return CONTINUES_FOLDER.includes(s.kind) && (this.ctx.folderTalks.get(id) !== s.cwd || alone)
   }
 
   has(id: string): boolean {
@@ -858,9 +1071,15 @@ export class PtyManager {
   userWrite(id: string, data: string): void {
     const s = this.sessions.get(id)
     if (!s) return
+    const typed = s.draft > 0
     s.draft = trackDraft(s.draft, data)
+    if (typed && data.includes('\r')) this.rememberTalk(id, s)
     s.lastKeyAt = Date.now()
     this.write(id, data)
+  }
+
+  private rememberTalk(id: string, s: Session): void {
+    if (s.local && CONTINUES_FOLDER.includes(s.kind)) this.ctx.folderTalks.set(id, s.cwd)
   }
 
   // Espera a pessoa parar de digitar e enviar (ou apagar) o que estava escrevendo
@@ -876,7 +1095,7 @@ export class PtyManager {
 
   canDispatchTask(id: string): boolean {
     const s = this.sessions.get(id)
-    return Boolean(s?.agentRunning && s.offset && !s.waiting && !s.pendingPrompt && s.state === 'idle' &&
+    return Boolean(s?.agentRunning && s.started && !s.waiting && !s.pendingPrompt && s.state === 'idle' &&
       s.draft === 0 && Date.now() - s.lastKeyAt >= TYPING_PAUSE_MS &&
       (s.hooked || Date.now() - s.startedAt >= STARTUP_GRACE_MS))
   }
@@ -893,6 +1112,16 @@ export class PtyManager {
 
   // Envia um texto como se a pessoa tivesse digitado e apertado Enter.
   async submit(id: string, text: string): Promise<void> {
+    // Ainda abrindo: o texto se perderia na tela de carregamento. Vai quando ela se acalmar
+    const opening = this.sessions.get(id)
+    // (quem já recebeu um pedido, ou avisou que está trabalhando, já abriu)
+    if (opening?.agentRunning && !opening.talked && !opening.hooked && Date.now() - opening.startedAt < STARTUP_GRACE_MS) {
+      opening.pendingPrompt = opening.pendingPrompt ? `${opening.pendingPrompt}\n${text}` : text
+      clearTimeout(opening.promptTimer)
+      const quiet = opening.started ? Date.now() - opening.lastOutputAt : 0
+      opening.promptTimer = setTimeout(() => this.sendPendingPrompt(id), Math.max(0, IDLE_AFTER_MS - quiet))
+      return
+    }
     if (!(await this.waitForDraft(id))) return
     const s = this.sessions.get(id)
     if (!s) return
@@ -929,6 +1158,8 @@ export class PtyManager {
     const delay = codex ? Math.min(2000, 350 + Math.ceil(Buffer.byteLength(text, 'utf8') / 40)) : ENTER_DELAY_MS
     if (expiresAt !== undefined && Date.now() + delay >= expiresAt) return false
     if (beforeWrite && (!this.canDispatchTask(id) || !beforeWrite())) return false
+    s.talked = true
+    this.rememberTalk(id, s)
     this.write(id, payload)
     s.pendingBriefing = undefined
     await sleep(delay)
@@ -959,6 +1190,7 @@ export class PtyManager {
     clearTimeout(s.promptTimer)
     for (const d of s.disposables) d.dispose()
     s.screen.dispose()
+    this.batch.drop(id)
     this.sessions.delete(id)
     try {
       s.proc.kill()

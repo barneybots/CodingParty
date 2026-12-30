@@ -251,8 +251,6 @@ export interface AppInfo {
   portable: boolean
   // Rodando do código (npm run dev), não instalado
   dev: boolean
-  // Janela com o material Mica do Windows 11 (a interface deixa a barra lateral translúcida)
-  mica: boolean
 }
 
 export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff' | 'zcode' | 'kilo' | 'qwen' | 'kimi' | 'pi' | 'grok' | 'agy'
@@ -274,6 +272,27 @@ export const BYPASS_FLAGS: Partial<Record<AgentKind, string[]>> = {
   agy: ['--dangerously-skip-permissions']
 }
 
+// "/all on" num projeto: "total" não pergunta nada; "trava" ainda pergunta o que a trava de
+// segurança segura
+export type AllowAll = 'trava' | 'total'
+export interface AllowAllState {
+  mode?: AllowAll
+  // O que a pessoa escolheu da última vez (a pergunta aparece uma vez só por projeto)
+  choice?: AllowAll
+}
+
+// O que acontece com cada agente ligado quando a permissão do projeto muda
+export interface PermissionSwitch {
+  // Reabre agora, continuando a conversa
+  now: string[]
+  // Reabre quando terminar o que está fazendo
+  later: string[]
+  // Só vale quando a pessoa reabrir
+  manual: string[]
+  // Continua pedindo: não tem essa opção, ou roda fora do Windows
+  unsupported: string[]
+}
+
 export interface PtySpawnOptions {
   id: string
   workspaceId: string
@@ -292,6 +311,31 @@ export interface PtySpawnOptions {
   // Há outro agente do mesmo tipo na mesma pasta (o OpenCode sem conversa anotada não retoma)
   sharesFolder?: boolean
   // Modo bypass (ver BYPASS_FLAGS)
+  bypass?: boolean
+  // Sem a trava de segurança ("/all on" no modo tudo mesmo)
+  unguarded?: boolean
+}
+
+// O que uma tela diz para ligar um agente. As opções dele (pasta, modelo, papel, bypass…) o motor
+// já sabe: ver AgentLaunch
+export interface PtyOpenRequest {
+  id: string
+  workspaceId: string
+  cols: number
+  rows: number
+  // Terminal novo ou reiniciado: conversa nova. Sem isso, continua a última
+  fresh?: boolean
+  // Primeira tarefa do agente
+  prompt?: string
+  // Quem vai desenhar a saída (sem isto, o agente abre sem tela)
+  view?: { token: number; visible: boolean }
+}
+
+// Com que opções um agente abre
+export interface AgentLaunch {
+  cwd: string
+  host?: TerminalHost
+  model?: ClaudeModel
   bypass?: boolean
 }
 
@@ -322,7 +366,6 @@ export interface Prefs {
   theme: ThemeId
   accent: AccentId
   terminalFont: string
-  terminalSize: TerminalSizePref
   // Animações da interface (o Windows com "efeitos de animação" desligados também desliga)
   animations: boolean
   // Selecionar texto num terminal já copia
@@ -333,12 +376,6 @@ export interface Prefs {
   openCodeMini: boolean
   // Mensagens prontas, inseridas no Composer com $
   savedPrompts: SavedPrompt[]
-  // Barra lateral com os workspaces e os agentes aberta
-  sidebarOpen: boolean
-  // O app abre na tela inicial, com o resumo dos workspaces e dos agentes
-  dashboardOnStart: boolean
-  // Minimapa no canto (recolhido por padrão: o botão da barra de zoom abre)
-  minimapOpen: boolean
   // A janela de Primeiros passos já apareceu (abre sozinha uma vez só)
   onboardingDone: boolean
   // Versão do visual em que as preferências foram gravadas (para migrar o tema uma vez só)
@@ -348,23 +385,53 @@ export interface Prefs {
   // Pasta do ComfyUI portátil (vazio = procura nas pastas de costume) e se o app liga ele sozinho
   comfyPath: string
   comfyAutoStart: boolean
+  // Sem valor, o app decide ao abrir: quem já tinha projetos com vários agentes vê o Completo
+  level?: Level
+  // Fundo animado do console
+  background: BackgroundId
+  backgroundStrength: BackgroundStrength
+  // Respostas dos agentes na letra de leitura, em vez da letra de terminal
+  comfortableText: boolean
+  // Um agente sozinho no projeto aparece como conversa ou como terminal
+  agentView: 'conversa' | 'terminal'
+  // O pet do rodapé e o nome dele (vazio = o nome de fábrica, no idioma do app)
+  pet: boolean
+  petName: string
+  // Sons de tecla, envio e festa (os avisos de quem espera ficam em "chime")
+  uiSounds: boolean
+  // 0 a 1, para todos os sons do app
+  volume: number
   // Idioma da interface. Na primeira vez que o app abre, segue o idioma do Windows.
   language: Lang
 }
 
-export type ThemeId = 'preto' | 'grafite' | 'claro' | 'sistema'
+// Confiança numa pasta escolhida. found: o que ela traz e pode rodar comandos sozinho
+export interface FolderTrust {
+  state: 'yes' | 'no' | 'ask'
+  found: string[]
+}
+
+// Quanto do app aparece: o Essencial mostra uma conversa; o Completo, todas as abas
+export type Level = 'essencial' | 'completo'
+export type BackgroundId = 'relevo' | 'sinais' | 'mare' | 'nenhum'
+export type BackgroundStrength = 'suave' | 'medio' | 'forte'
+export const BACKGROUNDS: BackgroundId[] = ['relevo', 'sinais', 'mare', 'nenhum']
+export const BACKGROUND_STRENGTHS: BackgroundStrength[] = ['suave', 'medio', 'forte']
+
+export type ThemeId = 'grafite' | 'preto' | 'papel' | 'verde' | 'ambar' | 'sistema'
 export type AccentId = 'branco' | 'vermelho' | 'azul' | 'verde' | 'ambar' | 'violeta'
-export type TerminalSizePref = 'compacto' | 'normal' | 'grande'
 
 export const THEMES: { id: ThemeId; label: string; hint: string }[] = [
   { id: 'grafite', get label() { return t('ipc.theme.grafite') }, get hint() { return t('ipc.theme.grafiteHint') } },
   { id: 'preto', get label() { return t('ipc.theme.preto') }, get hint() { return t('ipc.theme.pretoHint') } },
-  { id: 'claro', get label() { return t('ipc.theme.claro') }, get hint() { return t('ipc.theme.claroHint') } },
+  { id: 'papel', get label() { return t('ipc.theme.papel') }, get hint() { return t('ipc.theme.papelHint') } },
+  { id: 'verde', get label() { return t('ipc.theme.verde') }, get hint() { return t('ipc.theme.verdeHint') } },
+  { id: 'ambar', get label() { return t('ipc.theme.ambar') }, get hint() { return t('ipc.theme.ambarHint') } },
   { id: 'sistema', get label() { return t('ipc.theme.sistema') }, get hint() { return t('ipc.theme.sistemaHint') } }
 ]
 
 // Cor de destaque: bordas em foco, botões, ligações, etiquetas e o ponto de estado.
-// Amostras das Configurações: a cor no fundo escuro e no claro (as mesmas de styles/themes.css).
+// Amostras das Configurações: a cor no fundo escuro e no claro (as mesmas de styles/theme.css).
 export const ACCENTS: { id: AccentId; label: string; color: string; onLight: string }[] = [
   { id: 'branco', get label() { return t('ipc.accent.branco') }, color: '#f2f2f3', onLight: '#18181b' },
   { id: 'vermelho', get label() { return t('ipc.accent.vermelho') }, color: '#e5484d', onLight: '#c62a2f' },
@@ -405,27 +472,31 @@ export const DEFAULT_PREFS: Prefs = {
   theme: 'grafite',
   accent: 'branco',
   terminalFont: 'Cascadia Code',
-  terminalSize: 'normal',
   animations: true,
   copyOnSelect: false,
   claudeLimitMeter: true,
   openCodeMini: false,
   savedPrompts: [],
-  sidebarOpen: true,
-  dashboardOnStart: true,
-  minimapOpen: false,
   onboardingDone: false,
   visualVersion: VISUAL_VERSION,
   comfyUrl: 'http://127.0.0.1:8188',
   comfyPath: '',
   comfyAutoStart: true,
+  background: 'relevo',
+  backgroundStrength: 'medio',
+  comfortableText: false,
+  agentView: 'conversa',
+  pet: true,
+  petName: '',
+  uiSounds: false,
+  volume: 0.4,
   language: 'pt'
 }
 
 // Temas das versões antigas passam para os novos: Neon vira Preto, Escuro sóbrio vira Grafite.
 // (Vindo de antes do visual limpo, o Preto ainda vira Grafite logo abaixo.)
 // Valor que não existe mais cai no padrão, para nada quebrar ao abrir.
-const LEGACY_THEMES: Record<string, ThemeId> = { neon: 'preto', sobrio: 'grafite' }
+const LEGACY_THEMES: Record<string, ThemeId> = { neon: 'preto', sobrio: 'grafite', claro: 'papel' }
 
 export function normalizePrefs(saved: Partial<Record<keyof Prefs, unknown>> = {}): Prefs {
   const prefs = { ...DEFAULT_PREFS, ...saved } as Prefs
@@ -438,6 +509,11 @@ export function normalizePrefs(saved: Partial<Record<keyof Prefs, unknown>> = {}
     prefs.visualVersion = VISUAL_VERSION
   }
   if (!ACCENTS.some((a) => a.id === prefs.accent)) prefs.accent = DEFAULT_PREFS.accent
+  if (!BACKGROUNDS.includes(prefs.background)) prefs.background = DEFAULT_PREFS.background
+  if (!BACKGROUND_STRENGTHS.includes(prefs.backgroundStrength)) prefs.backgroundStrength = DEFAULT_PREFS.backgroundStrength
+  if (prefs.level !== 'essencial' && prefs.level !== 'completo') delete prefs.level
+  if (!(prefs.volume >= 0 && prefs.volume <= 1)) prefs.volume = DEFAULT_PREFS.volume
+  prefs.petName = String(prefs.petName).slice(0, 20)
   if (!isLang(prefs.language)) prefs.language = DEFAULT_PREFS.language
   return prefs
 }
@@ -528,11 +604,11 @@ export interface SecondBrainInfo {
   notes: number
 }
 
-export interface PtySpawnResult {
-  // Saída que o terminal já produziu (quando o processo já estava rodando)
-  replay: string
-  // Posição no fluxo de saída onde o replay termina
-  offset: number
+export interface PtyOutput {
+  id: string
+  data: string
+  // A tela inteira (já limpa o que havia), em vez de uma continuação
+  whole: boolean
 }
 
 export interface PtyExitEvent {
@@ -851,17 +927,19 @@ export interface BoardNodeData {
 
 // ---------- Banda: vários terminais num nó só ----------
 
-// Os terminais da banda continuam sendo nós (escondidos no canvas); a banda mostra um de cada vez
+// Os terminais da banda continuam sendo agentes comuns; a banda mostra um de cada vez
 // e a lista de todos. Uma ligação com a banda vale para todos os membros.
 export interface BandNodeData {
   title: string
   members: string[]
   // Membro mostrado agora
   active?: string
+  // Quem coordena os outros
+  lead?: string
   [key: string]: unknown
 }
 
-// ---------- Arquivo arrastado para o canvas ----------
+// ---------- Arquivo do projeto ----------
 
 export interface FileNodeData {
   title: string
@@ -869,7 +947,7 @@ export interface FileNodeData {
   [key: string]: unknown
 }
 
-// Árvore de arquivos: uma pasta navegável no canvas
+// Árvore de arquivos: uma pasta navegável
 export interface TreeNodeData {
   title: string
   root: string
@@ -1059,7 +1137,8 @@ export type NodeKind = 'terminal' | 'note' | 'frame' | 'portal' | 'shape' | 'boa
 export interface SavedNode {
   id: string
   type: NodeKind
-  position: { x: number; y: number }
+  // Só nos arquivos da versão 1.x
+  position?: { x: number; y: number }
   width?: number
   height?: number
   data:
@@ -1087,7 +1166,7 @@ export interface EdgeData {
   readOnly?: boolean
   // Rótulo livre mostrado na linha ("revisa", "pede testes"…)
   label?: string
-  // Desenho da linha: cabo que pende e balança (padrão) ou trilho reto, para canvas cheios
+  // Desenho da linha na versão 1.x
   shape?: EdgeShape
   [key: string]: unknown
 }
@@ -1106,14 +1185,30 @@ export interface SavedEdge {
 export interface WorkspaceFile {
   version: 1
   name: string
-  viewport: { x: number; y: number; zoom: number }
+  viewport?: { x: number; y: number; zoom: number }
   nodes: SavedNode[]
   edges: SavedEdge[]
   // Rascunho do Prompt Composer por terminal
   drafts?: Record<string, string>
-  settings: { lastCwd?: string; lastKind?: AgentKind; lastRoleId?: string }
+  settings: { lastCwd?: string; lastKind?: AgentKind; lastRoleId?: string; view?: ProjectView }
   // Presente quando o workspace é um andar: cópia isolada em git worktrees
   floor?: FloorInfo
+}
+
+// Como a pessoa deixou o projeto na tela
+export interface ProjectView {
+  tab?: string
+  // Abas que já apareceram (no Essencial, cada uma aparece quando passa a ter o que mostrar)
+  tabs?: string[]
+  // Para quem vai o que ela escreve ("all": a equipe)
+  target?: string
+  // Conversa ou terminal na aba da conversa
+  terminal?: boolean
+  // Divisórias dos painéis (0 a 1)
+  splitX?: number
+  splitY?: number
+  // Equipe mostrada na aba da equipe (sem isso, todos os agentes)
+  team?: string
 }
 
 export interface FloorInfo {
@@ -1210,7 +1305,7 @@ export interface LandResult {
 // ---------- Topologia que o AgentBus usa para rotear mensagens ----------
 
 export interface Topology {
-  terminals: { id: string; title: string; kind: AgentKind; role?: string; roleId?: string; remote?: HostType; delegatedBy?: string }[]
+  terminals: { id: string; title: string; kind: AgentKind; role?: string; roleId?: string; remote?: HostType; delegatedBy?: string; launch?: AgentLaunch }[]
   notes: { id: string; title: string; text: string }[]
   portals: { id: string; title: string; url: string }[]
   boards: ({ id: string } & BoardNodeData)[]
@@ -1220,7 +1315,7 @@ export interface Topology {
   edges: { a: string; b: string; kind?: EdgeKind; readOnly?: boolean }[]
 }
 
-// Equipe salva pela pessoa a partir de um grupo do canvas ("Salvar como equipe pronta").
+// Equipe salva pela pessoa a partir de uma equipe do projeto ("Salvar como equipe pronta").
 // Posições relativas ao grupo; os responsáveis das etapas de um quadro apontam para a key do membro.
 export interface SavedTeam {
   id: string
@@ -1264,6 +1359,20 @@ export interface Partitura {
 
 // Mudança num quadro feita pelo bus (agente) ou pedida pela interface
 // Uma linha da visão de conversa (Claude Code)
+// O que uma edição mudou num arquivo
+export interface ChatChange {
+  added: number
+  removed: number
+  // "+ linha" e "- linha" (só o começo, nas edições grandes)
+  lines: string[]
+}
+
+export interface ChatSnapshot {
+  // Muda quando chega algo novo
+  rev: string
+  entries: ChatEntry[]
+}
+
 export interface ChatEntry {
   role: 'user' | 'assistant' | 'tool' | 'spacepart'
   text: string
@@ -1272,6 +1381,7 @@ export interface ChatEntry {
   tool?: string
   result?: string
   error?: boolean
+  change?: ChatChange
 }
 
 // Consumo de um agente (painel de economia)
@@ -1357,14 +1467,54 @@ export interface BoardUpdate {
 
 // Ações da interface num quadro, aplicadas pelo bus (que entrega a tarefa a quem for a vez)
 export type BoardAction =
-  | { type: 'create'; title: string; detail?: string; stage?: string }
+  | { type: 'create'; title: string; detail?: string; stage?: string; assignee?: string }
   | { type: 'move'; taskId: number; stage: string }
+  // Não passou na revisão da pessoa: volta, com o motivo, para quem fez
+  | { type: 'return'; taskId: number; reason: string }
   | { type: 'assign'; taskId: number; terminalId: string | null }
   | { type: 'require-git'; taskId: number; required: boolean }
   | { type: 'retry'; taskId: number }
   | { type: 'remove'; taskId: number }
 
-// Eventos do bus mostrados no canvas e no painel de atividade
+// Eventos do bus mostrados no console e no painel de atividade
+// Uma linha da atividade. from/to são ids do projeto ("voce" = a pessoa). Os nomes são os da hora em
+// que aconteceu: depois o agente pode mudar de nome ou sair.
+export interface ActivityEntry extends Omit<BusActivity, 'kind'> {
+  id: string
+  at: number
+  fromTitle: string
+  toTitle: string
+  kind: BusActivity['kind'] | 'composer'
+}
+
+// O que a conversão do canvas trouxe de cada projeto
+export interface MigratedProject {
+  id: string
+  name: string
+  agents: number
+  teams: number
+  notes: number
+  boards: number
+  pages: number
+  files: number
+  generators: number
+  // Sem equivalente no 2.0: continuam no arquivo antigo
+  drawings: number
+  labels: number
+  // Textos soltos, guardados numa nota
+  texts: number
+  copy: boolean
+}
+
+export interface MigrationReport {
+  at: number
+  from: string
+  projects: MigratedProject[]
+  // Arquivos que não deu para ler (continuam na pasta antiga)
+  unreadable: string[]
+  seen: boolean
+}
+
 export interface BusActivity {
   from: string
   to: string
@@ -1376,6 +1526,7 @@ export interface BusActivity {
 }
 
 export interface NoteAppend {
+  workspaceId: string
   noteId: string
   text: string
 }
@@ -1386,9 +1537,18 @@ export const IPC = {
   ptySubmit: 'pty:submit',
   ptyResize: 'pty:resize',
   ptyKill: 'pty:kill',
-  ptyData: 'pty:data',
+  ptyOutput: 'pty:output',
+  ptyDrawn: 'pty:drawn',
+  ptyVisible: 'pty:visible',
+  ptyDetach: 'pty:detach',
+  ptyLost: 'pty:lost',
+  ptyReopenLost: 'pty:reopen-lost',
+  ptyRelaunched: 'pty:relaunched',
+  allowAllGet: 'allow-all:get',
+  allowAllSet: 'allow-all:set',
   ptyUsage: 'pty:usage',
   chatRead: 'chat:read',
+  ptyScreen: 'pty:screen',
   fileInfo: 'file:info',
   partituraSave: 'partitura:save',
   partituraOpen: 'partitura:open',
@@ -1437,6 +1597,10 @@ export const IPC = {
 
   topology: 'bus:topology',
   busActivity: 'bus:activity',
+  activityList: 'activity:list',
+  activityAdd: 'activity:add',
+  migrationGet: 'workspace:migration',
+  migrationSeen: 'workspace:migration-seen',
   noteAppend: 'bus:note-append',
   boardUpdate: 'bus:board-update',
   boardAction: 'bus:board-action',
@@ -1450,6 +1614,8 @@ export const IPC = {
   bandRequest: 'bus:band-request',
   floorStatus: 'floor:status',
   floorTrust: 'floor:trust',
+  folderChoose: 'folder:choose',
+  folderAnswer: 'folder:answer',
   floorRace: 'floor:race',
   floorDiscardRace: 'floor:discard-race',
   agentRequest: 'bus:agent-request',
@@ -1469,6 +1635,7 @@ export const IPC = {
   attentionOpen: 'app:attention-open',
   saveAttachment: 'app:save-attachment',
   pickFolder: 'dialog:pick-folder',
+  makeFolder: 'dialog:make-folder',
 
   clipboardRead: 'clipboard:read',
   clipboardWrite: 'clipboard:write',
@@ -1480,6 +1647,7 @@ export const IPC = {
   windowAsk: 'window:ask',
   windowAskDone: 'window:ask-done',
   windowMaximized: 'window:maximized',
+  windowLeaving: 'window:leaving',
   secondBrainCheck: 'brain:check',
   brainRecent: 'brain:recent',
   brainRead: 'brain:read',

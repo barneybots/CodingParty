@@ -3,61 +3,22 @@ export default {
   // Comuns da área
   'agents.name': 'Nome',
   'agents.delete': 'Apagar',
-  'agents.noRole': 'Sem papel',
   'agents.homeFolder': 'Pasta pessoal do usuário',
 
-  // Aviso de "só coordena" nos agentes em que ele é só instrução (canvas/roleSupport.ts)
+  // Aviso de "só coordena" nos agentes em que ele é só instrução (teams/roleSupport.ts)
   'agents.coordinatorNote.codex':
     'No Codex, "só coordena" vale como instrução: ele coordena pelas ferramentas spacepart_*, mas o app não o impede de rodar comandos. Para a trava de verdade, use Claude Code ou OpenCode.',
   'agents.coordinatorNote.other':
     'Neste agente, "só coordena" vale como instrução: ele coordena e propõe planos pelo comando spacepart (só esse comando é liberado no papel). Para a trava de verdade, use Claude Code ou OpenCode.',
 
-  // Novo agente
-  'agents.new.title': 'Novo agente',
-  'agents.new.nameHint': 'É assim que os outros agentes vão chamá-lo na CLI.',
-  'agents.new.type': 'Tipo',
-  'agents.new.model': 'Modelo',
-  'agents.new.role': 'Papel',
-  'agents.new.whereRuns': 'Onde roda',
-  'agents.new.wslHint': 'O comando spacepart funciona dentro do WSL.',
-  'agents.new.remoteHint': 'O agente recebe mensagens, mas daqui não consegue usar o comando spacepart (ele roda em outra máquina).',
-  'agents.new.bypassTitle': 'Sem pedir permissão (bypass)',
-  'agents.new.bypassHint':
-    'O agente roda comandos e edita arquivos sem perguntar ({flags}). Use só em pastas em que você confia nisso. A trava de segurança do CodingParty continua valendo no Claude Code.',
-  'agents.new.folder': 'Pasta',
-  'agents.new.remoteFolder': 'Pasta do outro lado (opcional)',
-  'agents.new.remoteFolderPlaceholder': 'ex.: /home/usuario/projeto',
-  'agents.new.create': 'Criar agente',
-  'agents.new.wslLabel': 'Distribuição (opcional)',
-  'agents.new.wslPlaceholder': 'a padrão do WSL, ou ex.: Ubuntu',
-  'agents.new.sshLabel': 'Destino SSH',
-  'agents.new.sshPlaceholder': 'usuario@servidor',
-  'agents.new.dockerLabel': 'Container',
-  'agents.new.dockerPlaceholder': 'nome ou id do container rodando',
-
-  // Descrição de cada tipo de agente
-  'agents.kind.claude': 'Agente da Anthropic (comando claude)',
-  'agents.kind.codex': 'Agente da OpenAI (comando codex)',
-  'agents.kind.opencode': 'Agente open source (comando opencode)',
-  'agents.kind.freebuff': 'Agente gratuito do Codebuff (comando freebuff)',
-  'agents.kind.zcode': 'Agente da Z.ai, modelos GLM (comando zcode)',
-  'agents.kind.kilo': 'Kilo CLI, aberto e com vários provedores (comando kilo)',
-  'agents.kind.qwen': 'Agente da Alibaba, modelos Qwen (comando qwen)',
-  'agents.kind.kimi': 'Agente da Moonshot, modelos Kimi (comando kimi)',
-  'agents.kind.pi': 'Agente de terminal enxuto e extensível (comando pi)',
-  'agents.kind.grok': 'Agente da xAI, modelos Grok (comando grok)',
-  'agents.kind.agy': 'Antigravity CLI do Google, sucessor do Gemini CLI (comando agy)',
-  'agents.kind.shell': 'PowerShell comum, sem agente',
-
   // Equipe pronta
   'agents.teams.title': 'Equipe pronta',
-  'agents.teams.lead': 'Agentes com papéis, já ligados e dentro de um grupo.',
+  'agents.teams.lead': 'Agentes com papéis, já numa equipe.',
   'agents.teams.openScore': 'Abrir partitura…',
   'agents.teams.step1': 'Escolha a equipe',
   'agents.teams.step2': 'Quem faz cada papel',
   'agents.teams.step3': 'Pasta do projeto',
   'agents.teams.extraNote': 'nota',
-  'agents.teams.extraPortal': 'portal',
   'agents.teams.extraBoard': 'quadro',
   'agents.teams.tagScore': 'partitura',
   'agents.teams.tagSaved': 'salva',
@@ -74,25 +35,6 @@ export default {
   'agents.teams.dupla.description': 'Um líder que planeja e um programador que executa.',
   'agents.teams.codigo.name': 'Equipe de código',
   'agents.teams.codigo.description': 'Líder, programador, revisor e testador, com uma nota de plano.',
-
-  // Salvar como equipe pronta
-  'agents.saveTeam.title': 'Salvar como equipe pronta',
-  'agents.saveTeam.subtitle':
-    'A equipe aparece em Equipe pronta para criar de novo com um clique, em qualquer workspace. Vão junto os agentes (tipo, modelo e papel), as notas, os quadros (o fluxo, sem as tarefas), os portals, os geradores de imagem (a receita, sem as imagens) e as ligações entre eles.',
-  'agents.saveTeam.nameHint': 'Uma equipe salva com o mesmo nome é substituída.',
-  'agents.saveTeam.description': 'Descrição',
-  'agents.saveTeam.descriptionPlaceholder': 'Para que serve esta equipe',
-  'agents.saveTeam.saved': 'Salva ✓',
-  'agents.saveTeam.save': 'Salvar equipe',
-  'agents.saveTeam.defaultDescription': '{n} agentes',
-
-  // Etiquetas de papel e de modelo no terminal
-  'agents.roleChip.restart': 'Reinicie o agente para aplicar o novo papel',
-  'agents.roleChip.change': 'Trocar papel',
-  'agents.roleChip.add': '+ papel',
-  'agents.roleChip.manage': 'Gerenciar papéis…',
-  'agents.modelChip.restart': 'Reinicie o agente (↻) para usar o novo modelo',
-  'agents.modelChip.title': 'Modelo: {hint}',
 
   // Papéis
   'agents.roles.title': 'Papéis',
@@ -147,14 +89,14 @@ export default {
 
   // Prompts salvos
   'agents.prompts.title': 'Prompts salvos',
-  'agents.prompts.subtitleBefore': 'Mensagens que você usa sempre. No Prompt Composer, digite',
+  'agents.prompts.subtitleBefore': 'Mensagens que você usa sempre. Na linha de baixo, digite',
   'agents.prompts.subtitleAfter': 'para escolher uma.',
   'agents.prompts.onlyIn': 'só em {name}',
-  'agents.prompts.deletedWorkspace': 'um workspace apagado',
-  'agents.prompts.allWorkspaces': 'todos os workspaces',
+  'agents.prompts.deletedWorkspace': 'um projeto apagado',
+  'agents.prompts.allWorkspaces': 'todos os projetos',
   'agents.prompts.namePlaceholder': 'ex.: revisar antes do commit',
   'agents.prompts.message': 'Mensagem',
-  'agents.prompts.onlyHere': 'Só neste workspace',
+  'agents.prompts.onlyHere': 'Só neste projeto',
   'agents.prompts.onlyHereHint': 'Desligado, aparece em todos.',
   'agents.prompts.empty': 'Nenhum prompt salvo ainda.',
   'agents.prompts.new': '+ Novo prompt',
@@ -170,31 +112,14 @@ export default {
   'agents.routines.interval': 'Intervalo em minutos',
   'agents.routines.prompt': 'Prompt',
   'agents.routines.stepsHint': 'Para mandar em passos, ponha && sozinho numa linha: cada passo só vai depois de o agente terminar o anterior.',
-  'agents.routines.empty': 'Nenhuma rotina neste workspace.',
+  'agents.routines.empty': 'Nenhuma rotina neste projeto.',
   'agents.routines.paused': 'pausada',
   'agents.routines.next': 'próxima às {time}',
   'agents.routines.runNow': 'Rodar agora',
   'agents.routines.resume': 'Retomar',
   'agents.routines.pause': 'Pausar',
-  'agents.routines.needAgent': 'Crie um agente neste workspace para poder criar uma rotina.',
+  'agents.routines.needAgent': 'Crie um agente neste projeto para poder criar uma rotina.',
   'agents.routines.new': '+ Nova rotina',
 
   // Prompt Composer
-  'agents.composer.to': 'Para',
-  'agents.composer.groups': 'Grupos (todos os agentes dentro)',
-  'agents.composer.groupOption': '{name} · {n} agentes',
-  'agents.composer.draftSaved': 'rascunho salvo',
-  'agents.composer.close': 'Fechar (Esc). O rascunho fica salvo.',
-  'agents.composer.placeholder': 'Escreva para {name}… Use @ para citar agentes e notas. Cole imagens com Ctrl+V.',
-  'agents.composer.foreignSkill': ' (de outro agente: vai como "leia o arquivo e siga")',
-  'agents.composer.hintSend': 'envia',
-  'agents.composer.hintMention': 'cita',
-  'agents.composer.hintPrompts': 'prompts',
-  'agents.composer.hintSkills': 'skills',
-  'agents.composer.hintClose': 'fecha',
-  'agents.composer.savingImage': ' · salvando imagem…',
-  'agents.composer.promptName': 'Nome do prompt (Enter guarda)',
-  'agents.composer.saveAsPromptTitle': 'Guardar este texto como prompt salvo',
-  'agents.composer.saveAsPrompt': 'Salvar como prompt',
-  'agents.composer.send': 'Enviar'
 } satisfies Record<string, string>

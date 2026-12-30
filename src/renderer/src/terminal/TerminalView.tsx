@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
-import { WebglAddon } from '@xterm/addon-webgl'
 import { SearchAddon } from '@xterm/addon-search'
-import type { AgentKind, ClaudeModel, TerminalHost } from '@shared/ipc'
+import type { AgentKind } from '@shared/ipc'
 import { Icon } from '../components/Icon'
 import { token, useThemeKey } from '../components/theme'
-import { takePendingPrompt, takeReloading, useWorkspace } from '../store/workspace'
+import { startsFresh, takePendingPrompt, useWorkspace } from '../store/workspace'
+import { gpuFor } from './gpu'
 import { terminalTheme } from './xterm-theme'
 import { t as translate } from '@shared/i18n'
 import { useT } from '../i18n'
@@ -37,96 +37,18 @@ function fontStack(name?: string): string {
   return name ? `"${name}", ${base}` : base
 }
 
-const MOUSE_EVENTS = ['mousedown', 'mouseup', 'mousemove', 'click', 'dblclick', 'wheel'] as const
-// Eventos que nós mesmos recriamos com a posição corrigida (não corrigir de novo)
-const corrected = new WeakSet<Event>()
-
-// O canvas encolhe ou aumenta o terminal com uma transformação CSS (zoom), mas o xterm calcula a
-// célula do mouse como se o tamanho fosse o real. Com zoom em 66%, um clique no meio da tela
-// virava um clique mais à direita e mais abaixo: botões de programas como o Freebuff não
-// respondiam e a seleção de texto saía deslocada. Aqui cada evento de mouse é recriado com a
-// posição convertida para o tamanho sem zoom, antes de o xterm vê-lo.
-function fixMouseForZoom(el: HTMLElement): () => void {
-  let dragging = false
-
-  const redispatch = (e: Event): void => {
-    if (corrected.has(e) || !(e instanceof MouseEvent) || !e.target) return
-    const screen = el.querySelector<HTMLElement>('.xterm-screen')
-    if (!screen?.offsetWidth) return
-    const rect = screen.getBoundingClientRect()
-    const zoom = rect.width / screen.offsetWidth
-    if (Math.abs(zoom - 1) < 0.01) return
-
-    e.stopImmediatePropagation()
-    const init: MouseEventInit = {
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-      view: window,
-      detail: e.detail,
-      screenX: e.screenX,
-      screenY: e.screenY,
-      clientX: rect.left + (e.clientX - rect.left) / zoom,
-      clientY: rect.top + (e.clientY - rect.top) / zoom,
-      ctrlKey: e.ctrlKey,
-      shiftKey: e.shiftKey,
-      altKey: e.altKey,
-      metaKey: e.metaKey,
-      button: e.button,
-      buttons: e.buttons,
-      relatedTarget: e.relatedTarget
-    }
-    const fixed =
-      e instanceof WheelEvent
-        ? new WheelEvent(e.type, { ...init, deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode })
-        : new MouseEvent(e.type, init)
-    corrected.add(fixed)
-    if (!e.target.dispatchEvent(fixed)) e.preventDefault()
-  }
-
-  // Ao arrastar (seleção de texto), o mouse pode sair do terminal: o xterm ouve o documento
-  // inteiro, então esses movimentos também são corrigidos enquanto o botão está pressionado.
-  const onDown = (e: Event): void => {
-    if (!corrected.has(e)) dragging = true
-    redispatch(e)
-  }
-  const onWindowMove = (e: Event): void => {
-    if (dragging && !el.contains(e.target as Node)) redispatch(e)
-  }
-  const onWindowUp = (e: Event): void => {
-    if (dragging && !el.contains(e.target as Node)) redispatch(e)
-    if (!corrected.has(e)) dragging = false
-  }
-
-  for (const type of MOUSE_EVENTS) {
-    el.addEventListener(type, type === 'mousedown' ? onDown : redispatch, { capture: true, passive: false })
-  }
-  window.addEventListener('mousemove', onWindowMove, true)
-  window.addEventListener('mouseup', onWindowUp, true)
-
-  return () => {
-    for (const type of MOUSE_EVENTS) {
-      el.removeEventListener(type, type === 'mousedown' ? onDown : redispatch, { capture: true })
-    }
-    window.removeEventListener('mousemove', onWindowMove, true)
-    window.removeEventListener('mouseup', onWindowUp, true)
-  }
-}
+// Cada terminal montado na janela tem um número: o motor sabe para qual está mandando
+let lastToken = 0
 
 interface Props {
   id: string
   workspaceId: string
+  // Mudar o tipo ou a pasta abre o agente de novo. As outras opções (papel, modelo, bypass…) quem
+  // sabe é o motor, que lê do projeto ao ligar o agente
   kind: AgentKind
   cwd?: string
-  // Lido só ao iniciar o processo: trocar o papel não reinicia o agente
-  roleId?: string
-  host?: TerminalHost
-  // Continuar a última conversa do agente (ao reabrir o app)
-  resume?: boolean
-  // Outro agente do mesmo tipo na mesma pasta (o OpenCode sem conversa anotada não retoma)
-  sharesFolder?: boolean
-  bypass?: boolean
-  model?: ClaudeModel
+  // Reiniciado agora: começa uma conversa nova em vez de continuar a última
+  restarted?: boolean
   fontSize: number
   // Fonte do terminal (nome); sem ela, a fonte mono do tema
   fontFamily?: string
@@ -140,18 +62,14 @@ interface Props {
 }
 
 // Um terminal xterm.js ligado a um processo real (node-pty) no main.
-// Se o processo já estava rodando (troca de workspace), redesenha a saída anterior.
+// O motor guarda a tela e o histórico: um terminal que aparece recebe tudo pronto, e um que está
+// fora da vista não recebe nada até voltar.
 export function TerminalView({
   id,
   workspaceId,
   kind,
   cwd,
-  roleId,
-  host,
-  resume,
-  sharesFolder,
-  bypass,
-  model,
+  restarted,
   fontSize,
   fontFamily,
   autoFocus,
@@ -171,8 +89,8 @@ export function TerminalView({
   const unloaded = useWorkspace((s) => s.nodes.some((n) => n.id === id && n.type === 'terminal' && n.data.unloaded === true))
   const epoch = useWorkspace((s) => s.terminalEpochs[id])
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
-  const latest = useRef({ onExit, onFocus, onCols, roleId, host, resume, sharesFolder, bypass, model, fontSize, fontFamily })
-  latest.current = { onExit, onFocus, onCols, roleId, host, resume, sharesFolder, bypass, model, fontSize, fontFamily }
+  const latest = useRef({ onExit, onFocus, onCols, restarted, fontSize, fontFamily })
+  latest.current = { onExit, onFocus, onCols, restarted, fontSize, fontFamily }
 
   useEffect(() => {
     // Descarregado: sem processo nem tela até a pessoa pedir de volta
@@ -208,18 +126,9 @@ export function TerminalView({
     fitRef.current = fit
     openTerminals.set(id, term)
 
-    try {
-      const webgl = new WebglAddon()
-      webgl.onContextLoss(() => webgl.dispose())
-      term.loadAddon(webgl)
-    } catch {
-      // sem WebGL: o xterm usa o renderizador DOM padrão
-    }
-
     fit.fit()
     latest.current.onCols?.(term.cols)
 
-    const offMouseFix = fixMouseForZoom(el)
 
     // Copiar e colar como no Windows Terminal: Ctrl+C copia se houver seleção (senão
     // interrompe, como sempre), Ctrl+Shift+C copia, Ctrl+V / Ctrl+Shift+V colam.
@@ -268,46 +177,59 @@ export function TerminalView({
     }
     window.addEventListener('mouseup', onMouseUp)
 
-    // Até o spawn responder, a saída nova fica na fila; depois, só entra o que veio
-    // depois do fim do histórico (offset), para nada aparecer duplicado.
-    let ready = false
-    let replayEnd = 0
-    const queued: [string, number][] = []
-
-    const offData = pty.onData(id, (data, offset) => {
-      if (ready) term.write(data)
-      else queued.push([data, offset])
+    const token = ++lastToken
+    const offOutput = pty.onOutput(id, (data, whole) => {
+      // Quem estava lendo o histórico continua na mesma linha quando a tela inteira é refeita
+      const { viewportY, baseY } = term.buffer.active
+      const reading = whole && viewportY < baseY ? viewportY : undefined
+      term.write(data, () => {
+        if (disposed) return
+        if (reading !== undefined) term.scrollToLine(reading)
+        pty.drawn(id, token, data.length)
+      })
     })
     const offExit = pty.onExit(id, (code) => {
-      term.write(`\r\n\x1b[90m${translate('canvas.terminal.exitedLine', { code })}\x1b[0m\r\n`)
+      term.write(`\r\n\x1b[90m${translate('view.terminal.exitedLine', { code })}\x1b[0m\r\n`)
       latest.current.onExit?.(code)
     })
     const input = term.onData((data) => pty.write(id, data))
     term.textarea?.addEventListener('focus', () => latest.current.onFocus?.())
 
+    // À vista: nem fora da área visível da tela, nem escondido pela conversa, nem com a janela minimizada
+    const gpu = gpuFor(term)
+    let onScreen = true
+    let shown = !document.hidden
+    gpu.setShown(shown)
+    const updateShown = (): void => {
+      const now = onScreen && !document.hidden
+      if (now === shown) return
+      shown = now
+      gpu.setShown(shown)
+      pty.setVisible(id, token, shown)
+    }
+    const visibility = new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting
+      updateShown()
+    }, { rootMargin: '150px' })
+    visibility.observe(el)
+    document.addEventListener('visibilitychange', updateShown)
+
     pty
       .spawn({
         id,
         workspaceId,
-        kind,
-        cwd,
-        roleId: latest.current.roleId,
-        host: latest.current.host,
-        resume: takeReloading(id) || latest.current.resume,
-        sharesFolder: latest.current.sharesFolder,
+        fresh: startsFresh(id, latest.current.restarted),
         prompt: takePendingPrompt(id),
-        bypass: latest.current.bypass,
-        model: latest.current.model,
         cols: term.cols,
-        rows: term.rows
+        rows: term.rows,
+        view: { token, visible: shown }
       }, useWorkspace.getState().topology())
-      .then(({ replay, offset }) => {
+      .catch((err: unknown) => {
         if (disposed) return
-        if (replay) term.write(replay)
-        replayEnd = offset
-        for (const [data, end] of queued) if (end > replayEnd) term.write(data)
-        queued.length = 0
-        ready = true
+        // O Electron põe o nome do canal antes da mensagem
+        const error = String(err).replace(/^.*Error invoking remote method '[^']*': (Error: )?/, '')
+        term.write(`\r\n\x1b[33m${translate('view.terminal.openFailed', { error })}\x1b[0m\r\n`)
+        latest.current.onExit?.(-1)
       })
 
     // O xterm se ajusta a cada quadro; o processo só recebe o tamanho final (numa animação ou
@@ -329,14 +251,17 @@ export function TerminalView({
     return () => {
       disposed = true
       clearTimeout(resizeTimer)
-      offMouseFix()
+      pty.detach(id, token)
+      visibility.disconnect()
+      document.removeEventListener('visibilitychange', updateShown)
       resizeObserver.disconnect()
       el.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('mouseup', onMouseUp)
       input.dispose()
-      offData()
+      offOutput()
       offExit()
       if (openTerminals.get(id) === term) openTerminals.delete(id)
+      gpu.dispose()
       term.dispose()
       termRef.current = null
       fitRef.current = null
@@ -373,22 +298,20 @@ export function TerminalView({
 
   if (unloaded) {
     return (
-      <div className="term-unloaded nodrag" style={hidden ? { display: 'none' } : undefined}>
+      <div className="term-unloaded" style={hidden ? { display: 'none' } : undefined}>
         <Icon name="power" size={26} />
-        <span>{t('canvas.terminal.unloadedBody')}</span>
+        <span>{t('view.terminal.unloadedBody')}</span>
         <button className="button" onClick={() => useWorkspace.getState().setUnloaded([id], false)}>
-          {t('canvas.reload')}
+          {t('view.reload')}
         </button>
       </div>
     )
   }
 
-  // nodrag/nowheel/nopan: dentro do terminal o mouse seleciona texto e a roda rola o histórico,
-  // em vez de mover o nó ou o canvas.
   return (
     <div
       ref={hostRef}
-      className="term-node__body nodrag nowheel nopan"
+      className="term-node__body"
       data-terminal-id={id}
       style={hidden ? { display: 'none' } : undefined}
     >
@@ -446,7 +369,7 @@ function TerminalFind({ search, onClose }: { search: React.RefObject<SearchAddon
 
   return (
     <div
-      className="term-find nodrag"
+      className="term-find"
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation()
@@ -457,19 +380,19 @@ function TerminalFind({ search, onClose }: { search: React.RefObject<SearchAddon
       <input
         ref={inputRef}
         className="term-find__input"
-        placeholder={t('canvas.find.placeholder')}
-        aria-label={t('canvas.find.placeholder')}
+        placeholder={t('view.find.placeholder')}
+        aria-label={t('view.find.placeholder')}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)
           go(false, e.target.value)
         }}
       />
-      <span className="term-find__count">{query ? (result.count ? t('canvas.find.count', { i: result.index + 1, n: result.count }) : t('canvas.find.none')) : ''}</span>
+      <span className="term-find__count">{query ? (result.count ? t('view.find.count', { i: result.index + 1, n: result.count }) : t('view.find.none')) : ''}</span>
       <button
         type="button"
         className={`term-find__btn${caseSensitive ? ' is-on' : ''}`}
-        title={t('canvas.find.matchCase')}
+        title={t('view.find.matchCase')}
         aria-pressed={caseSensitive}
         onClick={() => {
           setCaseSensitive((v) => !v)
@@ -478,13 +401,13 @@ function TerminalFind({ search, onClose }: { search: React.RefObject<SearchAddon
       >
         Aa
       </button>
-      <button type="button" className="term-find__btn" title={t('canvas.find.previous')} onClick={() => go(true)}>
+      <button type="button" className="term-find__btn" title={t('view.find.previous')} onClick={() => go(true)}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 15l-6-6-6 6" /></svg>
       </button>
-      <button type="button" className="term-find__btn" title={t('canvas.find.next')} onClick={() => go()}>
+      <button type="button" className="term-find__btn" title={t('view.find.next')} onClick={() => go()}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
-      <button type="button" className="term-find__btn" title={t('canvas.find.close')} onClick={onClose}>
+      <button type="button" className="term-find__btn" title={t('view.find.close')} onClick={onClose}>
         <Icon name="close" size={12} />
       </button>
     </div>

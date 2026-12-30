@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { getLanguage, t } from '@shared/i18n'
 import { claudeSignalHooks, fileUrl, OPENCODE_PLUGIN, SIGNAL_CMD } from './agent-signals'
+import { createFinder } from '../core/find-executable'
 import type { AgentBus } from './bus'
 import { imagesFolder } from './generators'
 import type { SpawnContext } from './pty-manager'
@@ -89,7 +90,8 @@ function terminalBaseEnv(): Record<string, string> {
 export function setupCli(
   bus: AgentBus,
   findRole: SpawnContext['findRole'],
-  getPrefs: SpawnContext['getPrefs']
+  getPrefs: SpawnContext['getPrefs'],
+  trust: SpawnContext['trust']
 ): SpawnContext {
   const userData = app.getPath('userData')
   const binDir = join(userData, 'bin')
@@ -118,17 +120,8 @@ export function setupCli(
   const extraDirs = agentInstallDirs().filter((d) => !known.includes(d.toLowerCase()))
   const terminalPath = [binDir, currentPath, ...extraDirs].filter(Boolean).join(';')
 
-  // Procura no mesmo PATH que os terminais usam, só executáveis de verdade: o atalho .ps1 que
-  // o npm cria é bloqueado pela política padrão de execução do PowerShell.
-  const findExecutable = (name: string): string | null => {
-    const found = spawnSync('where', [name], {
-      windowsHide: true,
-      encoding: 'utf8',
-      env: { ...process.env, [pathKey]: terminalPath }
-    })
-    if (found.status !== 0) return null
-    return found.stdout.split(/\r?\n/).map((l) => l.trim()).find((l) => /\.(exe|cmd|bat|com)$/i.test(l)) ?? null
-  }
+  // Procura no mesmo PATH que os terminais usam
+  const findExecutable = createFinder(terminalPath)
 
   // terminal → ID da conversa, um arquivo por agente (sessoes-claude.json, sessoes-opencode.json)
   const sessionStore = (name: string): SpawnContext['claudeSessions'] => {
@@ -150,6 +143,10 @@ export function setupCli(
   }
   const claudeSessions = sessionStore('sessoes-claude.json')
   const openCodeSessions = sessionStore('sessoes-opencode.json')
+  // Aqui, o caminho do arquivo da conversa
+  const codexSessions = sessionStore('sessoes-codex.json')
+  // Aqui, a pasta em que o agente já conversou
+  const folderTalks = sessionStore('conversas-por-pasta.json')
 
   const briefingFileFor = (terminalId: string, text: string): string => {
     const file = join(briefingDir, `${terminalId}.md`)
@@ -220,12 +217,12 @@ export function setupCli(
   // Painel de uso: a barra de status é o único lugar onde o Claude Code entrega os limites do plano
   // sem precisar das credenciais. Quem já tem uma barra própria continua com ela.
   // Estado exato: ganchos assíncronos que avisam quando ele trabalha, espera você ou termina.
-  const claudeSettingsFor = (terminalId: string): string | undefined => {
+  const claudeSettingsFor = (terminalId: string, unguarded: boolean): string | undefined => {
     const prefs = getPrefs()
     const meter = prefs.claudeLimitMeter && !hasOwnStatusLine()
     const file = join(mcpDir, `${terminalId}.guard.json`)
     const hooks = claudeSignalHooks(signalCmd) as Record<string, unknown[]>
-    if (prefs.securityGuard) {
+    if (prefs.securityGuard && !unguarded) {
       hooks.PreToolUse = [
         {
           matcher: 'Bash|PowerShell',
@@ -256,7 +253,7 @@ export function setupCli(
       return t('agentsetup.remoteInstructions')
     },
     mcpConfigFor,
-    codexLaunchFor(id, executable, cwd, instructions, prompt, bypass, notify) {
+    codexLaunchFor(id, executable, cwd, instructions, prompt, bypass, notify, session, trusted) {
       const mcp = JSON.parse(readFileSync(mcpConfigFor(id), 'utf8')).mcpServers.spacepart
       const taskFile = prompt ? join(briefingDir, id + '.task.md') : undefined
       if (taskFile) writeFileSync(taskFile, prompt!, 'utf8')
@@ -266,7 +263,7 @@ export function setupCli(
         SPACEPART_AGENT_KIND: 'codex', SPACEPART_LANG: getLanguage(), [pathKey]: terminalPath
       }
       // lang: os avisos que o codex-launch.cjs monta rodam aqui no app, sem SPACEPART_LANG no ambiente
-      const config = { executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify, lang: getLanguage() }
+      const config = { executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify, session, trusted, lang: getLanguage() }
       writeFileSync(join(mcpDir, id + '.codex.json'), JSON.stringify(config), 'utf8')
       // O terminal abre o codex.exe direto. Passar por um script rodando no próprio app
       // (ELECTRON_RUN_AS_NODE) deixava o Codex sem o terminal: ele fechava na hora, com código 1
@@ -280,11 +277,14 @@ export function setupCli(
         return undefined
       }
     },
+    trust,
     tokenFor: (id) => bus.tokenFor(id),
     openCodeConfigFor,
     briefingFileFor,
     claudeSessions,
     openCodeSessions,
+    codexSessions,
+    folderTalks,
     findExecutable,
     findRole,
     getPrefs,

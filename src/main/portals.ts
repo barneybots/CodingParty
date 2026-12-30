@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { app, webContents, type WebContents } from 'electron'
 import { t } from '@shared/i18n'
 
-// Portals são <webview>s dentro do canvas. Este módulo deixa os agentes ligados a um portal
+// Portals são as páginas da aba navegador (<webview>). Este módulo deixa os agentes ligados a um portal
 // ler a página e agir nela como uma pessoa faria: cliques de mouse reais, texto digitado,
 // teclas. Elementos interativos ganham números ([1], [2]…) no retrato da página, e as
 // ações usam esses números (ou um trecho do texto do elemento).
