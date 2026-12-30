@@ -129,8 +129,20 @@ export function say(text: string, ...actions: Action[]): void {
 export function openTab(tab: TabId): void {
   const { view, setView } = useWorkspace.getState()
   const tabs = view.tabs ?? []
-  setView({ tab, tabs: tabs.includes(tab) ? tabs : [...tabs, tab] })
+  setView({ tab, tabs: tabs.includes(tab) ? tabs : [...tabs, tab], closed: view.closed?.filter((id) => id !== tab) })
   useShell.setState({ projects: false, notices: [], maximized: null })
+}
+
+// Só some da barra: o que tem dentro continua guardado. A conversa nunca fecha
+export function closeTabs(gone: TabId[], shown: TabId[]): void {
+  const { view, setView } = useWorkspace.getState()
+  gone = gone.filter((id) => id !== 'console')
+  const current = currentTab()
+  const left = shown.filter((id) => !gone.includes(id))
+  // Fechou a que estava aberta: vai para a vizinha da esquerda
+  const tab = gone.includes(current) ? (left.findLast((id) => shown.indexOf(id) < shown.indexOf(current)) ?? 'console') : current
+  setView({ tab, tabs: view.tabs?.filter((id) => !gone.includes(id as TabId)), closed: [...new Set([...(view.closed ?? []), ...gone])] })
+  if (tab !== current) useShell.setState({ maximized: null })
 }
 
 export function openSide(side: SideId | null, agent: string | null = null): void {

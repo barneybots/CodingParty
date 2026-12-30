@@ -1,4 +1,5 @@
 import { isAsking } from '../core/screen-question'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, watch } from 'node:fs'
 import os from 'node:os'
@@ -16,7 +17,7 @@ import type {
   RolePermissions,
   TerminalHost
 } from '@shared/ipc'
-import { BYPASS_FLAGS, SETUP_AGENTS } from '@shared/ipc'
+import { BYPASS_FLAGS, REFUSED_OPTIONS, SETUP_AGENTS } from '@shared/ipc'
 import { getLanguage, t } from '@shared/i18n'
 import { AgentScreen } from '../core/agent-screen'
 import { OutputBatch } from '../core/output-batch'
@@ -63,7 +64,7 @@ export interface SpawnContext {
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
   // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
-  openCodeConfigFor(terminalId: string, briefingFile: string, permission?: Record<string, unknown>): string
+  openCodeConfigFor(terminalId: string, briefingFile: string, major: number, permission?: Record<string, unknown>): string
   // Configuração do Claude Code com o gancho da trava de segurança; devolve o caminho
   claudeSettingsFor(terminalId: string, unguarded: boolean): string | undefined
   // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
@@ -353,6 +354,13 @@ function openCodePermission(role: Role | undefined, ctx: SpawnContext, unguarded
   return Object.keys(permission).length ? permission : undefined
 }
 
+// Só o que o papel bloqueia continua valendo (sem regra, o OpenCode 2 já permite, menos ler .env)
+function withoutAsking(permission: Record<string, unknown> = {}): Record<string, unknown> {
+  const { bash, ...rest } = permission
+  const blocked = typeof bash === 'object' ? Object.entries(bash as object).filter(([, effect]) => effect !== 'ask') : []
+  return { read: 'allow', ...rest, ...(typeof bash === 'string' ? { bash } : blocked.length ? { bash: Object.fromEntries(blocked) } : {}) }
+}
+
 // O Claude Code guarda cada conversa em ~/.claude/projects/<pasta com tudo que não é letra
 // ou número trocado por "-">/<id>.jsonl. Sem o arquivo, "--resume" falharia e o agente não abriria.
 function claudeTranscript(cwd: string, sessionId: string): string {
@@ -374,7 +382,25 @@ interface LaunchExtra {
   bypass?: boolean
   // Sem a trava de segurança
   unguarded?: boolean
+  // Versão do OpenCode instalado (a 2 abre de outro jeito)
+  openCode?: number
+  // O programa recusou as opções do app: abre só ele, e as instruções vão com a primeira mensagem
+  plain?: boolean
 }
+
+// O OpenCode 2 trocou opções da 1. Sem resposta, vale a atual
+function openCodeMajor(exe: string): Promise<number> {
+  return new Promise((resolve) => {
+    const script = /\.(cmd|bat)$/i.test(exe)
+    execFile(script ? process.env.ComSpec || 'cmd.exe' : exe, script ? ['/d', '/s', '/c', `""${exe}" --version"`] : ['--version'],
+      { timeout: 5000, windowsHide: true, windowsVerbatimArguments: script, encoding: 'utf8' },
+      (_, out) => resolve(Number(/(\d+)\.\d+\.\d+/.exec(out ?? '')?.[1] ?? 2)))
+  })
+}
+
+// "Unrecognized flag: --mini": a versão instalada não conhece uma opção que o app usa
+const REFUSED = /\b(unrecognized|unknown|unexpected|invalid|no such)\s+(command[- ]line\s+)?(flag|option|argument|switch)/i
+const REFUSED_WITHIN_MS = 20_000
 
 // Tarefa que dá para passar na linha de comando do PowerShell. Aspas duplas somem no caminho até
 // o programa (PowerShell 5.1) e quebras de linha cortam o comando: nesses casos ela é digitada.
@@ -423,6 +449,10 @@ function localAgentCommand(
     return { command, running: false, resumed: false, briefed: false }
   }
 
+  if (extra.plain) return { command: `& ${psQuote(exe)}`, running: true, resumed: false, briefed: false }
+
+  const openCode2 = kind === 'opencode' && (extra.openCode ?? 2) >= 2
+  const mini = kind === 'opencode' && ctx.getPrefs().openCodeMini
   const parts = [`& ${psQuote(exe)}`, ...(cwd ? ctx.trust.prepare(kind, cwd) : [])]
   let resumed = false
   if (kind === 'claude') {
@@ -438,6 +468,11 @@ function localAgentCommand(
       parts.push('--session-id', psQuote(sessionId))
     }
   } else if (kind === 'opencode') {
+    // Interface mínima (opção nas Configurações): um comando na versão 2, uma opção na 1
+    if (mini) parts.push(openCode2 ? 'mini' : '--mini')
+    // A versão 2 divide um servidor entre todas as janelas, e ele não veria a configuração deste
+    // agente: cada um abre o seu
+    if (openCode2) parts.push('--standalone')
     // A conversa deste terminal, que o plugin do CodingParty anotou; sem ela, a última da pasta
     // (só se nenhum outro OpenCode usa a mesma pasta)
     const previous = ctx.openCodeSessions.get(id)
@@ -465,12 +500,10 @@ function localAgentCommand(
   }
   // Modo bypass: o agente não pede aprovação (o Kilo só respeita o --auto sem o daemon dele)
   let bypassEnv: Record<string, string> | undefined
-  if (extra.bypass && BYPASS_FLAGS[kind]) {
+  if (extra.bypass && BYPASS_FLAGS[kind] && !(openCode2 && mini)) {
     parts.push(...BYPASS_FLAGS[kind]!)
     if (kind === 'kilo') bypassEnv = { KILO_NO_DAEMON: '1' }
   }
-  // Interface mínima do OpenCode (opção nas Configurações)
-  if (kind === 'opencode' && ctx.getPrefs().openCodeMini) parts.push('--mini')
   if (kind === 'claude') {
     if (model) parts.push('--model', psQuote(model))
     // Instruções por arquivo: nada de aspas ou quebras de linha passando pela linha de comando
@@ -499,7 +532,10 @@ function localAgentCommand(
   // Se a pessoa já usa OPENCODE_CONFIG, não mexe: as instruções vão com a primeira mensagem.
   if (kind === 'opencode' && !Object.keys(ctx.baseEnv).some((k) => k.toUpperCase() === 'OPENCODE_CONFIG')) {
     const briefing = ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role, ctx))
-    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing, openCodePermission(role, ctx, extra.unguarded === true)) }
+    let permission = openCodePermission(role, ctx, extra.unguarded === true)
+    // A interface mínima da versão 2 não tem --auto: o "não perguntar" vai na configuração
+    if (openCode2 && mini && extra.bypass) permission = withoutAsking(permission)
+    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing, openCode2 ? 2 : 1, permission) }
     return { command: parts.join(' '), running: true, resumed, briefed: true, env, prompted }
   }
   // Sem a configuração extra, o --prompt mandaria a tarefa sem as instruções: vai digitada
@@ -574,7 +610,7 @@ function launchFor(
   const agent = AGENT_BINARIES[kind]
   switch (host.type) {
     case 'local': {
-      if (kind === 'codex') {
+      if (kind === 'codex' && !extra.plain) {
         const executable = ctx.findExecutable('codex')
         const file = resume ? ctx.codexSessions.get(id) : undefined
         const session = file && existsSync(file) ? codexSessionId(file) : undefined
@@ -618,6 +654,8 @@ function launchFor(
 export class PtyManager {
   private sessions = new Map<string, Session>()
   private lastWords = new Map<string, string>()
+  // Quem não aceitou as opções do app (e a primeira tarefa, que ficou por fazer)
+  private refused = new Map<string, { prompt?: string }>()
   private stopping = false
   private batch = new OutputBatch<string>(FRAME_MS, (items) => this.on.output(items.map(({ key, data, whole }) => ({ id: key, data, whole }))))
 
@@ -634,6 +672,8 @@ export class PtyManager {
     const existing = this.sessions.get(id)
     if (existing) {
       this.resize(id, cols, rows)
+      // Quem pediu achava que ele estava desligado: o pedido não se perde
+      if (prompt) void this.submit(id, prompt)
       return existing.proc.started
     }
 
@@ -641,7 +681,20 @@ export class PtyManager {
     const role = this.ctx.findRole(roleId)
     // Retomar só vale para agentes locais (do outro lado não dá para saber se há conversa)
     const wantsResume = Boolean(resume) && where.type === 'local' && this.ctx.getPrefs().resumeConversations
-    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder, bypass, unguarded })
+    let openCode: number | undefined
+    const openCodeExe = kind === 'opencode' && where.type === 'local' && this.ctx.findExecutable('opencode')
+    if (openCodeExe) {
+      openCode = await openCodeMajor(openCodeExe)
+      if (this.stopping) throw new Error(t('agentsetup.shuttingDown'))
+      // Dois pedidos para o mesmo terminal enquanto a versão era conferida
+      const other = this.sessions.get(id)
+      if (other) return other.proc.started
+    }
+    const refused = this.refused.get(id)
+    prompt ??= refused?.prompt
+    const plain = refused !== undefined
+    if (refused) refused.prompt = undefined
+    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder, bypass, unguarded, openCode, plain })
 
     const proc = this.startProcess(launch.file, launch.args, {
       name: 'xterm-256color',
@@ -705,6 +758,13 @@ export class PtyManager {
           this.sendLastScreen(id, s)
           this.lastWords.set(id, s.screen.lastLines(LAST_WORDS))
           s.screen.dispose()
+          // Opção que esta versão do programa não conhece: a janela abre de novo, sem as opções do app.
+          // Com um papel que bloqueia algo, não: sem as opções, o bloqueio sumiria
+          const free = Object.values(effectivePermissions(role, this.ctx)).every(Boolean)
+          if (!plain && free && exitCode !== 0 && s.agentRunning && s.local && !s.talked && Date.now() - s.startedAt < REFUSED_WITHIN_MS && REFUSED.test(s.screen.lastLines(LAST_WORDS) ?? '')) {
+            this.refused.set(id, { prompt })
+            return this.on.exit(id, REFUSED_OPTIONS)
+          }
           this.on.exit(id, exitCode)
         })
       })

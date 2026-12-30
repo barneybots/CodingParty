@@ -80,6 +80,10 @@ command; permissions and questions from the new agent are still answered by the 
 - **OpenCode on Windows:** starts with an extra configuration (`OPENCODE_CONFIG`), merged with yours, holding the
   CodingParty and role instructions and the `spacepart` MCP server. This works even if you type directly in its
   terminal. If you already use `OPENCODE_CONFIG`, the app leaves it alone and the instructions go with the first message.
+  OpenCode 2 starts with `--standalone`, because its shared background server would not see each agent's configuration.
+- **An option the installed version does not know:** if an agent closes right away complaining about an option, the app
+  opens it again without any, and the instructions go with the first message. Agents whose role blocks something are
+  left closed, because the block depends on those options.
 - **Codex on Windows:** starts directly in the chosen folder, with the initial task as an argument and the CodingParty
   MCP server configured for that terminal. Long instructions and tasks are written to complete local files that the
   agent is given to read. Later messages are pasted, followed by a separate Enter. Requires a Codex CLI that supports

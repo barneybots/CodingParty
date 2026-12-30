@@ -91,6 +91,9 @@ body { background: var(--cp-bg); color: var(--cp-text); font: 400 14px/20px var(
 .cp-tabs { position: relative; flex: none; display: flex; align-items: stretch; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--cp-line); overflow-x: auto; scrollbar-width: none; }
 .cp-tab { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: none; border: 0; color: var(--cp-text-2); white-space: nowrap; }
 .cp-tab:hover, .cp-tab[aria-selected='true'] { color: var(--cp-text); }
+.cp-tab__x { width: 20px; margin: 10px 6px 10px -8px; padding: 0; background: none; border: 0; border-radius: 4px; color: var(--cp-text-2); opacity: 0; transition: opacity 120ms var(--cp-out), background 120ms var(--cp-out); }
+.cp-tab__x:hover { color: var(--cp-text); background: var(--cp-line); }
+.cp-tab:hover + .cp-tab__x, .cp-tab[aria-selected='true'] + .cp-tab__x, .cp-tab__x:hover, .cp-tab__x:focus-visible { opacity: 1; }
 .cp-tab__n { color: var(--cp-faint); }
 .cp-tabs__mark { position: absolute; left: 0; bottom: 0; height: 2px; width: 1px; background: var(--cp-accent); transform-origin: left; transition: transform 120ms var(--cp-out); }
 

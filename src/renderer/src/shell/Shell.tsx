@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { REFUSED_OPTIONS } from '@shared/ipc'
 import { t as t0, type Key } from '@shared/i18n'
 import { useT } from '../i18n'
 import { playChime } from '../chime'
 import { useThemeKey } from '../components/theme'
 import { motionOn } from '../motion'
 import { useWorkspace } from '../store/workspace'
-import { agentOf, focusTerminal, goTo, start, targets, terminals, terminalsOf, useAgents, type AgentState } from './agents'
+import { agentOf, focusTerminal, goTo, nameOf, reopen, start, targets, terminals, terminalsOf, useAgents, type AgentState } from './agents'
 import { Backdrop, ripple, setBackdrop } from './backdrop'
 import { allowAll, nextWaiting } from './commands'
 import { Console, Guards } from './Console'
@@ -23,7 +24,7 @@ import { openTask } from './board'
 import { BrowserLayer } from './BrowserView'
 import { watchClicks } from './tips'
 import { useLimits } from './usage'
-import { cheer, currentTab, fillLine, focusLine, notify, openSide, openTab, say, TABS, useShell, type Notice, type TabId } from './state'
+import { cheer, choose, closeTabs, currentTab, fillLine, focusLine, isTab, notify, openSide, openTab, say, TABS, useShell, type Notice, type TabId } from './state'
 import { TeamView } from './TeamView'
 import { Btn, Sign } from './ui'
 import { newAgent } from './wizard'
@@ -50,7 +51,7 @@ function useTabs(): TabId[] {
   const has = (type: string): boolean => nodes.some((node) => node.type === type)
   const agents = nodes.filter((node) => node.type === 'terminal').length
   const earned: Partial<Record<TabId, boolean>> = { console: true, team: agents > 1, board: has('board'), notes: has('note'), browser: has('portal'), images: has('generator') }
-  return TABS.filter((id) => VIEWS[id] && (level === 'completo' || earned[id] || view.tabs?.includes(id) || view.tab === id))
+  return TABS.filter((id) => VIEWS[id] && (view.tab === id || (!view.closed?.includes(id) && (level === 'completo' || earned[id] || view.tabs?.includes(id)))))
 }
 
 export function Shell(): React.JSX.Element {
@@ -140,6 +141,22 @@ function Top({ home }: { home: boolean }): React.JSX.Element {
   )
 }
 
+// Botão direito numa aba, como no navegador
+async function tabMenu(id: TabId, name: string, shown: TabId[]): Promise<void> {
+  const others = shown.filter((tab) => tab !== id && tab !== 'console')
+  const closed = (useWorkspace.getState().view.closed ?? []).filter(isTab).filter((tab) => !shown.includes(tab))
+  const options = [
+    ...(id === 'console' ? [] : [{ label: t0('con.tab.close'), hint: t0('con.tab.closeHint'), value: 'close' as const }]),
+    ...(others.length ? [{ label: t0('con.tab.closeOthers'), value: 'others' as const }] : []),
+    ...(closed.length ? [{ label: t0('con.tab.reopen'), hint: closed.map((tab) => t0(`con.tab.${tab}` as Key)).join(', '), value: 'reopen' as const }] : [])
+  ]
+  if (!options.length) return
+  const pick = await choose<'close' | 'others' | 'reopen'>(t0('con.tab.menu', { name }), options)
+  if (pick === 'close') closeTabs([id], shown)
+  if (pick === 'others') closeTabs(others, shown)
+  if (pick === 'reopen') openTab(closed.at(-1)!)
+}
+
 function Tabs(): React.JSX.Element | null {
   const { t } = useT()
   const tabs = useTabs()
@@ -157,12 +174,20 @@ function Tabs(): React.JSX.Element | null {
   if (tabs.length < 2) return null
   return (
     <div className="cp-tabs" ref={bar} role="tablist" aria-label={t('con.tabs')}>
-      {tabs.map((id, i) => (
-        <button key={id} type="button" role="tab" className="cp-tab" aria-selected={id === current} title={`Ctrl+Shift+${i + 1}`} onClick={() => openTab(id)}>
-          <span className="cp-tab__n" aria-hidden="true">{i + 1}</span>{t(`con.tab.${id === 'console' && level !== 'completo' && agents.length < 2 ? 'chat' : id}` as Key)}{BADGES[id]?.()}
+      {tabs.map((id, i) => {
+        const name = t(`con.tab.${id === 'console' && level !== 'completo' && agents.length < 2 ? 'chat' : id}` as Key)
+        return (
+        <Fragment key={id}>
+        <button type="button" role="tab" className="cp-tab" data-tab={id} aria-selected={id === current} title={t(id === 'console' ? 'con.tab.hintFixed' : 'con.tab.hint', { keys: `Ctrl+Shift+${i + 1}` })} onClick={() => openTab(id)}
+          onContextMenu={(e) => { e.preventDefault(); void tabMenu(id, name, tabs) }}
+          onAuxClick={(e) => { if (e.button === 1) closeTabs([id], tabs) }} onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}>
+          <span className="cp-tab__n" aria-hidden="true">{i + 1}</span>{name}{BADGES[id]?.()}
           {id === 'team' && worst && <Sign state={worst} />}
         </button>
-      ))}
+        {id !== 'console' && <button type="button" className="cp-tab__x" title={t('con.tab.close')} aria-label={`${t('con.tab.close')}: ${name}`} onClick={() => closeTabs([id], tabs)}>×</button>}
+        </Fragment>
+        )
+      })}
       <span className="cp-tabs__mark" ref={mark} />
     </div>
   )
@@ -276,7 +301,10 @@ function useEvents(): void {
     const offs = [
       pty.onAnyExit(({ id, exitCode }) => {
         if (agentOf(id)?.data.unloaded) return
-        useShell.setState((s) => ({ exited: { ...s.exited, [id]: exitCode } }))
+        if (exitCode !== REFUSED_OPTIONS) return useShell.setState((s) => ({ exited: { ...s.exited, [id]: exitCode } }))
+        if (!agentOf(id)) return
+        say(t0('con.agent.refused', { name: nameOf(id) }))
+        void reopen(id)
       }),
       // Reabriu com outra permissão: já está ligado, só as telas se ligam ao processo novo
       pty.onRelaunched((id) => {

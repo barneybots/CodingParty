@@ -77,7 +77,7 @@ export default {
   'settings.toggle.claudeLimitMeter': 'Measure Claude Code plan limits',
   'settings.toggle.claudeLimitMeterHint': 'Shows the percentage in the usage panel. Uses the Claude Code status line, which then shows context and limits in its footer instead of most keyboard hints. Applies to agents started after the change.',
   'settings.toggle.openCodeMini': 'OpenCode in minimal interface',
-  'settings.toggle.openCodeMiniHint': 'Opens OpenCode with --mini: without the big logo screen, taking less room on the card. The context counter may not show in this mode. Applies to agents started after the change.',
+  'settings.toggle.openCodeMiniHint': 'Opens OpenCode in its mini mode: without the big logo screen, taking less room on the card. The context counter may not show in this mode. Applies to agents started after the change.',
   'settings.toggle.securityGuard': 'Safety guard',
   'settings.toggle.securityGuardHint': 'Before an agent runs something as administrator, touches the Windows registry or deletes outside the project folder, CodingParty asks for your approval (in OpenCode, the question shows up in its terminal). Applies to agents started after the change.',
   'settings.toggle.comfyAutoStart': 'Start ComfyUI automatically',

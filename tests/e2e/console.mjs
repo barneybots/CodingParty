@@ -319,6 +319,52 @@ await part('imagens', async () => {
   await shot('imagens')
 })
 
+await part('abas', async () => {
+  const tabs = () => app.evaluate(`[...document.querySelectorAll('.cp-tab')].map((e) => e.dataset.tab).join()`)
+  const mouse = (tab, type, button) => app.evaluate(`document.querySelector('[data-tab="${tab}"]').dispatchEvent(new MouseEvent('${type}', { bubbles: true, cancelable: true, button: ${button} }))`)
+  const gone = (tab) => app.until(`!document.querySelector('[data-tab="${tab}"]')`, `a aba ${tab} fechar`)
+  await app.say('/imagem uma casa azul')
+  await app.until(`!!document.querySelector('[data-tab="images"]')`, 'a aba de imagens')
+  await mouse('images', 'contextmenu', 2)
+  await sleep(300)
+  await shot('aba-menu')
+  await app.answer('fechar a aba')
+  await gone('images')
+  ok((await nodes('generator')).length > 0, 'fechar a aba apagou o gerador')
+  ok(await app.evaluate(`${S}.view.tab !== 'images'`), 'continuou na aba fechada')
+  // Volta pelo comando, com o que tinha, e fecha pelo × e pelo botão do meio
+  await app.say('/imagem')
+  await app.until(`!!document.querySelector('[data-tab="images"]')`, 'a aba voltar')
+  await app.evaluate(`document.querySelector('[data-tab="images"] + .cp-tab__x').click()`)
+  await gone('images')
+  await app.say('/nota compras')
+  await app.until(`!!document.querySelector('[data-tab="notes"]')`, 'a aba de notas')
+  await mouse('notes', 'auxclick', 1)
+  await gone('notes')
+  // A primeira não fecha; reabrir traz a última
+  await app.say('/quadro')
+  await app.until(`!!document.querySelector('[data-tab="board"]')`, 'a aba do quadro')
+  await mouse('console', 'auxclick', 1)
+  await mouse('console', 'contextmenu', 2)
+  await app.answer('reabrir a última fechada')
+  await app.until(`${S}.view.tab === 'notes'`, 'reabrir a última')
+  ok((await tabs()).startsWith('console'), 'a conversa fechou')
+})
+
+await part('recusa', async () => {
+  // Um programa atualizado que não conhece mais nenhuma opção
+  writeFileSync(world.at('bin', 'pi.cmd'), `@if not "%~1"=="" (echo error: unexpected argument '%~1' found& exit /b 2)\r\n@node "%~dp0agente.cjs" pi\r\n`)
+  await app.say('/novo pi')
+  await app.answer('Gil')
+  await app.answer('Não')
+  await waitFor(async () => (await wrote('Gil'))?.includes('pronto'), 20_000)
+  await app.sees('não aceitou as opções')
+  await app.say('@Gil tudo certo')
+  await waitFor(async () => (await wrote('Gil')).includes('Recebi: tudo certo'), 15_000)
+  ok((await wrote('Gil')).includes('Recebi: tudo certo'), 'a mensagem se perdeu na reabertura')
+  writeFileSync(world.at('bin', 'pi.cmd'), `@node "%~dp0agente.cjs" pi %*\r\n`)
+})
+
 await part('paineis', async () => {
   await need('Bia')
   await app.say('@Claude !rode send Bia "oi"')
@@ -618,6 +664,7 @@ await part('queda', async () => {
 })
 
 await part('reabrir', async () => {
+  await openFolder('loja')
   await need('Bia')
   if (!await app.nodeId('Pio')) await agent('pi', 'Pio', false)
   await app.say('@Bia oi')

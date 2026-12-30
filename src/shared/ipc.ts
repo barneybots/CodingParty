@@ -66,8 +66,8 @@ export const SETUP_AGENTS: SetupItem[] = [
     label: 'OpenCode',
     get hint() { return t('ipc.setup.opencode') },
     bin: 'opencode',
-    command: 'npm.cmd install -g opencode-ai',
-    npmPackage: 'opencode-ai',
+    command: 'npm.cmd install -g @opencode/cli',
+    npmPackage: '@opencode/cli',
     url: 'https://opencode.ai',
     needs: ['node']
   },
@@ -257,6 +257,9 @@ export type AgentKind = 'shell' | 'claude' | 'codex' | 'opencode' | 'freebuff' |
 
 // Agentes de IA (tudo menos o shell), na ordem em que aparecem nas listas
 export const AI_AGENTS: Exclude<AgentKind, 'shell'>[] = ['claude', 'codex', 'opencode', 'kilo', 'qwen', 'kimi', 'pi', 'grok', 'agy', 'freebuff', 'zcode']
+
+// Código de saída que o motor usa quando o programa não conhece uma opção do app
+export const REFUSED_OPTIONS = -40
 
 // Modo bypass: o agente roda ferramentas, comandos e edições sem pedir aprovação (flag de cada um).
 // A trava de segurança do CodingParty continua valendo no Claude Code (ela é um gancho).
@@ -1200,6 +1203,8 @@ export interface ProjectView {
   tab?: string
   // Abas que já apareceram (no Essencial, cada uma aparece quando passa a ter o que mostrar)
   tabs?: string[]
+  // Abas que a pessoa fechou: voltam quando ela abrir de novo
+  closed?: string[]
   // Para quem vai o que ela escreve ("all": a equipe)
   target?: string
   // Conversa ou terminal na aba da conversa

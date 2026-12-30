@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test, { after } from 'node:test'
 import { AgentScreen } from '../../src/core/agent-screen'
 import { PtyHostClient } from '../../src/core/pty-host-client'
@@ -405,4 +407,40 @@ test('meta: 12 terminais escrevendo ao mesmo tempo e a digitação continua ráp
   console.log(`# tecla de volta: parado ${calm[10].toFixed(0)} ms (pior ${calm[19].toFixed(0)}), com 12 escrevendo ${loaded[10].toFixed(0)} ms (pior ${loaded[19].toFixed(0)}); ${(total / 1e6).toFixed(1)} milhões de caracteres`)
   for (const term of busy) assert.match(term.text, /FIM \d+/)
   assert.ok(loaded[10] < 100, 'mediana ' + loaded[10])
+})
+
+// ---------- Abrir o OpenCode 1 e o 2 ----------
+
+test('OpenCode: cada versão abre com as opções que ela conhece', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codingparty-opencode-'))
+  try {
+    const opened = async (version, { mini = false, resume = false, bypass = false, prompt = undefined } = {}) => {
+      const exe = join(dir, 'opencode.cmd')
+      writeFileSync(exe, `@echo opencode v${version}\r\n`)
+      let command, asked
+      const manager = new PtyManager({
+        baseEnv: {}, env: {}, signalCmd: '', imagesDir: '', agentInstructions: '', remoteInstructions: '',
+        findRole: () => undefined, findExecutable: () => exe, trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', briefingFileFor: () => 'b.md',
+        getPrefs: () => ({ openCodeMini: mini, resumeConversations: true, securityGuard: true }), openCodeSessions: { get: () => 'ses_1' },
+        openCodeConfigFor: (_id, _file, major, permission) => { asked = { major, permission }; return 'c.json' }
+      }, { output() {}, status() {}, exit() {} }, (_file, args) => {
+        command = args.at(-1).split('opencode.cmd\' ')[1] ?? ''
+        return { onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write() {}, resize() {}, pause() {}, resume() {}, kill() {}, started: Promise.resolve() }
+      })
+      await manager.spawn({ id: 'a', workspaceId: 'w', kind: 'opencode', cwd: dir, cols: 80, rows: 24, resume, bypass, prompt })
+      return { command, ...asked }
+    }
+    assert.equal((await opened('1.18.30', { mini: true, prompt: 'oi' })).command, `--mini --prompt 'oi'`)
+    assert.equal((await opened('1.18.30', { bypass: true })).command, '--auto')
+    assert.equal((await opened('1.18.30')).major, 1)
+    assert.equal((await opened('2.6.7', { mini: true, prompt: 'oi' })).command, `mini --standalone --prompt 'oi'`)
+    assert.equal((await opened('2.6.7', { mini: true, resume: true })).command, `mini --standalone --session 'ses_1'`)
+    assert.equal((await opened('2.6.7', { bypass: true })).command, '--standalone --auto')
+    // A interface mínima da 2 não tem --auto: a configuração é que deixa de perguntar
+    const free = await opened('2.6.7', { mini: true, bypass: true })
+    assert.deepEqual([free.command, free.major, JSON.stringify(free.permission).includes('ask')], ['mini --standalone', 2, false])
+    assert.ok(JSON.stringify((await opened('2.6.7', { mini: true })).permission).includes('ask'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

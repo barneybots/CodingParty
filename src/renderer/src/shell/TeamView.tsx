@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AGENT_LABELS } from '@shared/ipc'
+import { AGENT_LABELS, REFUSED_OPTIONS } from '@shared/ipc'
 import { useT } from '../i18n'
 import { useWorkspace } from '../store/workspace'
 import { TerminalView } from '../terminal/TerminalView'
@@ -71,7 +71,7 @@ export function AgentPanel({ id, solo, style }: { id: string; solo?: boolean; st
       <div className="cp-term__tag"><span>{t('con.realTerminal')}</span><span title={cwd}>{cwd}</span></div>
       <div className="cp-term__screen">
         {turn && <TerminalView id={id} workspaceId={workspaceId} kind={kind} cwd={cwd} fontSize={terminalFontSize} fontFamily={terminalFont || undefined}
-          onExit={(code) => useShell.setState((s) => ({ exited: { ...s.exited, [id]: code } }))} />}
+          onExit={(code) => code !== REFUSED_OPTIONS && useShell.setState((s) => ({ exited: { ...s.exited, [id]: code } }))} />}
         {off && (
           <div className="cp-term__off">
             <p>{unloaded ? t('con.agent.asleep') : t('con.agent.left')}</p>

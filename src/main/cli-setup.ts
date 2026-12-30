@@ -5,7 +5,7 @@ import os from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { getLanguage, t } from '@shared/i18n'
-import { claudeSignalHooks, fileUrl, OPENCODE_PLUGIN, SIGNAL_CMD } from './agent-signals'
+import { claudeSignalHooks, fileUrl, OPENCODE_PLUGIN, OPENCODE2_PLUGIN, SIGNAL_CMD } from './agent-signals'
 import { createFinder } from '../core/find-executable'
 import type { AgentBus } from './bus'
 import { imagesFolder } from './generators'
@@ -106,6 +106,11 @@ export function setupCli(
   writeFileSync(signalCmd, SIGNAL_CMD)
   const openCodePlugin = join(binDir, 'codingparty-opencode-plugin.js')
   writeFileSync(openCodePlugin, OPENCODE_PLUGIN)
+  // O OpenCode 2 só aceita plugin em pasta
+  const openCode2Plugin = join(binDir, 'codingparty-opencode')
+  mkdirSync(openCode2Plugin, { recursive: true })
+  writeFileSync(join(openCode2Plugin, 'package.json'), JSON.stringify({ name: 'codingparty-opencode', version: '1.0.0', type: 'module', main: 'index.js' }))
+  writeFileSync(join(openCode2Plugin, 'index.js'), OPENCODE2_PLUGIN)
   writeFileSync(join(binDir, 'spacepart.cmd'), CMD_SHIM)
   writeFileSync(join(binDir, 'spacepart'), SH_SHIM)
   // O mesmo comando com o nome novo do app (spacepart continua valendo para papéis e equipes antigos)
@@ -181,30 +186,29 @@ export function setupCli(
 
   // Para o OpenCode: as instruções (por arquivo) e o mesmo servidor MCP, no formato dele.
   // Ele soma este arquivo à configuração da pessoa, então modelo e permissões dela continuam valendo.
-  const openCodeConfigFor = (terminalId: string, briefingFile: string, permission?: Record<string, unknown>): string => {
+  const openCodeConfigFor = (terminalId: string, briefingFile: string, major: number, permission?: Record<string, unknown>): string => {
     const file = join(mcpDir, `${terminalId}.opencode.json`)
+    const server = {
+      type: 'local',
+      command: [process.execPath, cliScript('spacepart-mcp.cjs')],
+      environment: {
+        ELECTRON_RUN_AS_NODE: '1',
+        SPACEPART_BUS: bus.pipePath,
+        SPACEPART_TOKEN: bus.tokenFor(terminalId),
+        SPACEPART_TERMINAL_ID: terminalId,
+        // Idioma das descrições das ferramentas e das mensagens do próprio servidor
+        SPACEPART_LANG: getLanguage()
+      }
+    }
     const config = {
       $schema: 'https://opencode.ai/config.json',
       instructions: [briefingFile],
       // Avisa o estado (trabalhando, esperando você, terminou) e o ID da conversa
-      plugin: [fileUrl(openCodePlugin)],
+      ...(major >= 2 ? { plugins: [fileUrl(openCode2Plugin)] } : { plugin: [fileUrl(openCodePlugin)] }),
       // Bloqueios do papel (comandos, edição, internet, administrador)
       ...(permission ? { permission } : {}),
-      mcp: {
-        spacepart: {
-          type: 'local',
-          command: [process.execPath, cliScript('spacepart-mcp.cjs')],
-          environment: {
-            ELECTRON_RUN_AS_NODE: '1',
-            SPACEPART_BUS: bus.pipePath,
-            SPACEPART_TOKEN: bus.tokenFor(terminalId),
-            SPACEPART_TERMINAL_ID: terminalId,
-            // Idioma das descrições das ferramentas e das mensagens do próprio servidor
-            SPACEPART_LANG: getLanguage()
-          },
-          enabled: true
-        }
-      }
+      // codemode: false deixa cada ferramenta à vista do modelo, como na versão 1
+      mcp: major >= 2 ? { servers: { spacepart: { ...server, codemode: false } } } : { spacepart: { ...server, enabled: true } }
     }
     writeFileSync(file, JSON.stringify(config, null, 2))
     return file

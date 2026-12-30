@@ -31,15 +31,13 @@ export const SIGNAL_CMD = [
   ''
 ].join('\r\n')
 
-// Plugin do OpenCode. Roda dentro do OpenCode, que herda as variáveis do terminal. Escreve direto
-// no arquivo (sem abrir processos) e nunca deixa um erro chegar ao OpenCode.
-export const OPENCODE_PLUGIN = `import { writeFileSync } from "node:fs"
+// O que os dois plugins do OpenCode (1 e 2) têm em comum
+const OPENCODE_COMMON = `import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const dir = process.env.SPACEPART_SIGNALS
 const id = process.env.SPACEPART_TERMINAL_ID
 const busy = new Set()
-const replies = ["permission.replied", "question.replied", "question.rejected"]
 let last = ""
 let session = ""
 
@@ -61,6 +59,12 @@ function remember(sessionID) {
   session = sessionID
   write(".session", sessionID)
 }
+`
+
+// Plugin do OpenCode. Roda dentro do OpenCode, que herda as variáveis do terminal. Escreve direto
+// no arquivo (sem abrir processos) e nunca deixa um erro chegar ao OpenCode.
+export const OPENCODE_PLUGIN = `${OPENCODE_COMMON}
+const replies = ["permission.replied", "question.replied", "question.rejected"]
 
 async function event({ event }) {
   try {
@@ -129,3 +133,40 @@ export function codexNotifyOverride(signalCmd: string): string | undefined {
   }
   return `notify=['cmd.exe','/d','/c','${signalCmd}','finished']`
 }
+
+// O OpenCode 2 mudou o formato dos plugins e o nome dos avisos. Uma conversa auxiliar começa com a
+// principal ainda trabalhando: só a primeira conta como a conversa do terminal.
+export const OPENCODE2_PLUGIN = `${OPENCODE_COMMON}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function event(type, sessionID) {
+  if (type === "session.execution.started") {
+    if (busy.size === 0) remember(sessionID)
+    busy.add(sessionID)
+    report("busy")
+  } else if (type.startsWith("session.execution.")) {
+    busy.delete(sessionID)
+    if (busy.size === 0) report("finished")
+  } else if (type === "permission.asked" || type === "form.created") {
+    report("waiting")
+  } else if (["permission.replied", "form.replied", "form.cancelled"].includes(type) && busy.size > 0) {
+    report("busy")
+  }
+}
+
+export default {
+  id: "codingparty",
+  setup(ctx) {
+    const stop = new AbortController()
+    void (async () => {
+      while (!stop.signal.aborted) {
+        try {
+          for await (const e of ctx.event.subscribe({ signal: stop.signal })) event(e.type, e.data?.sessionID)
+        } catch {}
+        await pause(1000)
+      }
+    })()
+    return () => stop.abort()
+  }
+}
+`
