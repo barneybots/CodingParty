@@ -7,6 +7,7 @@ import { choose, currentTab, focusLine, log, notify, openTab, say, useShell } fr
 import { ripple } from './backdrop'
 import { expandRefs } from './refs'
 import { sound } from '../chime'
+import { welcome } from './teams'
 
 // O que se faz com um agente, de qualquer tela: ligar, mandar um pedido, parar, encerrar, ir até ele.
 
@@ -116,6 +117,7 @@ export interface NewAgent {
 export function create({ prompt, ...agent }: NewAgent): string {
   const store = useWorkspace.getState()
   const id = store.addTerminal({ ...agent })
+  if (agent.kind !== 'shell') welcome(id)
   if (prompt) {
     setPendingPrompt(id, expandRefs(prompt, useWorkspace.getState().nodes, agent.kind))
     log({ kind: 'you', to: id, text: prompt })

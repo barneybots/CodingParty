@@ -341,6 +341,7 @@ export default {
   'con.access.write': 'reads and writes',
   'con.access.read': 'only reads',
   'con.access.none': "can't see it",
+  'con.access.open': 'open to the agents',
   // Quadro e tarefas
   'con.board.empty': 'The board keeps the tasks: what is left, who is on it and what is done.',
   'con.board.first': 'create the first task',

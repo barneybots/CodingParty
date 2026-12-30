@@ -103,6 +103,13 @@ export function inherit(id: string, from: string[]): void {
   }
 }
 
+// Agente novo: alcança o que já estava aberto a todos os outros. Sendo o primeiro, alcança tudo
+export function welcome(id: string): void {
+  const others = terminals().filter((agent) => agent.id !== id && agent.data.kind !== 'shell').map((agent) => agent.id)
+  if (others.length) return inherit(id, others)
+  for (const node of useWorkspace.getState().nodes) if (node.type !== 'terminal' && node.type !== 'band') setAccess(node.id, [id], 'write')
+}
+
 // A equipe e o que ela alcança, com um acesso por agente (para salvar ou exportar)
 export function contentsOf(team: BandFlowNode): { nodes: AppNode[]; edges: SavedEdge[] } {
   const { nodes, edges } = useWorkspace.getState()

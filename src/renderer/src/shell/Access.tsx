@@ -1,7 +1,8 @@
 import { useT } from '../i18n'
 import { useWorkspace } from '../store/workspace'
 import { terminals } from './agents'
-import { accessOf, setAccess, type Access as Level } from './teams'
+import { accessOf, setAccess, share, type Access as Level } from './teams'
+import { Btn } from './ui'
 
 // Quem alcança uma nota, um quadro, uma página ou um gerador, e se pode mexer
 export function Access({ id }: { id: string }): React.JSX.Element | null {
@@ -23,11 +24,13 @@ export function Access({ id }: { id: string }): React.JSX.Element | null {
       {options.map(([level, text]) => <button key={level} type="button" className="cp-choice" aria-pressed={value === level} onClick={() => setAccess(id, ids, level)}>{text}</button>)}
     </div>
   )
-  return (
+  const box = (
     <details className="cp-access">
       <summary>{label}</summary>
       {agents.length > 1 && row('all', t('con.everyone'), levels.size === 1 ? [...levels][0] : undefined, agents.map((agent) => agent.id))}
       {agents.map((agent) => row(agent.id, agent.data.title, now.get(agent.id), [agent.id]))}
     </details>
   )
+  // Ninguém alcança: um clique resolve
+  return reach.length ? box : <div className="cp-access-shut">{box}<Btn onClick={() => share(id)}>{t('con.access.open')}</Btn></div>
 }

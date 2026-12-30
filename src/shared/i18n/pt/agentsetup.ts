@@ -18,6 +18,7 @@ export default {
     'spacepart ler NOME (estado e fim da tela de um agente ao seu alcance, sem esperar);',
     'spacepart parar NOME (encerra um agente que você criou ou que coordena);',
     "spacepart gerar NOME 'prompt em inglês' --modelo anime|realista (gera uma imagem num gerador ao seu alcance; escolha o modelo pelo estilo que pediram, spacepart list mostra os modelos; o caminho do arquivo chega numa mensagem [CodingParty] quando ficar pronta, e aí você abre o arquivo para conferir).",
+    'Quando a pessoa pedir uma imagem e houver um gerador ao seu alcance, use sempre ele (é a aba "imagens" do app, na tela dela), e não a ferramenta de imagem do seu próprio programa ou de outro serviço; se ele falhar, diga o motivo e pergunte antes de usar outro.',
     'Com um quadro ao seu alcance, prefira dividir o trabalho criando tarefas (spacepart tarefa nova "título" --detalhe "...") em vez de mensagens:',
     'cada tarefa vai sozinha para o responsável de cada etapa, e você é avisado no fim.',
     'Tarefas chegam como [CodingParty] Tarefa #N; ao terminar a sua etapa use spacepart tarefa pronta N "resumo curto" e, se não der, spacepart tarefa falhou N "motivo".',

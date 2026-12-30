@@ -510,6 +510,9 @@ export class AgentBus {
         for (const m of models) lines.push(`  - ${m} — ${styleLabel(m)}`)
       }
     }
+    // Sem isto, o agente acha que não há nenhum e usa o de outro serviço
+    const shut = (topology.generators ?? []).filter((g) => !generators.includes(g))
+    if (!generators.length && shut.length) lines.push('', t('bus.list.generatorsShut', { names: shut.map((g) => g.title).join(', ') }))
     if (boards.length) {
       lines.push('', t('bus.list.boards'))
       for (const b of boards) lines.push(`  - ${b.title}: ${b.stages.map((s) => s.name).join(' → ')}${ro(b.id)}`)

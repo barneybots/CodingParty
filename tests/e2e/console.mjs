@@ -319,6 +319,31 @@ await part('imagens', async () => {
   await shot('imagens')
 })
 
+await part('alcance', async () => {
+  // Um gerador aberto antes dos agentes: quem chega depois também alcança
+  await openFolder('fotos')
+  await app.say('/imagem')
+  await app.until(`${S}.nodes.some((n) => n.type === 'generator')`, 'o gerador')
+  await app.say('/novo claude')
+  await app.answer('Rui')
+  await waitFor(async () => (await wrote('Rui'))?.includes('pronto'), 15_000)
+  await app.say('@Rui !rode list')
+  await waitFor(async () => (await wrote('Rui')).includes('Geradores de imagem ao seu alcance'), 15_000)
+  ok((await wrote('Rui')).includes('Geradores de imagem ao seu alcance'), 'o agente novo não alcança o gerador')
+  // Fechado pela pessoa: o agente fica sabendo que existe, e um clique libera
+  await app.evaluate(`window.__spacepart.store.setState({ edges: [] })`)
+  await sleep(800)
+  await app.say('@Rui !rode list')
+  await waitFor(async () => (await wrote('Rui')).includes('ainda não liberou'), 15_000)
+  ok((await wrote('Rui')).includes('ainda não liberou'), 'o agente não soube do gerador fechado')
+  await app.say('/imagem')
+  await sleep(400)
+  await shot('gerador-fechado')
+  await app.press('=liberar para os agentes')
+  await app.sees('todos os agentes leem e escrevem')
+  await openFolder('loja')
+})
+
 await part('abas', async () => {
   const tabs = () => app.evaluate(`[...document.querySelectorAll('.cp-tab')].map((e) => e.dataset.tab).join()`)
   const mouse = (tab, type, button) => app.evaluate(`document.querySelector('[data-tab="${tab}"]').dispatchEvent(new MouseEvent('${type}', { bubbles: true, cancelable: true, button: ${button} }))`)

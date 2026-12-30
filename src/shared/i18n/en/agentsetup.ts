@@ -20,6 +20,7 @@ export default {
     'spacepart read NAME (state and end of the screen of an agent available to you, without waiting);',
     'spacepart stop NAME (stops an agent you created or that you command);',
     "spacepart generate NAME 'prompt in English' --modelo anime|realistic (generates an image in a generator available to you; pick the model by the requested style, spacepart list shows the models; the file path arrives in a [CodingParty] message when it is ready, and then you open the file to check it).",
+    'When the person asks for an image and a generator is available to you, always use it (it is the "images" tab of the app, on their screen), not the image tool of your own program or another service; if it fails, say why and ask before using another one.',
     'With a board connected, prefer splitting the work by creating tasks (spacepart task new "title" --detalhe "...") instead of messages:',
     'each task goes on its own to the owner of each stage, and you are notified at the end.',
     'Tasks arrive as [CodingParty] Task #N; when you finish your stage use spacepart task done N "short summary" and, if it does not work out, spacepart task fail N "reason".',

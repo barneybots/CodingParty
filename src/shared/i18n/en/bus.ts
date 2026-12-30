@@ -39,6 +39,7 @@ export default {
   'bus.list.portals': 'Web pages available to you (spacepart portal <name> read):',
   'bus.list.files': 'Files available to you (read or use them by path):',
   'bus.list.generators': 'Image generators available to you (spacepart generate <name> "<prompt in English>" [--modelo <model or style>]):',
+  'bus.list.generatorsShut': 'The app has an image generator the person has not opened to you yet: {names}. If they ask for an image, ask them to click "open to the agents" in the images tab.',
   'bus.list.lastImage': '; last image: {path}',
   'bus.list.defaultComfyModel': 'ComfyUI default model',
   'bus.list.models': 'Image models (pick by the requested style: --modelo anime, --modelo realistic or the file name):',

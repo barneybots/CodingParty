@@ -341,6 +341,7 @@ export default {
   'con.access.write': 'lê e escreve',
   'con.access.read': 'só lê',
   'con.access.none': 'não vê',
+  'con.access.open': 'liberar para os agentes',
   // Quadro e tarefas
   'con.board.empty': 'O quadro guarda as tarefas: o que falta, quem está fazendo e o que já ficou pronto.',
   'con.board.first': 'criar a primeira tarefa',

@@ -36,6 +36,7 @@ export default {
   'bus.list.portals': 'Páginas web ao seu alcance (spacepart portal <nome> ler):',
   'bus.list.files': 'Arquivos ao seu alcance (leia ou use pelo caminho):',
   'bus.list.generators': 'Geradores de imagem ao seu alcance (spacepart gerar <nome> "<prompt em inglês>" [--modelo <modelo ou estilo>]):',
+  'bus.list.generatorsShut': 'Há um gerador de imagem no app que a pessoa ainda não liberou para você: {names}. Se ela pedir uma imagem, peça que clique em "liberar para os agentes" na aba imagens.',
   'bus.list.lastImage': '; última imagem: {path}',
   'bus.list.defaultComfyModel': 'modelo padrão do ComfyUI',
   'bus.list.models': 'Modelos de imagem (escolha pelo estilo que pediram: --modelo anime, --modelo realista ou o nome do arquivo):',
