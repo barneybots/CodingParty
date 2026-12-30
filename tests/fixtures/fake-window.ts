@@ -10,3 +10,4 @@ Object.assign(globalThis, {
 // O relógio das animações da tela roda enquanto o app está aberto; aqui ele não pode segurar o teste
 const every = globalThis.setInterval
 globalThis.setInterval = ((...args: Parameters<typeof every>) => every(...args).unref()) as typeof every
+Object.assign(globalThis, { location: { hash: '' } })

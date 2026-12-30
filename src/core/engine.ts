@@ -82,14 +82,14 @@ export class ProjectEngine {
     const terminals = this.deps.topology(workspaceId)?.terminals ?? []
     const me = terminals.find((terminal) => terminal.id === id)
     if (!me?.launch) throw new Error(t('main.error.terminalNotRegistered'))
-    const { cwd, host, model, bypass } = me.launch
+    const { cwd, host, model, bypass, fork, modelName, effort, mode } = me.launch
     // Outro agente do mesmo tipo na mesma pasta: "continuar a última conversa" pegaria a dele.
     // O Claude Code, o Codex e o OpenCode guardam a conversa de cada terminal, então continuam mesmo assim.
     const sharesFolder = terminals.some((other) => other.id !== id && other.kind === me.kind && other.launch?.cwd === cwd)
     const ownsConversation = me.kind === 'claude' || me.kind === 'codex' || me.kind === 'opencode'
     const allowAll = this.deps.allowAll(workspaceId)
     await this.deps.spawn({
-      id, workspaceId, cols, rows, cwd, host, model, sharesFolder, prompt,
+      id, workspaceId, cols, rows, cwd, host, model, sharesFolder, prompt, fork, modelName, effort, mode,
       kind: me.kind,
       roleId: me.roleId,
       resume: !fresh && (ownsConversation || !sharesFolder),
@@ -144,6 +144,26 @@ export class ProjectEngine {
       return { error: t('bus.notSaved', { error: messageOf(err) }) }
     }
     return { id, title }
+  }
+
+  // Conversa nova num projeto que não está na tela
+  async addTalk(workspaceId: string, data: TerminalNodeData, prompt?: string): Promise<string> {
+    const ws = this.deps.read(workspaceId)
+    if (!ws) throw new Error(t('bus.nodeGone'))
+    const id = newId('t')
+    const title = uniqueName(data.title, ws.nodes.map((node) => node.data.title))
+    await this.save(workspaceId, { ...ws, nodes: [...ws.nodes, { id, type: 'terminal', data: { ...data, title } }] })
+    if (!data.unloaded) await this.open({ id, workspaceId, ...HIDDEN_SIZE, fresh: !data.forkOf, prompt })
+    return id
+  }
+
+  patchTalk(workspaceId: string, id: string, patch: Partial<TerminalNodeData>): Promise<void> {
+    return this.updateNode(workspaceId, id, 'terminal', (data: TerminalNodeData) => ({ ...data, ...patch }))
+  }
+
+  removeTalk(workspaceId: string, id: string): Promise<void> {
+    this.deps.kill(id)
+    return this.removeNode(workspaceId, id)
   }
 
   // ---------- O que os agentes escrevem ----------

@@ -102,6 +102,7 @@ export default {
   'settings.phone.offline': 'Offline',
   'settings.phone.send': 'Enviar mensagem',
   'settings.phone.approve': 'Aprovar entrega Git',
+  'settings.phone.answer': 'Responder permissões',
   'settings.phone.interrupt': 'Interromper agente',
   'settings.phone.revokeTitle': 'Revogar o acesso de {name}?',
   'settings.phone.revokeMessage': 'Este celular deixa de ver e controlar o CodingParty. Para voltar, adicione de novo pelo QR code.',

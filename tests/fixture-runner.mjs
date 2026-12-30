@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { rolldown } from 'rolldown'
 
 const mocks = {
-  electron: 'export const app={getName:()=>"CodingParty",getPath:()=>process.env.CP_GIT_TEST_PROFILE,isPackaged:false}; export const shell={}; export const webContents={}; export const BrowserWindow=class {}',
+  electron: 'export const app={getName:()=>"CodingParty",getPath:()=>process.env.CP_GIT_TEST_PROFILE,isPackaged:false}; export const shell={trashItem:async(path)=>{(globalThis.cpTrash??=[]).push(path);(await import("node:fs/promises")).rm(path)}}; export const webContents={}; export const BrowserWindow=class {}',
   'node-pty': 'export function spawn(...args){if(globalThis.cpMockPtySpawn)return globalThis.cpMockPtySpawn(...args);throw Error("PTY is not used in this test")}'
 }
 

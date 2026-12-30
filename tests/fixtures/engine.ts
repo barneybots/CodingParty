@@ -250,7 +250,7 @@ test('/all: a abertura do agente leva a opção de não perguntar e desliga a tr
   const guards = []
   const manager = new PtyManager({
     baseEnv: {}, env: {}, signalCmd: '', imagesDir: profile, agentInstructions: '', remoteInstructions: '',
-    findRole: () => undefined, findExecutable: () => 'claude.exe', trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', briefingFileFor: () => 'b.md', mcpConfigFor: () => 'm.json',
+    findRole: () => undefined, findExecutable: () => 'claude.exe', trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', linkFor: () => '', forkOf: () => undefined, briefingFileFor: () => 'b.md', mcpConfigFor: () => 'm.json',
     claudeSessions: { get() {}, set() {} }, getPrefs: () => ({ securityGuard: true }),
     claudeSettingsFor: (_id, unguarded) => { guards.push(!unguarded); return 's.json' }
   }, { output() {}, status() {}, exit() {} }, (...args) => globalThis.cpMockPtySpawn(...args))

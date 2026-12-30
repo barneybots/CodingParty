@@ -10,6 +10,8 @@ import { createFinder } from '../core/find-executable'
 import type { AgentBus } from './bus'
 import { imagesFolder } from './generators'
 import type { SpawnContext } from './pty-manager'
+import type { LaunchTuning } from '@shared/ipc'
+import type { Connections } from './workshop'
 import { inspectSecondBrain } from './second-brain'
 import { hasOwnStatusLine, limitsFile } from './usage-report'
 
@@ -87,11 +89,18 @@ function terminalBaseEnv(): Record<string, string> {
   return env
 }
 
+// Quanto o Claude Code espera a resposta de uma permissão pelo app (no terminal, espera para sempre)
+const ASK_SECONDS = 3600
+
 export function setupCli(
   bus: AgentBus,
   findRole: SpawnContext['findRole'],
   getPrefs: SpawnContext['getPrefs'],
-  trust: SpawnContext['trust']
+  trust: SpawnContext['trust'],
+  forks: SpawnContext['forkOf'],
+  // Endereço em que este agente conversa com o app (texto ao vivo, permissões e perguntas)
+  linkFor: (terminalId: string) => string,
+  connections: Connections
 ): SpawnContext {
   const userData = app.getPath('userData')
   const binDir = join(userData, 'bin')
@@ -186,7 +195,7 @@ export function setupCli(
 
   // Para o OpenCode: as instruções (por arquivo) e o mesmo servidor MCP, no formato dele.
   // Ele soma este arquivo à configuração da pessoa, então modelo e permissões dela continuam valendo.
-  const openCodeConfigFor = (terminalId: string, briefingFile: string, major: number, permission?: Record<string, unknown>): string => {
+  const openCodeConfigFor = (terminalId: string, briefingFile: string, major: number, permission?: Record<string, unknown>, tuning?: LaunchTuning, folder = ''): string => {
     const file = join(mcpDir, `${terminalId}.opencode.json`)
     const server = {
       type: 'local',
@@ -200,15 +209,20 @@ export function setupCli(
         SPACEPART_LANG: getLanguage()
       }
     }
+    // Conexões que a pessoa desligou para esta pasta
+    const known = connections.openCodeServers(folder)
+    const disabled = Object.fromEntries(connections.offFor(folder, 'opencode').flatMap((name) => (known[name] ? [[name, { ...known[name], enabled: false }]] : [])))
     const config = {
       $schema: 'https://opencode.ai/config.json',
       instructions: [briefingFile],
+      ...(tuning?.modelName ? { model: tuning.modelName } : {}),
+      ...(tuning?.mode === 'plano' ? { default_agent: 'plan' } : {}),
       // Avisa o estado (trabalhando, esperando você, terminou) e o ID da conversa
       ...(major >= 2 ? { plugins: [fileUrl(openCode2Plugin)] } : { plugin: [fileUrl(openCodePlugin)] }),
       // Bloqueios do papel (comandos, edição, internet, administrador)
       ...(permission ? { permission } : {}),
       // codemode: false deixa cada ferramenta à vista do modelo, como na versão 1
-      mcp: major >= 2 ? { servers: { spacepart: { ...server, codemode: false } } } : { spacepart: { ...server, enabled: true } }
+      mcp: major >= 2 ? { servers: { ...disabled, spacepart: { ...server, codemode: false } } } : { ...disabled, spacepart: { ...server, enabled: true } }
     }
     writeFileSync(file, JSON.stringify(config, null, 2))
     return file
@@ -221,11 +235,18 @@ export function setupCli(
   // Painel de uso: a barra de status é o único lugar onde o Claude Code entrega os limites do plano
   // sem precisar das credenciais. Quem já tem uma barra própria continua com ela.
   // Estado exato: ganchos assíncronos que avisam quando ele trabalha, espera você ou termina.
-  const claudeSettingsFor = (terminalId: string, unguarded: boolean): string | undefined => {
+  const claudeSettingsFor = (terminalId: string, unguarded: boolean, folder: string): string | undefined => {
     const prefs = getPrefs()
     const meter = prefs.claudeLimitMeter && !hasOwnStatusLine()
     const file = join(mcpDir, `${terminalId}.guard.json`)
     const hooks = claudeSignalHooks(signalCmd) as Record<string, unknown[]>
+    // Por endereço local, sem abrir um programa a cada linha: o texto enquanto ele escreve, e as
+    // permissões e perguntas, que dá para responder pelo app ou no terminal
+    const link = (timeout: number): Record<string, unknown> => ({
+      type: 'http', url: linkFor(terminalId), timeout, headers: { 'x-spacepart-token': '$SPACEPART_TOKEN' }, allowedEnvVars: ['SPACEPART_TOKEN']
+    })
+    hooks.MessageDisplay = [{ hooks: [link(5)] }]
+    hooks.PermissionRequest = [...hooks.PermissionRequest, { hooks: [link(ASK_SECONDS)] }]
     if (prefs.securityGuard && !unguarded) {
       hooks.PreToolUse = [
         {
@@ -235,8 +256,11 @@ export function setupCli(
         ...hooks.PreToolUse
       ]
     }
+    const off = connections.offFor(folder, 'claude')
     const settings = {
       hooks,
+      // Conexões que a pessoa desligou para esta pasta
+      ...(off.length ? { permissions: { deny: off.map((name) => `mcp__${name.replace(/[^\w-]/g, '_')}`) } } : {}),
       ...(meter ? { statusLine: { type: 'command', command: 'spacepart status-line' } } : {})
     }
     writeFileSync(file, JSON.stringify(settings, null, 2))
@@ -257,7 +281,7 @@ export function setupCli(
       return t('agentsetup.remoteInstructions')
     },
     mcpConfigFor,
-    codexLaunchFor(id, executable, cwd, instructions, prompt, bypass, notify, session, trusted) {
+    codexLaunchFor(id, executable, cwd, instructions, prompt, bypass, notify, session, trusted, tuning) {
       const mcp = JSON.parse(readFileSync(mcpConfigFor(id), 'utf8')).mcpServers.spacepart
       const taskFile = prompt ? join(briefingDir, id + '.task.md') : undefined
       if (taskFile) writeFileSync(taskFile, prompt!, 'utf8')
@@ -267,7 +291,7 @@ export function setupCli(
         SPACEPART_AGENT_KIND: 'codex', SPACEPART_LANG: getLanguage(), [pathKey]: terminalPath
       }
       // lang: os avisos que o codex-launch.cjs monta rodam aqui no app, sem SPACEPART_LANG no ambiente
-      const config = { executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify, session, trusted, lang: getLanguage() }
+      const config = { executable, cwd, instructionsFile: briefingFileFor(id, instructions), taskFile, mcp, shellEnv, bypass, notify, session, trusted, tuning, off: connections.offFor(cwd, 'codex'), lang: getLanguage() }
       writeFileSync(join(mcpDir, id + '.codex.json'), JSON.stringify(config), 'utf8')
       // O terminal abre o codex.exe direto. Passar por um script rodando no próprio app
       // (ELECTRON_RUN_AS_NODE) deixava o Codex sem o terminal: ele fechava na hora, com código 1
@@ -287,6 +311,7 @@ export function setupCli(
     briefingFileFor,
     claudeSessions,
     openCodeSessions,
+    forkOf: (terminalId) => forks(terminalId),
     codexSessions,
     folderTalks,
     findExecutable,
@@ -298,6 +323,7 @@ export function setupCli(
       return info.exists ? { dir, entry: info.entry } : undefined
     },
     baseEnv: terminalBaseEnv(),
+    linkFor,
     env: {
       [pathKey]: terminalPath,
       SPACEPART_EXE: process.execPath,

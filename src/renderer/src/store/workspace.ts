@@ -158,6 +158,7 @@ interface WorkspaceState {
     bypass?: boolean
   }): string
   setTerminalModel(id: string, model: ClaudeModel | undefined): void
+  patchTerminal(id: string, patch: Partial<TerminalNodeData>): void
   setTerminalBypass(id: string, bypass: boolean): void
   setTerminalRole(id: string, roleId: string | undefined): void
   setTerminalFolders(folders: Record<string, string>): void
@@ -524,7 +525,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       else delete drafts[id]
       set({ drafts })
     },
-    setView: (patch) => set({ view: { ...get().view, ...patch } }),
+    patchTerminal: (id, patch) => change(id, 'terminal', () => patch),
+
+    setView(patch) {
+      const view = { ...get().view, ...patch }
+      // Com uma conversa só na tela, o texto vai sempre para ela
+      if (view.solo && 'target' in patch && !('solo' in patch)) view.solo = patch.target === 'all' ? undefined : patch.target
+      set({ view })
+    },
 
     // O que a própria tela fez (o que passa pelo motor já chega pronto em addActivity)
     logActivity({ from, to, kind, summary }) {

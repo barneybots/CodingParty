@@ -3,6 +3,9 @@ import type { DirEntry, DirListing } from '@shared/ipc'
 import { useT } from '../i18n'
 import { useWorkspace, type AppNode } from '../store/workspace'
 import { Access } from './Access'
+import { Editor } from './Editor'
+import { showFile, useEditor } from './files'
+import { MAIN } from './panes'
 import { projectFolder } from './projects'
 import { insertLine } from './state'
 import { share } from './teams'
@@ -26,11 +29,26 @@ function pin(entry: { path: string; folder: boolean }): void {
   if (id) share(id)
 }
 
+// Num painel: os arquivos da pasta daquele agente
+export function FilesOf({ root, where }: { root: string; where: string }): React.JSX.Element {
+  const { t } = useT()
+  const open = useEditor((s) => s.files[where])
+  const [revision, setRevision] = useState(0)
+  if (open) return <Editor key={open.path} where={where} root={root} />
+  return (
+    <div className="cp-page">
+      <div className="cp-page__top"><p className="cp-dim cp-side__path">{root}</p><Btn onClick={() => setRevision(revision + 1)}>{t('con.files.refresh')}</Btn></div>
+      <div className="cp-files" role="tree" aria-label={root}><Folder path={root} depth={0} revision={revision} where={where} /></div>
+    </div>
+  )
+}
+
 export function FilesView(): React.JSX.Element {
   const { t } = useT()
   const nodes = useWorkspace((s) => s.nodes)
   useWorkspace((s) => s.lastCwd)
   const [revision, setRevision] = useState(0)
+  const open = useEditor((s) => s.files[MAIN])
   const pinned = nodes.filter((node): node is Pinned => node.type === 'file' || node.type === 'tree')
   const root = projectFolder()
   // De volta ao app depois de mexer nos arquivos: lê de novo
@@ -39,6 +57,7 @@ export function FilesView(): React.JSX.Element {
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [])
+  if (open) return <Editor key={open.path} where={MAIN} root={root} />
   if (!root && !pinned.length) return <Empty text={t('con.home.noFolderYet')} />
   return (
     <div className="cp-page">
@@ -71,7 +90,7 @@ export function FilesView(): React.JSX.Element {
 
 const pad = (depth: number): React.CSSProperties => ({ paddingLeft: `${depth * 2}ch` })
 
-function Folder({ path, depth, revision }: { path: string; depth: number; revision: number }): React.JSX.Element {
+function Folder({ path, depth, revision, where = MAIN }: { path: string; depth: number; revision: number; where?: string }): React.JSX.Element {
   const { t } = useT()
   const [listing, setListing] = useState<DirListing | null>(null)
   useEffect(() => {
@@ -85,13 +104,13 @@ function Folder({ path, depth, revision }: { path: string; depth: number; revisi
   if (note) return <p className="cp-dim" style={pad(depth)}>{note}</p>
   return (
     <>
-      {listing!.entries.map((entry) => <Row key={entry.path} entry={entry} depth={depth} revision={revision} />)}
+      {listing!.entries.map((entry) => <Row key={entry.path} entry={entry} depth={depth} revision={revision} where={where} />)}
       {listing!.truncated && <p className="cp-dim" style={pad(depth)}>{t('con.files.truncated')}</p>}
     </>
   )
 }
 
-function Row({ entry, depth, revision }: { entry: DirEntry; depth: number; revision: number }): React.JSX.Element {
+function Row({ entry, depth, revision, where = MAIN }: { entry: DirEntry; depth: number; revision: number; where?: string }): React.JSX.Element {
   const { t } = useT()
   const [open, setOpen] = useState(false)
   return (
@@ -101,13 +120,14 @@ function Row({ entry, depth, revision }: { entry: DirEntry; depth: number; revis
           <span className="cp-file__mark" aria-hidden="true">{entry.folder ? (open ? '▾' : '▸') : ' '}</span>{entry.name}{entry.folder && <span className="cp-dim">/</span>}
         </button>
         <span className="cp-file__tools">
+          {!entry.folder && <Btn onClick={() => showFile(where, entry.path)}>{t('con.files.openHere')}</Btn>}
           <Btn onClick={() => cite(entry.path)}>{t('con.files.cite')}</Btn>
           {!entry.folder && <Btn onClick={() => window.spacepart.files.open(entry.path)}>{t('con.files.open')}</Btn>}
           <Btn onClick={() => window.spacepart.files.reveal(entry.path)}>{t('con.files.reveal')}</Btn>
           <Btn title={t('con.files.pinHint')} onClick={() => pin(entry)}>{t('con.files.pin')}</Btn>
         </span>
       </div>
-      {entry.folder && open && <Folder path={entry.path} depth={depth + 1} revision={revision} />}
+      {entry.folder && open && <Folder path={entry.path} depth={depth + 1} revision={revision} where={where} />}
     </>
   )
 }

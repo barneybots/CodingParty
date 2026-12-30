@@ -154,6 +154,8 @@ async function guard() {
 // no rodapé dele. Os limites do plano vão para um arquivo, de onde o painel de uso lê. Nunca falha:
 // um erro aqui só deixaria a barra vazia.
 async function statusLine() {
+  // Quem chamou pode ter sido encerrado sem fechar a entrada: não fica na memória para sempre
+  setTimeout(() => process.exit(), 10_000).unref()
   let input = ''
   for await (const chunk of process.stdin) input += chunk
   let data = {}

@@ -11,7 +11,10 @@ import { syncMotionClass } from './motion'
 import { Shell } from './shell/Shell'
 import './shell/tools'
 import { openFolder } from './shell/projects'
+import { ALONE, usePanes } from './shell/panes'
 import { useShell } from './shell/state'
+import { initTalkWindow, TalkWindow } from './shell/TalkWindow'
+import { useWork } from './shell/work'
 import { initWorkspace } from './store/persistence'
 import { useWorkspace } from './store/workspace'
 import { terminalText } from './terminal/TerminalView'
@@ -24,11 +27,11 @@ for (const type of ['dragover', 'drop'] as const) {
 }
 
 // Acesso de depuração (console do DevTools e verificação automática em tests/e2e)
-Object.assign(window, { __spacepart: { terminalText, store: useWorkspace, shell: useShell, openFolder } })
+Object.assign(window, { __spacepart: { terminalText, store: useWorkspace, shell: useShell, panes: usePanes, work: useWork, openFolder } })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Shell />
+    {ALONE ? <TalkWindow /> : <Shell />}
   </StrictMode>
 )
 
@@ -36,4 +39,5 @@ createRoot(document.getElementById('root')!).render(
 syncMotionClass()
 
 // Com a lista de projetos na tela, a janela principal pode aparecer
-initWorkspace().finally(() => requestAnimationFrame(() => requestAnimationFrame(() => window.spacepart.app.ready())))
+if (ALONE) void initTalkWindow()
+else initWorkspace().finally(() => requestAnimationFrame(() => requestAnimationFrame(() => window.spacepart.app.ready())))

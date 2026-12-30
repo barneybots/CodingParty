@@ -62,7 +62,7 @@ test('Codex initial tasks bypass TUI paste, and later messages serialize paste a
     baseEnv: {}, env: { SPACEPART_BUS: 'current-pipe' }, signalCmd: '',
     agentInstructions: 'briefing', remoteInstructions: '', findRole: () => undefined,
     findExecutable: () => 'codex.cmd', getPrefs: () => ({ resumeConversations: true }),
-    trust: { has: () => false, prepare: () => [] }, tokenFor: (id) => 'token-' + id,
+    trust: { has: () => false, prepare: () => [] }, tokenFor: (id) => 'token-' + id, linkFor: () => '', forkOf: () => undefined,
     codexLaunchFor(...args) {
       launches.push(args)
       return { file: 'runner.exe', args: ['codex-launch.cjs', 'request.json'], env: { ELECTRON_RUN_AS_NODE: '1' } }
@@ -115,7 +115,7 @@ test('reabrir volta para a conversa: a exata no Codex, a última da pasta nos ou
   const sessions = []
   const ctx = {
     baseEnv: {}, env: {}, signalCmd: '', agentInstructions: 'x', remoteInstructions: '', findRole: () => undefined,
-    findExecutable: (name) => `${name}.exe`, getPrefs: () => ({ resumeConversations: true }), trust: { has: () => false, prepare: () => [] }, tokenFor: () => 't',
+    findExecutable: (name) => `${name}.exe`, getPrefs: () => ({ resumeConversations: true }), trust: { has: () => false, prepare: () => [] }, tokenFor: () => 't', linkFor: () => '', forkOf: () => undefined,
     codexSessions: store({ c1: file, c2: join(root, 'apagada.jsonl') }), folderTalks: store(),
     codexLaunchFor: (...args) => { sessions.push(args[7]); return { file: 'codex.exe', args: [], env: {} } }
   }

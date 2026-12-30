@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { shake, useArrive } from './feel'
+import { MAIN, usePanes } from './panes'
 import { useShell, type Question } from './state'
 
 // A pergunta em linha: setas e Enter, número, ou clique. Esc desiste.
-export function QuestionBox(): React.JSX.Element | null {
+export function QuestionBox({ at }: { at: string }): React.JSX.Element | null {
   const question = useShell((s) => s.question)
-  return question && <Box key={question.title + String(question.options?.length)} question={question} />
+  // O painel da pergunta fechou: ela aparece na coluna principal
+  const lost = usePanes((s) => at === MAIN && !s.panes.some((pane) => pane.id === question?.at))
+  return question && (question.at === at || lost) ? <Box key={question.title + String(question.options?.length)} question={question} /> : null
 }
 
 function Box({ question }: { question: Question }): React.JSX.Element {
@@ -19,7 +22,10 @@ function Box({ question }: { question: Question }): React.JSX.Element {
   useEffect(() => {
     if (!options) {
       input.current?.focus()
-      input.current?.select()
+      // Num texto longo, uma tecla sem querer apagaria tudo
+      const field = input.current
+      if (field?.tagName === 'TEXTAREA') field.setSelectionRange(field.value.length, field.value.length)
+      else field?.select()
     } else box.current?.querySelector('button')?.focus()
   }, [box, options])
 
@@ -54,7 +60,7 @@ function Box({ question }: { question: Question }): React.JSX.Element {
         </button>
       ))}
       {field && (field.long
-        ? <textarea rows={4} {...props} onChange={(e) => setText(e.target.value)} />
+        ? <textarea rows={Math.min(14, Math.max(4, text.split('\n').length))} {...props} onChange={(e) => setText(e.target.value)} />
         : <input maxLength={200} {...props} onChange={(e) => setText(e.target.value)} />)}
       <p className="cp-question__foot">{foot ?? t(options ? 'con.question.options' : 'con.question.field')}</p>
     </div>

@@ -5,7 +5,9 @@ import { useWorkspace } from '../store/workspace'
 import { TerminalView } from '../terminal/TerminalView'
 import { close, reopen, stateOf, teamsOf, useAgents } from './agents'
 import { call, drawFrame, useSlide } from './feel'
+import { focusPane, usePanes } from './panes'
 import { openSide, useShell } from './state'
+import { useTalk } from './talks'
 import { Btn, Empty, Pages, StateLabel } from './ui'
 import { newAgent } from './wizard'
 
@@ -33,21 +35,22 @@ export function AgentPanel({ id, solo, style }: { id: string; solo?: boolean; st
   const { t } = useT()
   const ref = useRef<HTMLElement>(null)
   const turn = useTurn()
-  const agent = useWorkspace((s) => s.nodes.find((node) => node.id === id))
+  const talk = useTalk(id)
+  const agent = talk?.agent
   const lead = useWorkspace((s) => teamsOf(s.nodes).some((team) => team.data.lead === id))
   const role = useWorkspace((s) => (agent?.type === 'terminal' ? s.roles.find((entry) => entry.id === agent.data.roleId)?.name : undefined))
-  const state = useWorkspace((s) => (agent?.type === 'terminal' ? stateOf(agent, s, useShell.getState().exited) : 'idle'))
+  const state = useWorkspace((s) => (agent ? stateOf(agent, s, useShell.getState().exited) : 'idle'))
   const exited = useShell((s) => s.exited[id])
   const active = useShell((s) => s.keyboardIn === id)
   const maximized = useShell((s) => s.maximized === id)
   const { terminalFontSize, terminalFont } = useWorkspace((s) => s.prefs)
-  const workspaceId = useWorkspace((s) => s.workspaceId)
+  const workspaceId = talk?.workspaceId ?? ''
 
   useEffect(() => drawFrame(ref.current), [])
   useEffect(() => {
     if (state === 'waiting') call(ref.current?.querySelector('.cp-state'))
   }, [state])
-  if (agent?.type !== 'terminal') return null
+  if (!agent) return null
 
   const { title, kind, cwd, unloaded } = agent.data
   const off = unloaded || exited !== undefined
@@ -134,6 +137,7 @@ export function TeamView(): React.JSX.Element {
   const { t } = useT()
   const agents = useAgents()
   const maximized = useShell((s) => s.maximized)
+  const beside = usePanes((s) => s.panes)
   const saved = useWorkspace((s) => s.view)
   const [split, setSplit] = useState({ x: saved.splitX ?? 0.5, y: saved.splitY ?? 0.5 })
   const teams = teamsOf(useWorkspace((s) => s.nodes))
@@ -167,7 +171,15 @@ export function TeamView(): React.JSX.Element {
     <div className="cp-panels" ref={area}>
       {size.w > 0 && list.map(({ agent }, i) => {
         const [x, y, w, h] = spots[i]
-        return <AgentPanel key={agent.id} id={agent.id} style={{ left: GAP + x * size.w, top: GAP + y * size.h, width: w * size.w - GAP, height: h * size.h - GAP }} />
+        const box = { left: GAP + x * size.w, top: GAP + y * size.h, width: w * size.w - GAP, height: h * size.h - GAP }
+        // Um terminal só cabe num lugar: o que está num painel ao lado continua nele
+        const pane = beside.find((one) => one.talk?.id === agent.id && one.view === 'terminal')
+        return pane ? (
+          <section key={agent.id} className="cp-term cp-term--away" style={box} aria-label={agent.data.title}>
+            <p>{t('con.pane.beside', { name: agent.data.title })}</p>
+            <div className="cp-btns"><Btn onClick={() => focusPane(pane.id)}>{t('con.pane.go')}</Btn></div>
+          </section>
+        ) : <AgentPanel key={agent.id} id={agent.id} style={box} />
       })}
       {!maximized && n >= 2 && n <= 4 && <Divider axis="x" at={split.x} box={{ left: split.x * size.w }} onMove={(x) => setSplit((s) => ({ ...s, x }))} onEnd={save} />}
       {!maximized && (n === 3 || n === 4) && <Divider axis="y" at={split.y} box={{ top: split.y * size.h, left: n === 3 ? GAP + split.x * size.w : GAP }} onMove={(y) => setSplit((s) => ({ ...s, y }))} onEnd={save} />}

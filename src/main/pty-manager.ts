@@ -26,6 +26,7 @@ import { codexNotifyOverride, parseSignal, type AgentSignal } from './agent-sign
 import { secondBrainBriefing } from './second-brain'
 import { claudeUsage, openCodeUsage } from './usage'
 import type { RunningAgent } from '../core/permission-switch'
+import type { AgentMode, LaunchTuning } from '@shared/ipc'
 import { canReadChat, ConversationReader, findCodexSession } from '../core/conversation'
 
 interface Listeners {
@@ -57,20 +58,23 @@ export interface SpawnContext {
   // Escreve a configuração MCP do terminal e devolve o caminho do arquivo
   mcpConfigFor(terminalId: string): string
   codexLaunchFor(id: string, executable: string, cwd: string, instructions: string, prompt: string | undefined,
-    bypass: boolean, notify: string | undefined, session: string | undefined, trusted: boolean): { file: string; args: string[]; env: Record<string, string> } | undefined
+    bypass: boolean, notify: string | undefined, session: string | undefined, trusted: boolean, tuning?: LaunchTuning): { file: string; args: string[]; env: Record<string, string> } | undefined
   // Pastas em que a pessoa confia: avisa o agente e devolve as opções dele (ver agent-trust.ts)
   trust: { has(folder: string): boolean; prepare(kind: AgentKind, folder: string): string[] }
   tokenFor(terminalId: string): string
   // Grava as instruções do agente num arquivo e devolve o caminho
   briefingFileFor(terminalId: string, text: string): string
   // Configuração extra do OpenCode (instruções + MCP) do terminal; devolve o caminho do arquivo
-  openCodeConfigFor(terminalId: string, briefingFile: string, major: number, permission?: Record<string, unknown>): string
+  openCodeConfigFor(terminalId: string, briefingFile: string, major: number, permission?: Record<string, unknown>, tuning?: LaunchTuning, folder?: string): string
   // Configuração do Claude Code com o gancho da trava de segurança; devolve o caminho
-  claudeSettingsFor(terminalId: string, unguarded: boolean): string | undefined
+  claudeSettingsFor(terminalId: string, unguarded: boolean, folder: string): string | undefined
   // ID da conversa do Claude Code de cada terminal (para retomar a conversa certa)
   claudeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
   // ID da conversa do OpenCode de cada terminal (gravado pelo plugin do CodingParty)
   openCodeSessions: { get(terminalId: string): string | undefined; set(terminalId: string, sessionId: string): void }
+  // A conversa de onde este agente foi copiado
+  forkOf(terminalId: string): string | undefined
+  linkFor(terminalId: string): string
   codexSessions: { get(terminalId: string): string | undefined; set(terminalId: string, file: string): void }
   // Pasta em que cada agente de CONTINUES_FOLDER já conversou: sem conversa nenhuma, pedir para
   // continuar faria alguns deles nem abrir
@@ -142,6 +146,10 @@ interface Session {
   resumed: boolean
   // Codex: já achou o arquivo da conversa desta abertura, e quando procurou
   codexFile?: string
+  answeredAt?: number
+  // Avisa quando começa a trabalhar: dá para conferir se o primeiro pedido foi aceito
+  reports: boolean
+  openCode2: boolean
   codexLookedAt?: number
 }
 
@@ -363,7 +371,7 @@ function withoutAsking(permission: Record<string, unknown> = {}): Record<string,
 
 // O Claude Code guarda cada conversa em ~/.claude/projects/<pasta com tudo que não é letra
 // ou número trocado por "-">/<id>.jsonl. Sem o arquivo, "--resume" falharia e o agente não abriria.
-function claudeTranscript(cwd: string, sessionId: string): string {
+export function claudeTranscript(cwd: string, sessionId: string): string {
   const dir = join(os.homedir(), '.claude', 'projects', (cwd || os.homedir()).replace(/[^a-zA-Z0-9]/g, '-'))
   return join(dir, `${sessionId}.jsonl`)
 }
@@ -386,7 +394,21 @@ interface LaunchExtra {
   openCode?: number
   // O programa recusou as opções do app: abre só ele, e as instruções vão com a primeira mensagem
   plain?: boolean
+  // Conversa de onde esta é copiada, modelo, esforço e modo
+  tuning?: LaunchTuning
 }
+
+const LATE_WAIT_MS = 4000
+// Num computador ocupado o programa pode levar bem mais para desenhar a primeira tela
+const BLANK_GIVE_UP_MS = 90_000
+const MODEL_GIVE_UP_MS = 45_000
+// Linhas com " · " que não são a do modelo: a do começo, com a pasta, e a de antes de carregar
+const NO_MODEL = /Default · Default model|oc mini v|[A-Za-z]:[\\/]/
+const ACCEPT_LOOK_MS = 2500
+const ACCEPT_LOOKS = 12
+const RESEND_LOOK = 7
+const squash = (text: string): string => text.replace(/[\s│┃|]+/g, '')
+const CLAUDE_MODES: Record<AgentMode, string> = { pergunta: 'default', edita: 'acceptEdits', plano: 'plan', auto: 'auto' }
 
 // O OpenCode 2 trocou opções da 1. Sem resposta, vale a atual
 function openCodeMajor(exe: string): Promise<number> {
@@ -465,6 +487,12 @@ function localAgentCommand(
     } else {
       const sessionId = randomUUID()
       ctx.claudeSessions.set(id, sessionId)
+      // Copiada de outra conversa: começa com tudo o que ela tinha, num arquivo só dela
+      const { fork } = extra.tuning ?? {}
+      if (fork && claudeConversationExists(cwd ?? '', fork)) {
+        parts.push('--resume', psQuote(fork), '--fork-session')
+        resumed = true
+      }
       parts.push('--session-id', psQuote(sessionId))
     }
   } else if (kind === 'opencode') {
@@ -506,6 +534,9 @@ function localAgentCommand(
   }
   if (kind === 'claude') {
     if (model) parts.push('--model', psQuote(model))
+    const { effort, mode } = extra.tuning ?? {}
+    if (effort) parts.push('--effort', psQuote(effort))
+    if (mode && !extra.bypass) parts.push('--permission-mode', psQuote(CLAUDE_MODES[mode]))
     // Instruções por arquivo: nada de aspas ou quebras de linha passando pela linha de comando
     parts.push('--append-system-prompt-file', psQuote(ctx.briefingFileFor(id, agentBriefing(ctx.agentInstructions, role, ctx))))
     // Pasta do segundo cérebro liberada mesmo trabalhando em outro projeto
@@ -520,7 +551,7 @@ function localAgentCommand(
     if (ctx.getPrefs().autoAllowSpacepartTools) allowed.push('mcp__spacepart', 'Bash(spacepart:*)')
     parts.push('--allowedTools', ...allowed.map(psQuote))
     // Trava de segurança (um gancho confere cada comando) e a barra de status que lê os limites do plano
-    const settings = ctx.claudeSettingsFor(id, extra.unguarded === true)
+    const settings = ctx.claudeSettingsFor(id, extra.unguarded === true, cwd ?? '')
     if (settings) parts.push('--settings', psQuote(settings))
     parts.push('--mcp-config', psQuote(ctx.mcpConfigFor(id)))
     // A tarefa vai por último: o Claude Code toma o argumento solto como primeira mensagem
@@ -535,7 +566,7 @@ function localAgentCommand(
     let permission = openCodePermission(role, ctx, extra.unguarded === true)
     // A interface mínima da versão 2 não tem --auto: o "não perguntar" vai na configuração
     if (openCode2 && mini && extra.bypass) permission = withoutAsking(permission)
-    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing, openCode2 ? 2 : 1, permission) }
+    const env = { OPENCODE_CONFIG: ctx.openCodeConfigFor(id, briefing, openCode2 ? 2 : 1, permission, extra.tuning, cwd ?? '') }
     return { command: parts.join(' '), running: true, resumed, briefed: true, env, prompted }
   }
   // Sem a configuração extra, o --prompt mandaria a tarefa sem as instruções: vai digitada
@@ -615,8 +646,8 @@ function launchFor(
         const file = resume ? ctx.codexSessions.get(id) : undefined
         const session = file && existsSync(file) ? codexSessionId(file) : undefined
         const codex = executable && ctx.codexLaunchFor(id, executable, cwd || os.homedir(),
-          agentBriefing(ctx.agentInstructions, role, ctx), extra.prompt, extra.bypass === true, codexNotifyOverride(ctx.signalCmd), session, Boolean(cwd && ctx.trust.has(cwd)))
-        if (codex) return { ...codex, agentRunning: true, resumed: Boolean(session), briefed: true, prompted: Boolean(extra.prompt) }
+          agentBriefing(ctx.agentInstructions, role, ctx), extra.prompt, extra.bypass === true, codexNotifyOverride(ctx.signalCmd), session, Boolean(cwd && ctx.trust.has(cwd)), { ...extra.tuning, fork: session ? undefined : codexSessionId(extra.tuning?.fork ?? '') })
+        if (codex) return { ...codex, agentRunning: true, resumed: Boolean(session ?? extra.tuning?.fork), briefed: true, prompted: Boolean(extra.prompt) }
       }
       const local = localAgentCommand(id, kind, cwd, role, resume, model, ctx, extra)
       return {
@@ -666,7 +697,7 @@ export class PtyManager {
   ) {}
 
   // Termina quando o programa abriu
-  async spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder, bypass, unguarded }: PtySpawnOptions): Promise<void> {
+  async spawn({ id, workspaceId, kind, cwd, roleId, host, resume, model, cols, rows, prompt, sharesFolder, bypass, unguarded, fork, modelName, effort, mode }: PtySpawnOptions): Promise<void> {
     if (this.stopping) throw new Error(t('agentsetup.shuttingDown'))
     // Processo já rodando (troca de workspace, ou StrictMode montando duas vezes)
     const existing = this.sessions.get(id)
@@ -694,7 +725,7 @@ export class PtyManager {
     prompt ??= refused?.prompt
     const plain = refused !== undefined
     if (refused) refused.prompt = undefined
-    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder, bypass, unguarded, openCode, plain })
+    const launch = launchFor(id, kind, cwd, where, role, wantsResume, model, this.ctx, { prompt, sharesFolder, bypass, unguarded, openCode, plain, tuning: { fork, modelName, effort, mode } })
 
     const proc = this.startProcess(launch.file, launch.args, {
       name: 'xterm-256color',
@@ -709,6 +740,7 @@ export class PtyManager {
         SPACEPART_TOKEN: this.ctx.tokenFor(id),
         SPACEPART_TERMINAL_ID: id,
         SPACEPART_AGENT_KIND: kind,
+        SPACEPART_LINK: this.ctx.linkFor(id),
         // Idioma do app na abertura: a CLI spacepart e o servidor MCP respondem nele
         SPACEPART_LANG: getLanguage()
       }
@@ -742,6 +774,8 @@ export class PtyManager {
       local: where.type === 'local',
       bypass: bypass === true,
       unguarded: unguarded === true,
+      reports: where.type === 'local' && launch.briefed === true && (kind === 'claude' || kind === 'opencode'),
+      openCode2: (openCode ?? 0) >= 2,
       resumed: launch.resumed,
       codexFile: kind === 'codex' && launch.resumed ? this.ctx.codexSessions.get(id) : undefined
     }
@@ -934,14 +968,36 @@ export class PtyManager {
     return asking
   }
 
+  // O programa ainda não consegue receber texto: a tela está vazia ou, no OpenCode 2, sem o modelo
+  private isLoading(s: Session): boolean {
+    const age = Date.now() - s.startedAt
+    if (!s.reports || s.hooked || age > BLANK_GIVE_UP_MS) return false
+    const screen = s.screen.lastLines(40).trim()
+    return !screen || (s.openCode2 && age < MODEL_GIVE_UP_MS && !screen.split('\n').some((line) => /\S · \S/.test(line) && !NO_MODEL.test(line)))
+  }
+
   private sendPendingPrompt(id: string): void {
     const s = this.sessions.get(id)
     if (!s?.pendingPrompt) return
+    // Ainda carregando: o que fosse digitado agora se perderia
+    if (this.isLoading(s)) {
+      clearTimeout(s.promptTimer)
+      s.promptTimer = setTimeout(() => this.sendPendingPrompt(id), 500)
+      return
+    }
     // Fica guardado: a próxima parada da tela tenta de novo
     if (!s.hooked && this.checkQuestion(id, s)) return
     const text = s.pendingPrompt
     s.pendingPrompt = undefined
     void this.waitForDraft(id).then((quiet) => quiet && this.sessions.get(id) === s && this.submitPrompt(id, s, text))
+  }
+
+  // Respondido pelo app: ele voltou a trabalhar
+  answered(id: string): void {
+    const s = this.sessions.get(id)
+    if (!s) return
+    s.answeredAt = Date.now()
+    this.applySignal(id, 'busy')
   }
 
   // Aviso do próprio agente (ver agent-signals.ts)
@@ -995,6 +1051,8 @@ export class PtyManager {
       if (!s || text === s.lastSignal) return
       s.lastSignal = text
       const signal = parseSignal(text)
+      // O aviso de que ele espera você sai por um programa à parte e pode chegar depois da resposta
+      if (signal === 'waiting' && Date.now() - (s.answeredAt ?? 0) < LATE_WAIT_MS) return
       if (signal) this.applySignal(id, signal)
     }
     try {
@@ -1056,13 +1114,23 @@ export class PtyManager {
     return source ? this.conversations.read(kind, source, rev) : empty
   }
 
+  // Onde está a conversa do agente (o arquivo, ou o id no banco do OpenCode)
+  sourceOf(id: string, kind: AgentKind, cwd: string): string | undefined {
+    const s = this.sessions.get(id)
+    return s?.local === false ? undefined : this.chatSource(id, kind, s, cwd)
+  }
+
   private chatSource(id: string, kind: AgentKind, s: Session | undefined, cwd: string): string | undefined {
     if (kind === 'opencode') return this.ctx.openCodeSessions.get(id)
     if (kind === 'claude') {
       const sessionId = this.ctx.claudeSessions.get(id)
-      return sessionId && claudeTranscript(s?.cwd ?? cwd, sessionId)
+      if (!sessionId) return undefined
+      const file = claudeTranscript(s?.cwd ?? cwd, sessionId)
+      // Cópia que ainda não falou: mostra a conversa de onde ela veio
+      const from = this.ctx.forkOf(id)
+      return from && !existsSync(file) ? claudeTranscript(s?.cwd ?? cwd, from) : file
     }
-    if (!s || s.codexFile) return s?.codexFile ?? this.ctx.codexSessions.get(id)
+    if (!s || s.codexFile) return s?.codexFile ?? this.ctx.codexSessions.get(id) ?? this.ctx.forkOf(id)
     // O arquivo só nasce com o primeiro pedido
     if (Date.now() - (s.codexLookedAt ?? 0) > CODEX_LOOK_MS) {
       s.codexLookedAt = Date.now()
@@ -1070,7 +1138,7 @@ export class PtyManager {
       s.codexFile = findCodexSession(s.cwd || os.homedir(), s.startedAt, s.resumed, taken)
       if (s.codexFile) this.ctx.codexSessions.set(id, s.codexFile)
     }
-    return s.codexFile ?? (s.resumed ? this.ctx.codexSessions.get(id) : undefined)
+    return s.codexFile ?? (s.resumed ? this.ctx.codexSessions.get(id) ?? this.ctx.forkOf(id) : undefined)
   }
 
   // Consumo de contexto de cada agente rodando (Claude Code e OpenCode; os outros não mostram)
@@ -1175,7 +1243,7 @@ export class PtyManager {
     // Ainda abrindo: o texto se perderia na tela de carregamento. Vai quando ela se acalmar
     const opening = this.sessions.get(id)
     // (quem já recebeu um pedido, ou avisou que está trabalhando, já abriu)
-    if (opening?.agentRunning && !opening.talked && !opening.hooked && Date.now() - opening.startedAt < STARTUP_GRACE_MS) {
+    if (opening?.agentRunning && !opening.talked && !opening.hooked && (opening.pendingPrompt || Date.now() - opening.startedAt < STARTUP_GRACE_MS || this.isLoading(opening))) {
       opening.pendingPrompt = opening.pendingPrompt ? `${opening.pendingPrompt}\n${text}` : text
       clearTimeout(opening.promptTimer)
       const quiet = opening.started ? Date.now() - opening.lastOutputAt : 0
@@ -1202,8 +1270,26 @@ export class PtyManager {
       if (this.sessions.get(id) !== s) return false
       return this.writePrompt(id, s, text, expiresAt, beforeWrite)
     })
-    s.promptWrites = pending
+    // O próximo só vai depois que o primeiro foi mesmo aceito
+    s.promptWrites = s.hooked || !s.reports ? pending : pending.then((sent) => sent && this.confirmFirst(id, s, text))
     return pending
+  }
+
+  // Um programa que ainda está carregando pode engolir o primeiro pedido, ou só o Enter dele
+  private async confirmFirst(id: string, s: Session, text: string): Promise<boolean> {
+    const sentAt = Date.now()
+    const start = squash(text).slice(0, 40)
+    for (let look = 0; look < ACCEPT_LOOKS; look++) {
+      await sleep(ACCEPT_LOOK_MS)
+      // Aceito, fechado, parado numa pergunta, ou a pessoa está mexendo no terminal
+      if (this.sessions.get(id) !== s || s.hooked || s.waiting || s.lastKeyAt > sentAt) return true
+      const screen = s.screen.lastLines(60)
+      if (isAsking(screen, true)) return true
+      if (squash(screen).includes(start) || /\[Pasted/i.test(screen)) this.write(id, '\r')
+      // Repetir um pedido aceito seria pior: só uma vez, e depois de muito silêncio
+      else if (look === RESEND_LOOK) await this.writePrompt(id, s, text)
+    }
+    return true
   }
 
   private async writePrompt(id: string, s: Session, text: string, expiresAt?: number, beforeWrite?: () => boolean): Promise<boolean> {

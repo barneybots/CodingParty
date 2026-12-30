@@ -163,7 +163,7 @@ function fakeManager() {
   const lost = []
   const manager = new PtyManager({
     baseEnv: {}, env: {}, signalCmd: '', imagesDir: '', agentInstructions: '', remoteInstructions: '',
-    findRole: () => undefined, findExecutable: () => null, trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', getPrefs: () => ({})
+    findRole: () => undefined, findExecutable: () => null, trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', linkFor: () => '', getPrefs: () => ({})
   }, {
     output: (items) => sent.push(...items), status() {}, exit: (id, code) => exits.push([id, code]), lost: (id, ws) => lost.push([id, ws])
   }, () => {
@@ -348,7 +348,7 @@ test('processo separado: se ele cai, o app continua, todos são avisados e dá p
   const exits = []
   const manager = new PtyManager({
     baseEnv: env, env: {}, signalCmd: '', imagesDir: '', agentInstructions: '', remoteInstructions: '',
-    findRole: () => undefined, findExecutable: () => null, trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', getPrefs: () => ({})
+    findRole: () => undefined, findExecutable: () => null, trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', linkFor: () => '', getPrefs: () => ({})
   }, { output() {}, status() {}, exit: (id) => exits.push(id), lost: (id, ws) => lost.push([id, ws]) }, host.spawn)
   const base = { workspaceId: 'w', kind: 'shell', cwd: tmpdir(), cols: 80, rows: 24 }
   await Promise.all(['a', 'b'].map((id) => manager.spawn({ ...base, id })))
@@ -420,7 +420,7 @@ test('OpenCode: cada versão abre com as opções que ela conhece', async () => 
       let command, asked
       const manager = new PtyManager({
         baseEnv: {}, env: {}, signalCmd: '', imagesDir: '', agentInstructions: '', remoteInstructions: '',
-        findRole: () => undefined, findExecutable: () => exe, trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', briefingFileFor: () => 'b.md',
+        findRole: () => undefined, findExecutable: () => exe, trust: { has: () => false, prepare: () => [] }, tokenFor: () => 'x', linkFor: () => '', briefingFileFor: () => 'b.md',
         getPrefs: () => ({ openCodeMini: mini, resumeConversations: true, securityGuard: true }), openCodeSessions: { get: () => 'ses_1' },
         openCodeConfigFor: (_id, _file, major, permission) => { asked = { major, permission }; return 'c.json' }
       }, { output() {}, status() {}, exit() {} }, (_file, args) => {

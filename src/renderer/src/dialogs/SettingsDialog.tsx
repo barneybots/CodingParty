@@ -595,7 +595,7 @@ function PhoneField(): React.JSX.Element {
               {status.devices.map((device) => (
                 <fieldset className="phone-device" key={device.id} disabled={busy}>
                   <legend>{device.name} · {device.connected ? t('settings.phone.connected') : t('settings.phone.offline')}</legend>
-                  {([['send', 'settings.phone.send'], ['approve', 'settings.phone.approve'], ['interrupt', 'settings.phone.interrupt']] as const).map(([key, label]) => (
+                  {([['answer', 'settings.phone.answer'], ['send', 'settings.phone.send'], ['approve', 'settings.phone.approve'], ['interrupt', 'settings.phone.interrupt']] as const).map(([key, label]) => (
                     <label key={key}>
                       <input type="checkbox" checked={device.permissions[key]} onChange={(event) => void run(() =>
                         window.spacepart.app.phone.device({ type: 'permissions', id: device.id,

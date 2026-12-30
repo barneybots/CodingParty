@@ -141,6 +141,8 @@ export default {
   'backend.phone.busy': 'O terminal está ocupado ou aguarda uma ação no computador.',
   'backend.phone.selectReview': 'Selecione a revisão do commit.',
   'backend.phone.unknown': 'Pedido desconhecido.',
+  'backend.phone.answered': 'Esse pedido já foi respondido.',
+  'backend.phone.needAnswer': 'Escolha uma resposta.',
 
   // phone-page.ts (a página do celular)
   'backend.phonePage.htmlLang': 'pt-BR',
@@ -181,5 +183,14 @@ export default {
   'backend.phonePage.messageFor': 'Mensagem para {name}',
   'backend.phonePage.send': 'Enviar',
   'backend.phonePage.emptyScreen': '(tela vazia)',
-  'backend.phonePage.openQr': 'Abra pelo QR code em Configurações · Celular, no CodingParty.'
+  'backend.phonePage.openQr': 'Abra pelo QR code em Configurações · Celular, no CodingParty.',
+  'backend.phonePage.asks': 'fez uma pergunta',
+  'backend.phonePage.wantsTo': 'pede permissão para usar: {tool}',
+  'backend.phonePage.plan': 'mostra o plano antes de começar',
+  'backend.phonePage.allow': 'Permitir uma vez',
+  'backend.phonePage.deny': 'Negar',
+  'backend.phonePage.why': 'Quer dizer o motivo? (opcional)',
+  'backend.phonePage.other': 'Outra resposta',
+  'backend.phonePage.answer': 'Responder',
+  'backend.phonePage.onComputer': 'Responda no computador, ou libere este celular em Configurações · Celular.'
 } satisfies Record<string, string>

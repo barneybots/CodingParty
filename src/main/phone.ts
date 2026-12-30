@@ -4,6 +4,7 @@ import http from 'node:http'
 import os from 'node:os'
 import QRCode from 'qrcode'
 import type { AgentKind, AttentionItem, DeliveryDiff, GitDelivery, PhoneDeviceAction, PhonePermissions, PhoneStatus } from '@shared/ipc'
+import type { Ask, AskAnswer } from '@shared/work'
 import { t } from '@shared/i18n'
 import { isBeta } from './beta'
 import { phonePage } from './phone-page'
@@ -30,6 +31,8 @@ export interface PhoneDeps {
   screen(id: string, lines: number): string | undefined
   send(id: string, text: string): Promise<boolean>
   interrupt(id: string): void
+  asks(): Ask[]
+  answer(id: string, answer: AskAnswer): void
   review(id: string, receipt: string): Promise<PhoneReview>
   approve(id: string, receipt: string, device: string): Promise<void>
 }
@@ -41,7 +44,7 @@ const SEEN_MS = 30_000
 const MAX_FAILURES = 20
 const DEVICE_ID = /^[0-9a-f]{24}$/
 const SECRET = /^[0-9a-f]{64}$/
-const READ_ONLY: PhonePermissions = { send: false, approve: false, interrupt: false }
+const READ_ONLY: PhonePermissions = { answer: false, send: false, approve: false, interrupt: false }
 
 interface Credential {
   id: string
@@ -91,7 +94,7 @@ export class PhoneBridge {
         this.config = { enabled: saved.enabled === true, devices: (Array.isArray(saved.devices) ? saved.devices : []).filter((item) =>
           item && DEVICE_ID.test(item.id) && SECRET.test(item.secret) && typeof item.name === 'string').map((item) => ({
             id: item.id, name: item.name, secret: item.secret, permissions: {
-              send: item.permissions?.send === true, approve: item.permissions?.approve === true, interrupt: item.permissions?.interrupt === true
+              answer: item.permissions?.answer === true, send: item.permissions?.send === true, approve: item.permissions?.approve === true, interrupt: item.permissions?.interrupt === true
             }
           })) }
       }
@@ -162,7 +165,7 @@ export class PhoneBridge {
     } else if (action.type === 'permissions') {
       const permissions = action.permissions
       this.save({ ...this.config, devices: devices.map((item) => item.id === action.id ? { ...item, permissions: {
-        send: permissions?.send === true, approve: permissions?.approve === true, interrupt: permissions?.interrupt === true
+        answer: permissions?.answer === true, send: permissions?.send === true, approve: permissions?.approve === true, interrupt: permissions?.interrupt === true
       } } : item) })
     } else if (action.type === 'revoke') {
       this.save({ ...this.config, devices: devices.filter((item) => item.id !== action.id) })
@@ -232,7 +235,7 @@ export class PhoneBridge {
     this.clients.set(id, now)
     if (this.pairing === id) this.pairing = undefined
 
-    let request: { op?: string; id?: string; text?: string; lines?: number; receipt?: string }
+    let request: { op?: string; id?: string; text?: string; lines?: number; receipt?: string; allow?: boolean; reason?: string; answers?: Record<string, unknown> }
     try {
       request = JSON.parse(body)
       if (!request || typeof request !== 'object') throw new Error()
@@ -245,10 +248,10 @@ export class PhoneBridge {
     const denied = (): void => this.reply(res, 403, { error: t('backend.phone.denied') })
     switch (request.op) {
       case 'list':
-        return this.reply(res, 200, { agents, items: this.deps.items(), permissions: allowed })
+        return this.reply(res, 200, { agents, items: this.deps.items(), asks: this.deps.asks(), permissions: allowed })
       case 'screen':
         if (!agent) return this.reply(res, 404, { error: t('backend.phone.notRunning') })
-        return this.reply(res, 200, { agent, permissions: allowed, screen: this.deps.screen(agent.id, Math.min(150, Math.max(10, Number(request.lines) || 80))) ?? '' })
+        return this.reply(res, 200, { agent, permissions: allowed, asks: this.deps.asks().filter((ask) => ask.agentId === agent.id), screen: this.deps.screen(agent.id, Math.min(150, Math.max(10, Number(request.lines) || 80))) ?? '' })
       case 'send': {
         if (!allowed.send) return denied()
         const text = typeof request.text === 'string' ? request.text.slice(0, 8000).trim() : ''
@@ -256,6 +259,19 @@ export class PhoneBridge {
         if (!await this.deps.send(agent.id, text)) {
           return this.reply(res, 409, { error: t('backend.phone.busy') })
         }
+        return this.reply(res, 200, { ok: true })
+      }
+      case 'answer': {
+        if (!allowed.answer) return denied()
+        const ask = this.deps.asks().find((one) => one.id === request.id)
+        if (!ask || typeof request.allow !== 'boolean') return this.reply(res, 409, { error: t('backend.phone.answered') })
+        // Do celular vale só esta vez: "sempre" fica no computador
+        const answers = Object.fromEntries((ask.questions ?? []).map(({ key }) => {
+          const given = request.answers?.[key]
+          return [key, (Array.isArray(given) ? given : []).filter((one): one is string => typeof one === 'string').map((one) => one.slice(0, 2000)).slice(0, 20)]
+        }))
+        if (request.allow && ask.questions?.some(({ key }) => !answers[key].length)) return this.reply(res, 400, { error: t('backend.phone.needAnswer') })
+        this.deps.answer(ask.id, { allow: request.allow, reason: typeof request.reason === 'string' ? request.reason.slice(0, 2000).trim() || undefined : undefined, answers: ask.questions ? answers : undefined })
         return this.reply(res, 200, { ok: true })
       }
       case 'interrupt':

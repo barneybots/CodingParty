@@ -64,7 +64,9 @@ function toml(value) {
 
 function launchArguments(config) {
   // session: volta para uma conversa já começada
-  const args = [...(config.session ? ['resume'] : []), '--no-daemon', '--cd', config.cwd, '--no-alt-screen']
+  // tuning.fork: começa com uma cópia de outra conversa
+  const { fork, modelName, effort, mode } = config.tuning || {}
+  const args = [...(config.session ? ['resume'] : fork ? ['fork'] : []), '--no-daemon', '--cd', config.cwd, '--no-alt-screen']
   const override = (key, value) => args.push('-c', key + '=' + toml(value))
   const L = text(config.lang)
   const instructions = readFileSync(config.instructionsFile, 'utf8')
@@ -75,12 +77,17 @@ function launchArguments(config) {
     if (['command', 'args', 'env'].includes(key)) override('mcp_servers.spacepart.' + key, value)
   }
   override('mcp_servers.spacepart.enabled', true)
+  // Conexões que a pessoa desligou para esta pasta
+  for (const name of config.off || []) override('mcp_servers.' + (/^[\w-]+$/.test(name) ? name : JSON.stringify(name)) + '.enabled', false)
   for (const [key, value] of Object.entries(config.shellEnv)) override('shell_environment_policy.set.' + key, value)
   // Só para esta abertura: a configuração da pessoa fica como está
   if (config.trusted) override('projects', { [config.cwd]: { trust_level: 'trusted' } })
   if (config.notify) args.push('-c', config.notify)
   if (config.bypass) args.push('--dangerously-bypass-approvals-and-sandbox')
-  if (config.session) args.push(config.session)
+  else if (mode) args.push('--sandbox', mode === 'edita' || mode === 'auto' ? 'workspace-write' : 'read-only', '--ask-for-approval', 'on-request')
+  if (modelName) args.push('--model', modelName)
+  if (effort) override('model_reasoning_effort', effort)
+  if (config.session || fork) args.push(config.session || fork)
   if (config.taskFile) {
     const task = readFileSync(config.taskFile, 'utf8')
     const size = args.join(' ').length + task.length

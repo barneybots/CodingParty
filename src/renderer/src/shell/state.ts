@@ -2,20 +2,22 @@ import { create } from 'zustand'
 import type { AllowAllState } from '@shared/ipc'
 import { useWorkspace } from '../store/workspace'
 import { motionOn } from '../motion'
+import { focusedPane, focusPane, MAIN, usePanes } from './panes'
 
 // O que está na tela do console agora. O que pertence ao projeto (agentes, tarefas, abas) fica no
 // store do projeto; aqui só o que é da janela.
 
-export const TABS = ['console', 'team', 'board', 'notes', 'copies', 'files', 'browser', 'images'] as const
+export const TABS = ['console', 'team', 'changes', 'board', 'notes', 'copies', 'files', 'browser', 'images'] as const
 export type TabId = (typeof TABS)[number]
-export type SideId = 'settings' | 'help' | 'usage' | 'pending' | 'activity' | 'brain' | 'agent' | 'task' | 'teams' | 'migration'
+export type SideId = 'settings' | 'help' | 'usage' | 'pending' | 'activity' | 'brain' | 'agent' | 'task' | 'teams' | 'migration' | 'past' | 'connections'
 
 export interface Action {
   label: string
   run(): void
 }
 
-export type LogEntry = { id: number; at: number } & (
+// project e agent: de quem é a fala. Cada conversa mostra só as dela
+export type LogEntry = { id: number; at: number; project: string; agent?: string } & (
   | { kind: 'app'; text: string; actions?: Action[] }
   | { kind: 'you'; to: string; text: string }
 )
@@ -43,6 +45,8 @@ export interface Question {
   options?: Option<unknown>[]
   field?: { value: string; placeholder?: string; long?: boolean; empty?: boolean }
   foot?: string
+  // Painel em que a pergunta aparece
+  at: string
   answer(value: unknown): void
 }
 
@@ -94,13 +98,14 @@ export const useShell = create<ShellState>(() => ({
   happyUntil: 0
 }))
 
-const MAX_LOG = 200
+const MAX_LOG = 500
 const MAX_NOTICES = 2
 let seq = 0
 export const nextId = (): number => ++seq
 
-export function log(entry: { kind: 'app'; text: string; actions?: Action[] } | { kind: 'you'; to: string; text: string }): void {
-  useShell.setState((s) => ({ log: [...s.log, { ...entry, id: nextId(), at: Date.now() }].slice(-MAX_LOG) }))
+export function log(entry: { project?: string; agent?: string } & ({ kind: 'app'; text: string; actions?: Action[] } | { kind: 'you'; to: string; text: string })): void {
+  const project = entry.project ?? useWorkspace.getState().workspaceId
+  useShell.setState((s) => ({ log: [...s.log, { ...entry, project, id: nextId(), at: Date.now() }].slice(-MAX_LOG) }))
 }
 
 export function notify(notice: Omit<Notice, 'id'>): void {
@@ -122,11 +127,15 @@ export function seesConsole(): boolean {
 
 // O CodingParty falando: fica no console e, para quem está noutro lugar, aparece acima da linha
 export function say(text: string, ...actions: Action[]): void {
+  // Num painel com uma conversa, a resposta aparece nele
+  const talk = focusedPane()?.talk
+  if (talk) return log({ kind: 'app', text, actions, project: talk.workspaceId, agent: talk.id })
   log({ kind: 'app', text, actions })
   if (!seesConsole()) notify({ from: 'app', text, actions })
 }
 
 export function openTab(tab: TabId): void {
+  focusPane(MAIN)
   const { view, setView } = useWorkspace.getState()
   const tabs = view.tabs ?? []
   setView({ tab, tabs: tabs.includes(tab) ? tabs : [...tabs, tab], closed: view.closed?.filter((id) => id !== tab) })
@@ -152,11 +161,15 @@ export function openSide(side: SideId | null, agent: string | null = null): void
   if (same || !side) focusLine()
 }
 
-export const lineField = (): HTMLTextAreaElement | null => document.querySelector('.cp-line__field')
+// A linha do painel ativo; sem linha nele (uma ferramenta), a principal
+export const lineField = (): HTMLTextAreaElement | null =>
+  document.querySelector(`[data-pane="${usePanes.getState().focus}"] .cp-line__field`) ?? document.querySelector('[data-pane="main"] .cp-line__field')
 export const focusLine = (): void => lineField()?.focus()
 
 // Escreve na linha sem enviar
 export function fillLine(text: string): void {
+  const pane = focusedPane()
+  if (pane && !pane.talk) focusPane(MAIN)
   window.dispatchEvent(new CustomEvent('cp-fill', { detail: text }))
 }
 
@@ -167,11 +180,12 @@ export function insertLine(text: string): void {
 }
 
 // Pergunta em linha: uma de cada vez; a nova cancela a anterior. Devolve null se a pessoa desistir.
-function ask<T>(question: Omit<Question, 'answer'>): Promise<T | null> {
+function ask<T>(question: Omit<Question, 'answer' | 'at'>): Promise<T | null> {
   useShell.getState().question?.answer(null)
   return new Promise((resolve) => {
     const entry: Question = {
       ...question,
+      at: focusedPane()?.talk ? usePanes.getState().focus : MAIN,
       answer(value) {
         if (useShell.getState().question === entry) useShell.setState({ question: null })
         if (!useShell.getState().keyboardIn) focusLine()

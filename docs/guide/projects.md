@@ -16,9 +16,34 @@ Everything starts in the line at the bottom:
 | `#` | Mentions a file, a note or a task |
 | `$` | Inserts a saved request |
 | `Shift+Enter` | New line without sending |
+| `Enter` while the agent works | Puts the message in the queue; edit, reorder or remove it above the line |
+| `Ctrl+Enter` | Sends now, without queueing |
 | `Ctrl+V` | Pastes an image into the request |
 
 The app never sends a request in the middle of something you are typing in a terminal.
+
+Under the line you choose the model, the effort and what the agent may do without asking.
+
+## Conversations side by side
+
+The sidebar (`Ctrl+B`) lists the conversations of every project and shows who is working, waiting for you or finished.
+Click one to open it, `Alt+click` to open it beside, right-click for the other options: rename, archive, own window,
+copy, go on with another agent. **Past conversations** brings in what you had in Claude Code, Codex or OpenCode outside
+the app.
+
+Up to four panels fit on screen. Each has its own line, so what you write there only goes to that agent, and shows the
+conversation, the terminal, the changes or the files. In a narrow window they become tabs.
+
+## Going back
+
+Before each request the app keeps your files as they were, for 30 days. **go back**, next to a request, returns the
+files, the conversation (Claude Code) or both, and can be undone. It does not touch your Git history, and it cannot
+bring back databases, installed programs or what was already pushed.
+
+## Changes
+
+`/changes` shows what is different in the folder. You can comment on a line, undo a piece or a file, commit, push and
+open a pull request (needs the GitHub CLI). Pushing always needs your click, even with `/all on`.
 
 ## Commands
 
@@ -26,6 +51,10 @@ The app never sends a request in the middle of something you are typing in a ter
 |---|---|
 | `/new` | Creates an agent |
 | `/all on`, `/all off` | Lets agents in this project do everything without asking, or goes back to asking |
+| `/split`, `/search`, `/changes` | Another conversation beside, search everything, what changed in the files |
+| `/ask`, `/second`, `/handoff` | A question on the side, a second opinion, go on with another agent |
+| `/model`, `/effort`, `/mode` | How the current agent works |
+| `/start`, `/connections`, `/past` | Runs the project, MCP connections of this folder, past conversations |
 | `/team`, `/teams` | Terminals side by side; who works together and who leads |
 | `/board`, `/task`, `/run` | The tasks, a new task, a whole job for the agents |
 | `/note`, `/files`, `/browser`, `/image` | A note, the project folder, a web page, an image |
@@ -47,7 +76,10 @@ console, team, board, notes, copies, files, browser and images. `Ctrl+Shift+1…
 
 ## Permissions
 
-By default each agent asks before running things. `/all on` changes that for the whole project, now and for agents
+When Claude Code or OpenCode 2 needs permission, has a question or finishes a plan, a card with buttons appears in the
+conversation. You can also answer in the terminal.
+
+Each agent starts in the default mode of its own program; choose another one under the line. `/all on` changes that for the whole project, now and for agents
 created later. The first time, you choose:
 
 - **Everything, with a guard:** only asks before deleting outside the project, acting as administrator or changing the

@@ -1,9 +1,12 @@
-import { AGENT_LABELS, BYPASS_FLAGS, type AgentKind, type AllowAll, type ClaudeModel, type TerminalHost } from '@shared/ipc'
+import { AGENT_LABELS, BYPASS_FLAGS, type AgentKind, type AllowAll, type ClaudeModel, type TerminalHost, type TerminalNodeData } from '@shared/ipc'
 import { t } from '@shared/i18n'
 import { setPendingPrompt, startsFresh, takePendingPrompt, useWorkspace, type AppNode, type BandFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { undo } from '../store/history'
 import { third } from './tips'
-import { choose, currentTab, focusLine, log, notify, openTab, say, useShell } from './state'
+import { choose, currentTab, focusLine, lineField, log, notify, openTab, say, useShell } from './state'
+import { focusedPane, focusPane, MAIN, paneOf, patchPane } from './panes'
+import { findTalk, patchTalk } from './talks'
+import { useWork, work } from './work'
 import { ripple } from './backdrop'
 import { expandRefs } from './refs'
 import { sound } from '../chime'
@@ -17,11 +20,11 @@ export type AgentState = 'off' | 'error' | 'working' | 'waiting' | 'done' | 'idl
 export const hasConversation = (kind: AgentKind): boolean => kind === 'claude' || kind === 'codex' || kind === 'opencode'
 
 const isTerminal = (node: AppNode): node is TerminalFlowNode => node.type === 'terminal'
-export const terminalsOf = (nodes: AppNode[]): TerminalFlowNode[] => nodes.filter(isTerminal)
+export const terminalsOf = (nodes: AppNode[]): TerminalFlowNode[] => nodes.filter(isTerminal).filter((agent) => !agent.data.archived)
 export const teamsOf = (nodes: AppNode[]): BandFlowNode[] => nodes.filter((node): node is BandFlowNode => node.type === 'band')
 export const terminals = (): TerminalFlowNode[] => terminalsOf(useWorkspace.getState().nodes)
 export const agentOf = (id: string | null | undefined): TerminalFlowNode | undefined => terminals().find((agent) => agent.id === id)
-export const nameOf = (id: string): string => agentOf(id)?.data.title ?? '?'
+export const nameOf = (id: string): string => findTalk(id)?.agent.data.title ?? '?'
 
 type StateSource = Pick<ReturnType<typeof useWorkspace.getState>, 'status' | 'stopReason' | 'attention'>
 
@@ -32,7 +35,12 @@ export function stateOf(agent: TerminalFlowNode, s: StateSource, exited: Record<
   if (s.status[agent.id] === 'working') return 'working'
   return s.attention[agent.id] ? 'done' : 'idle'
 }
-export const stateNow = (agent: TerminalFlowNode): AgentState => stateOf(agent, useWorkspace.getState(), useShell.getState().exited)
+export function stateNow(agent: TerminalFlowNode): AgentState {
+  const s = useWorkspace.getState()
+  const state = stateOf(agent, s, useShell.getState().exited)
+  // De outro projeto, sem notícia nenhuma: não está ligado
+  return state === 'idle' && !agentOf(agent.id) && !s.status[agent.id] && !s.stopReason[agent.id] ? 'off' : state
+}
 
 export function useAgents(): { agent: TerminalFlowNode; state: AgentState }[] {
   const nodes = useWorkspace((s) => s.nodes)
@@ -52,8 +60,14 @@ export function everyone(): TerminalFlowNode[] {
   return members.size ? agents.filter((agent) => members.has(agent.id)) : agents
 }
 
-// Para quem vai o que a pessoa escreve
+// Para quem vai o que a pessoa escreve: num painel com uma conversa, sempre ela
 export function targets(): TerminalFlowNode[] {
+  const talk = findTalk(focusedPane()?.talk?.id)
+  return talk ? [talk.agent] : mainTargets()
+}
+
+// Na coluna principal
+export function mainTargets(): TerminalFlowNode[] {
   const { target } = useWorkspace.getState().view
   if (target === 'all') return everyone()
   const agent = agentOf(target) ?? terminals()[0]
@@ -74,16 +88,18 @@ export function start(id: string): Promise<void> {
 }
 
 async function turnOn(id: string): Promise<void> {
-  const { workspaceId, topology } = useWorkspace.getState()
+  const workspaceId = findTalk(id)?.workspaceId
+  if (!workspaceId) return
+  const { topology, workspaceId: open } = useWorkspace.getState()
   useShell.setState((s) => {
     const { [id]: _, ...exited } = s.exited
     return { exited }
   })
   try {
-    await window.spacepart.pty.spawn({ id, workspaceId, ...HIDDEN, fresh: startsFresh(id), prompt: takePendingPrompt(id) }, topology())
+    await window.spacepart.pty.spawn({ id, workspaceId, ...HIDDEN, fresh: startsFresh(id), prompt: takePendingPrompt(id) }, open === workspaceId ? topology() : undefined)
   } catch (err) {
     const error = String(err).replace(/^.*Error invoking remote method '[^']*': (Error: )?/, '')
-    if (useWorkspace.getState().workspaceId !== workspaceId || !agentOf(id)) return
+    if (!findTalk(id)) return
     useShell.setState((s) => ({ exited: { ...s.exited, [id]: -1 } }))
     say(t('con.agent.openFailed', { name: nameOf(id), error }), { label: t('con.retry'), run: () => void reopen(id) })
   }
@@ -99,9 +115,66 @@ export async function startAll(): Promise<void> {
 }
 
 export async function reopen(id: string, fresh = false): Promise<void> {
-  useWorkspace.getState().reopenTerminals([id], fresh)
+  const talk = findTalk(id)
+  if (!talk) return
+  const store = useWorkspace.getState()
+  if (talk.workspaceId === store.workspaceId) store.reopenTerminals([id], fresh)
+  else {
+    // De outro projeto: quem guarda é o motor, e a tela dele só se liga de novo
+    if (fresh) stop(id)
+    await patchTalk({ id, workspaceId: talk.workspaceId }, { unloaded: undefined })
+    refreshTerminal(id)
+  }
   await start(id)
 }
+
+// O terminal na tela se liga de novo ao processo do agente
+export const refreshTerminal = (id: string): void =>
+  useWorkspace.setState((s) => ({ terminalEpochs: { ...s.terminalEpochs, [id]: (s.terminalEpochs[id] ?? 0) + 1 } }))
+
+// Parados por nós: a saída deles não é uma queda
+const stopped = new Map<string, number>()
+export const stoppedByUs = (id: string): boolean => Date.now() - (stopped.get(id) ?? 0) < 5000
+function stop(id: string): void {
+  stopped.set(id, Date.now())
+  window.spacepart.pty.kill(id)
+}
+
+// Para o processo; a conversa continua guardada
+export function sleepNow(id: string): void {
+  stopped.set(id, Date.now())
+  if (useWorkspace.getState().nodes.some((node) => node.id === id)) useWorkspace.getState().setUnloaded([id], true)
+  else stop(id)
+}
+
+// Abre de novo, continuando a conversa, para valer um ajuste. Trabalhando, só quando ele terminar
+const waitingRelaunch = new Set<string>()
+export function relaunch(id: string): void {
+  const talk = findTalk(id)
+  if (!talk) return
+  const state = stateNow(talk.agent)
+  if (state === 'working' || state === 'waiting' || useWork.getState().queues[id]?.length) {
+    if (!waitingRelaunch.has(id)) say(t('con.tune.later', { name: talk.agent.data.title }))
+    return void waitingRelaunch.add(id)
+  }
+  waitingRelaunch.delete(id)
+  if (state === 'error' || talk.agent.data.unloaded) return
+  // De outro projeto e sem notícia dele: basta parar, que o próximo pedido abre com o ajuste
+  if (state === 'off' && paneOf(id)?.view !== 'terminal') return stop(id)
+  sleepNow(id)
+  void reopen(id)
+}
+useWorkspace.subscribe(({ status }, before) => {
+  if (status === before.status || !waitingRelaunch.size) return
+  // Um instante para um pedido da fila entrar na frente
+  setTimeout(() => {
+    for (const id of [...waitingRelaunch]) {
+      const talk = findTalk(id)
+      if (!talk) waitingRelaunch.delete(id)
+      else if (!['working', 'waiting'].includes(stateNow(talk.agent)) && !useWork.getState().queues[id]?.length) relaunch(id)
+    }
+  }, 1500)
+})
 
 export interface NewAgent {
   title: string
@@ -112,15 +185,25 @@ export interface NewAgent {
   bypass?: boolean
   host?: TerminalHost
   prompt?: string
+  // Esforço, modo, cópia de outra conversa…
+  extra?: Partial<TerminalNodeData>
+  // Continua uma conversa que o próprio agente guardou
+  adopt?: string
 }
 
-export function create({ prompt, ...agent }: NewAgent): string {
+export function create({ prompt, extra, adopt, ...agent }: NewAgent): string {
   const store = useWorkspace.getState()
   const id = store.addTerminal({ ...agent })
+  if (extra) store.patchTerminal(id, extra)
+  if (adopt) {
+    void work.adopt(id, agent.kind, adopt)
+    // Não é uma conversa nova: abre continuando
+    store.forgetProcesses([id])
+  }
   if (agent.kind !== 'shell') welcome(id)
   if (prompt) {
     setPendingPrompt(id, expandRefs(prompt, useWorkspace.getState().nodes, agent.kind))
-    log({ kind: 'you', to: id, text: prompt })
+    log({ kind: 'you', to: id, text: prompt, agent: id })
   }
   void start(id)
   return id
@@ -129,7 +212,8 @@ export function create({ prompt, ...agent }: NewAgent): string {
 // ---------- Falar ----------
 
 // Devolve false se nada foi (o texto volta para a linha)
-export function send(agents: TerminalFlowNode[], text: string): boolean {
+// now: interrompe a fila e vai já, para corrigir o rumo
+export function send(agents: TerminalFlowNode[], text: string, now = false): boolean {
   const stuck = agents.filter((agent) => stateNow(agent) === 'waiting')
   const ready = agents.filter((agent) => !stuck.includes(agent))
   for (const agent of stuck) {
@@ -138,20 +222,27 @@ export function send(agents: TerminalFlowNode[], text: string): boolean {
   for (const agent of ready) {
     const { id, data } = agent
     const state = stateNow(agent)
-    log({ kind: 'you', to: id, text })
-    const full = expandRefs(text, useWorkspace.getState().nodes, data.kind)
+    const talk = findTalk(id)
+    const { nodes, workspaceId } = useWorkspace.getState()
+    const full = expandRefs(text, talk?.workspaceId === workspaceId ? nodes : [], data.kind)
+    // Trabalhando (ou com gente na frente): espera a vez, à vista, até ele ficar livre
+    if (!now && data.kind !== 'shell' && (state === 'working' || useWork.getState().queues[id]?.length)) {
+      void work.queueAdd(id, { id: crypto.randomUUID(), text, ...(full === text ? {} : { full }) })
+      continue
+    }
+    useWork.setState((s) => ({ limits: Object.fromEntries(Object.entries(s.limits).filter(([one]) => one !== id)) }))
+    log({ kind: 'you', to: id, text, project: talk?.workspaceId, agent: id })
     if (state === 'off' || state === 'error') {
       setPendingPrompt(id, full)
       void reopen(id)
       continue
     }
-    if (state === 'working' && data.kind !== 'shell') say(t('con.send.queued', { name: data.title }))
     useWorkspace.getState().clearAttention(id)
     void window.spacepart.pty.submit(id, full)
   }
   if (!ready.length) return false
   sound.send()
-  ripple('accent', document.querySelector('.cp-line'), 900)
+  ripple('accent', lineField()?.closest('.cp-line'), 900)
   return true
 }
 
@@ -176,9 +267,23 @@ export function focusTerminal(id: string): void {
 
 // Leva até o agente, já com o teclado no terminal dele
 export function goTo(id: string): void {
+  const pane = paneOf(id)
+  if (pane) {
+    patchPane(pane.id, { view: 'terminal' })
+    focusPane(pane.id)
+    return focusTerminal(id)
+  }
   const agent = agentOf(id)
-  if (!agent) return
-  if (terminals().length > 1) {
+  if (!agent) {
+    const talk = findTalk(id)
+    if (talk) void import('./projects').then(({ openProject }) => openProject(talk.workspaceId)).then(() => agentOf(id) && goTo(id))
+    return
+  }
+  focusPane(MAIN)
+  if (useWorkspace.getState().view.solo === id) {
+    openTab('console')
+    useWorkspace.getState().setView({ terminal: true })
+  } else if (terminals().length > 1) {
     openTab('team')
     const { view, setView, nodes } = useWorkspace.getState()
     if (view.team && !teamsOf(nodes).some((team) => team.id === view.team && team.data.members.includes(id))) setView({ team: undefined })
@@ -193,7 +298,7 @@ export function goTo(id: string): void {
 
 export function toggleTerminal(): void {
   const { view, setView } = useWorkspace.getState()
-  const [agent] = targets()
+  const [agent] = mainTargets()
   if (!agent) return
   if (!view.terminal && hasConversation(agent.data.kind) && useWorkspace.getState().prefs.agentView !== 'terminal' && third('terminal')) {
     log({ kind: 'app', text: t('con.tip.terminal') })

@@ -8,6 +8,13 @@ programs running in the terminals.
 | Shortcut | Action |
 |---|---|
 | `F1` | Commands and shortcuts |
+| `Ctrl+K` | Searches everything |
+| `Ctrl+B` | Conversations bar |
+| `Ctrl+\` | Opens another conversation beside |
+| `Ctrl+Alt+←` / `→` | Moves between panels |
+| `Ctrl+Alt+W` | Closes the panel |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous conversation |
+| `Ctrl+Enter` | Sends now, without queueing |
 | `Ctrl+Shift+Space` | Moves between the line and the terminal |
 | `Ctrl+Shift+A` | Goes to whoever needs you |
 | `Ctrl+Shift+1…8` | Opens the tab with that number |

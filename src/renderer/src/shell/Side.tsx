@@ -72,6 +72,9 @@ function Settings(): React.JSX.Element {
           </div>
         </div>
       )}
+      <Choice label={t('con.set.snapshots')} hint={t('con.set.snapshotsHint')} value={prefs.snapshots} options={onOff} onPick={(snapshots) => set({ snapshots })} />
+      <Choice label={t('con.set.sleep')} hint={t('con.set.sleepHint')} value={prefs.sleepAfter} options={[[0, t('con.set.never')], [15, '15 min'], [30, '30 min'], [60, '1 h']]} onPick={(sleepAfter) => set({ sleepAfter })} />
+      <Choice label={t('con.set.awake')} hint={t('con.set.awakeHint')} value={prefs.keepAwake} options={onOff} onPick={(keepAwake) => set({ keepAwake })} />
       <Choice label={t('con.set.motion')} hint={reduced ? t('con.set.motionWindows') : undefined} value={prefs.animations} options={onOff} onPick={(animations) => set({ animations })} />
       <Choice label={t('con.set.pet')} hint={t('con.set.petHint')} value={prefs.pet} options={onOff} onPick={(pet) => set({ pet })} />
       <Choice label={t('con.set.text')} value={prefs.comfortableText} options={[[false, t('con.set.textMono')], [true, t('con.set.textReading')]]} onPick={(comfortableText) => set({ comfortableText })} />
@@ -89,6 +92,7 @@ function Settings(): React.JSX.Element {
         <div className="cp-btns">
           <Btn onClick={() => useWorkspace.getState().setSettingsOpen(true)}>{t('con.set.advanced')}</Btn>
           {loaded && <Btn onClick={() => openSide('teams')}>{t('con.side.teams')}</Btn>}
+          {loaded && <Btn onClick={() => openSide('connections')}>{t('con.side.connections')}</Btn>}
           {loaded && <Btn onClick={() => openSide('usage')}>{t('con.side.usage')}</Btn>}
           {loaded && <Btn onClick={() => useWorkspace.getState().setBackupsDialogOpen(true)}>{t('con.set.backups')}</Btn>}
           {migrated && <Btn onClick={() => openSide('migration')}>{t('con.moved.see')}</Btn>}
@@ -107,7 +111,7 @@ const Pair = ({ name, text }: { name: string; text: string }): React.JSX.Element
 function Help(): React.JSX.Element {
   const { t } = useT()
   const language = useWorkspace((s) => s.prefs.language)
-  const keys = [['Ctrl+Shift+Space', 'line'], ['Ctrl+Shift+A', 'waiting'], ['Ctrl+Shift+1…9', 'tabs'], ['Ctrl+Alt+↑↓←→', 'panels'], ['Ctrl+Shift+F', 'full'], ['Ctrl+Shift+T', 'new'], ['Ctrl+Shift+P', 'palette'], ['Esc', 'esc'], ['F1', 'help']]
+  const keys = [['Ctrl+K', 'search'], ['Ctrl+B', 'rail'], ['Ctrl+\\', 'divide'], ['Ctrl+Alt+←→', 'pane'], ['Ctrl+Alt+W', 'closePane'], ['Ctrl+Tab', 'talk'], ['Ctrl+Enter', 'now'], ['Ctrl+Shift+Space', 'line'], ['Ctrl+Shift+A', 'waiting'], ['Ctrl+Shift+1…9', 'tabs'], ['Ctrl+Alt+↑↓←→', 'panels'], ['Ctrl+Shift+F', 'full'], ['Ctrl+Shift+T', 'new'], ['Ctrl+Shift+P', 'palette'], ['Esc', 'esc'], ['F1', 'help']]
   return (
     <>
       <p className="cp-dim">{t('con.help.intro')}</p>

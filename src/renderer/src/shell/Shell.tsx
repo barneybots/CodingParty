@@ -6,7 +6,7 @@ import { playChime } from '../chime'
 import { useThemeKey } from '../components/theme'
 import { motionOn } from '../motion'
 import { useWorkspace } from '../store/workspace'
-import { agentOf, focusTerminal, goTo, nameOf, reopen, start, targets, terminals, terminalsOf, useAgents, type AgentState } from './agents'
+import { agentOf, focusTerminal, goTo, nameOf, refreshTerminal, reopen, start, stoppedByUs, targets, terminals, terminalsOf, useAgents, type AgentState } from './agents'
 import { Backdrop, ripple, setBackdrop } from './backdrop'
 import { allowAll, nextWaiting } from './commands'
 import { Console, Guards } from './Console'
@@ -18,7 +18,17 @@ import { Home, Welcome } from './Home'
 import { Line } from './Line'
 import { Pet } from './Pet'
 import { QuestionBox } from './QuestionBox'
+import { divide, stepTalk } from './open'
+import { closePane, focusedPane, MAIN, stepPane, usePanes } from './panes'
+import { Panes } from './Pane'
+import { Rail, useRail } from './Rail'
+import { openSearch, Search } from './Search'
+import { AskCard } from './AskCard'
 import { Side } from './Side'
+import { findTalk, refreshSoon } from './talks'
+import { useBackground } from './background'
+import { BADGES, setTab, VIEWS } from './views'
+import { useWork } from './work'
 import { useAllDone } from './BoardView'
 import { openTask } from './board'
 import { BrowserLayer } from './BrowserView'
@@ -30,18 +40,13 @@ import { Btn, Sign } from './ui'
 import { newAgent } from './wizard'
 import { WindowControls } from '../components/WindowControls'
 
-const VIEWS: Partial<Record<TabId, () => React.JSX.Element>> = { console: ConsoleTab, team: TeamView }
-// Texto ao lado do nome da aba (por exemplo, quantas tarefas prontas)
-const BADGES: Partial<Record<TabId, () => string>> = {}
-export function setTab(id: TabId, view: () => React.JSX.Element, badge?: () => string): void {
-  VIEWS[id] = view
-  if (badge) BADGES[id] = badge
-}
-
 function ConsoleTab(): React.JSX.Element {
   const some = useWorkspace((s) => s.nodes.some((node) => node.type === 'terminal'))
   return some ? <Console /> : <Welcome />
 }
+
+setTab('console', ConsoleTab)
+setTab('team', TeamView)
 
 // No Essencial, cada aba aparece quando passa a ter o que mostrar
 function useTabs(): TabId[] {
@@ -64,11 +69,13 @@ export function Shell(): React.JSX.Element {
   const comfortable = useWorkspace((s) => s.prefs.comfortableText)
   const stage = useRef<HTMLElement>(null)
   const home = !loaded || projects
+  const rail = useRail()
   const tab = useWorkspace(() => currentTab())
   const View = VIEWS[tab] ?? ConsoleTab
   useEvents()
   useShortcuts()
   useLimits()
+  useBackground()
   useUpdate()
   useEffect(watchClicks, [])
   useEffect(() => window.spacepart.window.onLeaving(turnOff), [])
@@ -83,27 +90,53 @@ export function Shell(): React.JSX.Element {
     <div className="cp-app" data-reading={comfortable || undefined}>
       <BackdropLayer />
       <Top home={home} />
-      {!home && <Tabs />}
-      <div className="cp-middle">
-        <main className="cp-stage" ref={stage} tabIndex={-1}>
-          <Guard key={home ? 'home' : workspaceId + tab}>{!ready ? <Boot /> : home ? <Home /> : <View />}</Guard>
-        </main>
-        <Guard key={workspaceId}><BrowserLayer home={home} /></Guard>
+      <div className="cp-body">
+        {!home && rail && <Guard><Rail /></Guard>}
+        <Panes>
+          {!home && <Tabs />}
+          <div className="cp-middle">
+            <main className="cp-stage" ref={stage} tabIndex={-1}>
+              <Guard key={home ? 'home' : workspaceId + tab}>{!ready ? <Boot /> : home ? <Home /> : <View />}</Guard>
+            </main>
+            <Guard key={workspaceId}><BrowserLayer home={home} /></Guard>
+          </div>
+          <div className="cp-foot">
+            <Notices />
+            <Guards />
+            <Asks home={home} />
+            <QuestionBox at={MAIN} />
+            <Line />
+            <Pet home={home} />
+          </div>
+        </Panes>
         <Guard key={side}><Side /></Guard>
       </div>
-      <div className="cp-foot">
-        <Notices />
-        <Guards />
-        <QuestionBox />
-        <Line />
-        <Pet home={home} />
-      </div>
+      <Search />
       <div className="cp-sweep" aria-hidden="true" />
       <div className="cp-party" aria-hidden="true" />
       <Guard><Dialogs /></Guard>
       <span className="cp-hear" aria-live="polite">{tab && !home ? t(`con.tab.${tab}` as Key) : ''}</span>
     </div>
   )
+}
+
+function RailToggle(): React.JSX.Element {
+  const { t } = useT()
+  const rail = useRail()
+  return <button type="button" className="cp-top__button cp-top__rail" title={`${t('con.rail.toggle')} (Ctrl+B)`} aria-label={t('con.rail.toggle')} aria-pressed={rail} onClick={() => usePanes.setState({ rail: !rail })}>☰</button>
+}
+
+// Pedidos de permissão e perguntas de quem não está à vista
+function Asks({ home }: { home: boolean }): React.JSX.Element | null {
+  const asks = useWork((s) => s.asks)
+  const panes = usePanes((s) => s.panes)
+  const view = useWorkspace((s) => s.view)
+  const nodes = useWorkspace((s) => s.nodes)
+  const tab = currentTab()
+  const seen = (id: string): boolean => panes.some((pane) => pane.talk?.id === id && pane.view === 'chat') ||
+    (!home && tab === 'console' && !view.terminal && (!view.solo || view.solo === id) && nodes.some((node) => node.id === id))
+  const [first] = asks.filter((ask) => !seen(ask.agentId))
+  return first ? <AskCard key={first.id} ask={first} brief /> : null
 }
 
 function Boot(): React.JSX.Element {
@@ -123,6 +156,7 @@ function Top({ home }: { home: boolean }): React.JSX.Element {
   return (
     <header className="cp-top">
       <Face />
+      {!home && <RailToggle />}
       <button type="button" className="cp-top__name" data-cmd="projects" title={t('con.projectsHint')} onClick={() => useShell.setState((s) => ({ projects: !s.projects, side: null }))}>{home ? 'CodingParty' : <>{name}<span className="cp-top__caret" aria-hidden="true">▾</span></>}</button>
       {!home && floor && <span className="cp-top__copy">{t('con.isolatedCopy')}</span>}
       <span className="cp-top__state" role="status">
@@ -132,6 +166,8 @@ function Top({ home }: { home: boolean }): React.JSX.Element {
       </span>
       <span className="cp-top__space" />
       {!home && allow && <button type="button" className="cp-top__free" data-cmd="all" title={t('con.all.chipHint')} onClick={() => void allowAll('')}>{t(allow === 'total' ? 'con.all.chipTotal' : 'con.all.chipGuard')}</button>}
+      <button type="button" className="cp-top__button" title="Ctrl+K" data-cmd="search" onClick={() => openSearch()}>{t('con.search.button')}</button>
+      {!home && <button type="button" className="cp-top__button" title="Ctrl+\" data-cmd="divide" onClick={() => void divide()}>◫ {t('con.pane.divide')}</button>}
       {!home && <button type="button" className="cp-top__button cp-top__new" data-cmd="new" title="Ctrl+Shift+T" onClick={() => void newAgent()}>+ {t('con.newAgentShort')}</button>}
       {update && <button type="button" className="cp-top__button cp-ok" onClick={seeUpdate}>{t('con.update.chip', { version: update })}</button>}
       <button type="button" className="cp-top__button" title="/config" data-cmd="settings" onClick={() => openSide('settings')}>{t('con.settings')}</button>
@@ -300,7 +336,8 @@ function useEvents(): void {
     const { pty, app, bus } = window.spacepart
     const offs = [
       pty.onAnyExit(({ id, exitCode }) => {
-        if (agentOf(id)?.data.unloaded) return
+        if (stoppedByUs(id) || findTalk(id)?.agent.data.unloaded) return
+        refreshSoon()
         if (exitCode !== REFUSED_OPTIONS) return useShell.setState((s) => ({ exited: { ...s.exited, [id]: exitCode } }))
         if (!agentOf(id)) return
         say(t0('con.agent.refused', { name: nameOf(id) }))
@@ -313,6 +350,7 @@ function useEvents(): void {
           return { exited }
         })
         if (agentOf(id)) useWorkspace.getState().reopenTerminals([id])
+        else refreshTerminal(id)
       }),
       // O processo dos terminais caiu
       pty.onLost(() => {
@@ -367,6 +405,8 @@ function useShortcuts(): void {
         run()
       }
       const { side, question, keyboardIn, maximized, projects } = useShell.getState()
+      const only = e.ctrlKey && !e.altKey && !e.shiftKey
+      if (only && e.code === 'KeyK') return take(openSearch)
       const { loaded } = useWorkspace.getState()
       if (document.querySelector('.dialog-backdrop')) return
       if (e.key === 'F1') return take(() => openSide('help'))
@@ -377,6 +417,19 @@ function useShortcuts(): void {
       }
       if (!loaded || projects) return
       const all = terminals()
+      if (only && e.code === 'KeyB') return take(() => (document.querySelector<HTMLElement>('.cp-top__rail'))?.click())
+      if (only && (e.key === '\\' || e.code === 'Backslash' || e.code === 'IntlBackslash')) return take(() => void divide())
+      if (e.ctrlKey && e.key === 'Tab') return take(() => stepTalk(e.shiftKey ? -1 : 1))
+      if (e.ctrlKey && e.altKey && e.code === 'KeyW') {
+        const pane = focusedPane()
+        return pane ? take(() => (closePane(pane.id), requestAnimationFrame(focusLine))) : undefined
+      }
+      if (e.ctrlKey && e.altKey && /^Arrow(Left|Right)$/.test(e.key) && usePanes.getState().panes.length) {
+        return take(() => {
+          stepPane(e.key === 'ArrowRight' ? 1 : -1)
+          requestAnimationFrame(focusLine)
+        })
+      }
       if (e.ctrlKey && e.altKey && /^Arrow/.test(e.key) && currentTab() === 'team' && all.length) {
         return take(() => {
           const step = /Right|Down/.test(e.key) ? 1 : -1

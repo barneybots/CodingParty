@@ -3,7 +3,8 @@ import { t } from '@shared/i18n'
 import { createWorkspace, deleteWorkspace, renameWorkspace, saveNow, switchWorkspace } from '../store/persistence'
 import { useWorkspace } from '../store/workspace'
 import { startAll, terminals } from './agents'
-import { askText, choose, currentTab, focusLine, say, useShell, type LogEntry } from './state'
+import { askText, choose, currentTab, focusLine, say, useShell } from './state'
+import { refreshSoon } from './talks'
 
 // Um projeto é uma pasta do computador, com os agentes, tarefas e notas dela.
 
@@ -51,9 +52,6 @@ export async function listProjects(): Promise<ProjectInfo[]> {
   return all.filter((project) => !project.empty).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))
 }
 
-// As falas do app em cada projeto ficam guardadas enquanto o app está aberto
-const logs = new Map<string, LogEntry[]>()
-
 export async function openProject(id: string): Promise<void> {
   const before = useWorkspace.getState().workspaceId
   useShell.setState({ projects: false, side: null, agent: null })
@@ -65,10 +63,10 @@ export async function openProject(id: string): Promise<void> {
 useWorkspace.subscribe(({ workspaceId: id }, { workspaceId: before }) => {
   if (id === before) return
   useShell.getState().question?.answer(null)
-  if (before) logs.set(before, useShell.getState().log)
+  refreshSoon()
   const mine = new Set(terminals().map((agent) => agent.id))
   useShell.setState((s) => ({
-    log: logs.get(id) ?? [], notices: [], keyboardIn: null, maximized: null, projects: false,
+    notices: [], keyboardIn: null, maximized: null, projects: false,
     side: null, agent: null, board: null, task: null, page: null, generator: null, allow: {},
     exited: Object.fromEntries(Object.entries(s.exited).filter(([agent]) => !mine.has(agent)))
   }))
@@ -147,5 +145,5 @@ export async function removeProject(project: ProjectInfo): Promise<void> {
   // O último projeto dá lugar a um vazio
   if (useWorkspace.getState().workspaces.length < 2) await createWorkspace('')
   await deleteWorkspace(project.id)
-  logs.delete(project.id)
+  refreshSoon()
 }

@@ -143,6 +143,8 @@ export default {
   'backend.phone.busy': 'The terminal is busy or waiting for an action on the computer.',
   'backend.phone.selectReview': 'Select the commit revision.',
   'backend.phone.unknown': 'Unknown request.',
+  'backend.phone.answered': 'This request was already answered.',
+  'backend.phone.needAnswer': 'Choose an answer.',
 
   // phone-page.ts
   'backend.phonePage.htmlLang': 'en',
@@ -183,5 +185,14 @@ export default {
   'backend.phonePage.messageFor': 'Message for {name}',
   'backend.phonePage.send': 'Send',
   'backend.phonePage.emptyScreen': '(empty screen)',
-  'backend.phonePage.openQr': 'Open it from the QR code in Settings · Phone, in CodingParty.'
+  'backend.phonePage.openQr': 'Open it from the QR code in Settings · Phone, in CodingParty.',
+  'backend.phonePage.asks': 'asked a question',
+  'backend.phonePage.wantsTo': 'asks permission to use: {tool}',
+  'backend.phonePage.plan': 'shows the plan before starting',
+  'backend.phonePage.allow': 'Allow once',
+  'backend.phonePage.deny': 'Deny',
+  'backend.phonePage.why': 'Want to say why? (optional)',
+  'backend.phonePage.other': 'Another answer',
+  'backend.phonePage.answer': 'Answer',
+  'backend.phonePage.onComputer': 'Answer on the computer, or allow this phone in Settings · Phone.'
 } satisfies Record<keyof typeof pt, string>

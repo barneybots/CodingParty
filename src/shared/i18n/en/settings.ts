@@ -104,6 +104,7 @@ export default {
   'settings.phone.offline': 'Offline',
   'settings.phone.send': 'Send messages',
   'settings.phone.approve': 'Approve Git delivery',
+  'settings.phone.answer': 'Answer permissions',
   'settings.phone.interrupt': 'Interrupt agent',
   'settings.phone.revokeTitle': 'Revoke access for {name}?',
   'settings.phone.revokeMessage': 'This phone will no longer see or control CodingParty. To bring it back, add it again with the QR code.',

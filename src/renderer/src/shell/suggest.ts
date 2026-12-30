@@ -3,6 +3,8 @@ import { t, type Key } from '@shared/i18n'
 import { promptsFor } from '../dialogs/PromptsDialog'
 import { useWorkspace, type BoardFlowNode, type TerminalFlowNode } from '../store/workspace'
 import { everyone, stateNow, targets, terminals } from './agents'
+import { focusedPane } from './panes'
+import { findTalk } from './talks'
 import { commands, hintOf, nameOfCommand } from './commands'
 import { projectFolder } from './projects'
 import { fold } from './refs'
@@ -47,7 +49,7 @@ const foreignCall = (skill: SkillInfo): string =>
   t(skill.type === 'skill' ? 'agenttext.composer.foreignSkill' : 'agenttext.composer.foreignInstruction', { path: skill.path.replace(/\\/g, '/'), name: skill.name }).trim()
 
 async function filesIn(query: string): Promise<Suggestion[]> {
-  const root = projectFolder()
+  const root = findTalk(focusedPane()?.talk?.id)?.folder || projectFolder()
   if (!root) return []
   const folder = query.includes('/') ? query.slice(0, query.lastIndexOf('/') + 1) : ''
   const { entries } = await window.spacepart.files.list(`${root}\\${folder.replace(/\//g, '\\')}`)
@@ -70,7 +72,10 @@ export function triggerAt(before: string): Trigger | null {
 }
 
 export async function suggest({ mark, query }: Trigger): Promise<Suggestion[]> {
-  const { nodes, prefs, workspaceId } = useWorkspace.getState()
+  const { nodes: all, prefs, workspaceId } = useWorkspace.getState()
+  // Num painel, só o que o agente dele alcança
+  const talk = findTalk(focusedPane()?.talk?.id)
+  const nodes = talk && talk.workspaceId !== workspaceId ? [] : all
   const clean = fold(query)
   let items: Suggestion[]
   if (mark === '/') {
@@ -86,7 +91,8 @@ export async function suggest({ mark, query }: Trigger): Promise<Suggestion[]> {
         insert: own ? nativeCall(agent.data.kind, skill) : foreignCall(skill)
       })
     }
-  } else if (mark === '@') {
+  } else if (mark === '@' && talk) return []
+  else if (mark === '@') {
     items = terminals().map((agent) => ({
       name: `@${agent.data.title}`, hint: AGENT_LABELS[agent.data.kind], tag: t(`con.state.${stateNow(agent)}` as Key), find: agent.data.title, insert: `@${agent.data.title}`
     }))

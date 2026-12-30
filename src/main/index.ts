@@ -16,6 +16,7 @@ import {
   systemPreferences,
   Notification,
   screen,
+  powerSaveBlocker,
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent
@@ -118,6 +119,8 @@ import {
 } from './workspace-store'
 import { isBeta, legacyData } from './beta'
 import { readLimits, scanTokens } from './usage-report'
+import { WorkService } from './work-service'
+import type { WorkApi } from '@shared/work'
 import { handleZoomKeys } from './zoom'
 
 // Perfil alternativo: outra pasta de dados (workspaces, papéis, configurações). Usado nos
@@ -144,8 +147,14 @@ let attention: AttentionItem[] = []
 let attentionKey = ''
 let attentionScheduled = false
 
+// Conversas abertas numa janela própria. Só recebem o que uma conversa usa: avisos, sons e pedidos
+// dos agentes são da janela principal
+const talkWindows = new Set<BrowserWindow>()
+const TALK_CHANNELS = new Set<string>([IPC.ptyOutput, IPC.ptyStatus, IPC.ptyExit, IPC.ptyRelaunched, IPC.ptyUsage, IPC.workEvent])
+
 const send = (channel: string, ...args: unknown[]): void => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
+  if (TALK_CHANNELS.has(channel)) for (const win of talkWindows) if (!win.isDestroyed()) win.webContents.send(channel, ...args)
 }
 
 const activity = new ActivityLog(activityDir)
@@ -243,6 +252,58 @@ const permissions = new PermissionSwitcher({
     send(IPC.ptyRelaunched, id)
   }
 })
+const work = new WorkService({
+  dir: app.getPath('userData'), bus, engine,
+  ptys: () => ptys,
+  context: () => spawnContext,
+  prefs: getPrefs,
+  list: listWorkspaces,
+  read: latestWorkspace,
+  emit: (event) => send(IPC.workEvent, event),
+  openWindow: openTalkWindow
+})
+
+// O PC não dorme enquanto alguém trabalha (só se a pessoa ligar)
+let awake: number | undefined
+function keepAwake(): void {
+  const wanted = getPrefs().keepAwake === true && !shuttingDown && ptys.list().some((one) => one.state === 'working')
+  if (wanted === (awake !== undefined)) return
+  if (wanted) awake = powerSaveBlocker.start('prevent-app-suspension')
+  else {
+    powerSaveBlocker.stop(awake!)
+    awake = undefined
+  }
+}
+
+function openTalkWindow(workspaceId: string, id: string): void {
+  const hash = `talk=${encodeURIComponent(workspaceId)}/${encodeURIComponent(id)}`
+  for (const win of talkWindows) {
+    if (!win.webContents.getURL().endsWith(`#${hash}`)) continue
+    win.show()
+    return win.focus()
+  }
+  const win = new BrowserWindow({
+    width: 720, height: 820, minWidth: 380, minHeight: 320, show: false,
+    backgroundColor: windowPalette(getPrefs()).light ? '#f4f4f2' : '#0a0a0b',
+    icon: app.isPackaged ? undefined : join(__dirname, '../../build/icon.png'),
+    titleBarStyle: 'hidden',
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
+  })
+  talkWindows.add(win)
+  handleZoomKeys(win.webContents)
+  win.once('ready-to-show', () => win.show())
+  win.on('closed', () => talkWindows.delete(win))
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win.webContents.getURL()) e.preventDefault()
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) void win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#${hash}`)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'), { hash })
+}
+
 // Os terminais rodam num processo à parte (compilado em out/main/pty-host.js)
 const terminalHost = new PtyHostClient(join(__dirname, 'pty-host.js'))
 // Agentes que estavam ligados quando esse processo caiu, com o projeto de cada um
@@ -366,6 +427,7 @@ function beginShutdown(): void {
   shuttingDown = true
   routines.stop()
   permissions.stop()
+  work.stop()
   bus.stop()
   phone?.stop()
   for (const { id, workspaceId } of ptys?.list() ?? []) {
@@ -577,7 +639,8 @@ const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
 // Só a interface do app fala com o main: a janela principal, no quadro principal e na página do
 // próprio app (os portals rodam em outro webContents e não têm preload, mas a conferência fica aqui)
 function fromApp(e: IpcMainEvent | IpcMainInvokeEvent): boolean {
-  if (!mainWindow || e.sender !== mainWindow.webContents || e.senderFrame !== e.sender.mainFrame) return false
+  const ours = e.sender === mainWindow?.webContents || [...talkWindows].some((win) => win.webContents === e.sender)
+  if (!ours || e.senderFrame !== e.sender.mainFrame) return false
   const url = e.senderFrame?.url ?? ''
   const dev = !app.isPackaged ? process.env['ELECTRON_RENDERER_URL'] : undefined
   return url.startsWith('file:') || Boolean(dev && url.startsWith(dev))
@@ -666,6 +729,11 @@ function registerIpc(): void {
       bus.setTopology(request.workspaceId, topology)
       savedAttention.delete(request.workspaceId)
     }
+    // Já nasce com um pedido: guarda os arquivos antes. A foto anda junto da abertura, que demora mais
+    if (request.prompt) {
+      const launch = bus.topologyOf(request.workspaceId)?.terminals.find((one) => one.id === request.id)
+      if (launch && launch.kind !== 'shell') void work.snapshot(request.id, launch.launch?.cwd, request.prompt)
+    }
     // A janela já fica ligada ao agente enquanto ele abre: nada do que ele escrever se perde
     const opened = engine.open(request)
     if (request.view) ptys.attach(request.id, request.view.token, request.view.visible)
@@ -696,7 +764,11 @@ function registerIpc(): void {
     return permissions.apply(workspaceId, mode)
   })
   onIpc(IPC.ptyWrite, (_e, id: string, data: string) => ptys.userWrite(id, data))
-  handleIpc(IPC.ptySubmit, (_e, id: string, text: string) => ptys.submit(id, text))
+  handleIpc(IPC.ptySubmit, (_e, id: string, text: string) => work.submit(id, text))
+  handleIpc(IPC.workCall, (_e, name: keyof WorkApi, args: unknown[]) => {
+    if (!Object.hasOwn(work.api, name)) throw new Error('?')
+    return (work.api[name] as (...values: unknown[]) => unknown)(...args)
+  })
   onIpc(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
   onIpc(IPC.ptyKill, (_e, id: string) => {
     lostAgents.delete(id)
@@ -1061,7 +1133,7 @@ app.whenReady().then(async () => {
     dialog.showErrorBox('CodingParty', t('main.migration.failed', { error: messageOf(err) }))
     return app.exit(1)
   }
-  await bus.start()
+  await Promise.all([bus.start(), work.link.start()])
   cleanupTempFiles()
   for (const { id } of listWorkspaces()) {
     const ws = peekWorkspace(id)
@@ -1069,7 +1141,7 @@ app.whenReady().then(async () => {
     if (items?.length) savedAttention.set(id, items)
   }
   scheduleAttention()
-  spawnContext = setupCli(bus, findRole, getPrefs, agentTrust)
+  spawnContext = setupCli(bus, findRole, getPrefs, agentTrust, work.forkOf, work.link.urlFor, work.connections)
   floorTools = new FloorTools(join(app.getPath('userData'), 'testes-aprovados.json'))
   phone = new PhoneBridge(join(app.getPath('userData'), 'celular.json'), {
     agents: () => {
@@ -1093,6 +1165,8 @@ app.whenReady().then(async () => {
     screen: (id, lines) => ptys.readScreen(id, lines),
     send: (id, text) => ptys.submitAgent(id, text, () => bus.reasonOf(id) !== 'waiting'),
     interrupt: (id) => ptys.write(id, '\x03'),
+    asks: () => work.link.asks(),
+    answer: (id, answer) => work.link.answer(id, answer),
     review: async (id, receipt) => {
       const { delivery } = phoneReview(id, receipt)
       return { diff: await readDeliveryDiff(delivery), test: delivery.test?.state, requiresTest: Boolean(delivery.testCommand) }
@@ -1105,7 +1179,10 @@ app.whenReady().then(async () => {
   })
   ptys = new PtyManager(spawnContext, {
     output: (items) => send(IPC.ptyOutput, items),
-    exit: (id, exitCode) => send(IPC.ptyExit, { id, exitCode }),
+    exit: (id, exitCode) => {
+      work.onExit(id)
+      send(IPC.ptyExit, { id, exitCode })
+    },
     lost: (id, workspaceId) => {
       lostAgents.set(id, workspaceId)
       send(IPC.ptyLost, lostAgents.size)
@@ -1122,6 +1199,8 @@ app.whenReady().then(async () => {
         if (info && floor) floorTools.runTestFor(floor, info.cwd)
       }
       notifyIdle(ev)
+      work.onStatus(ev.id, ev.state, ev.reason)
+      keepAwake()
       routines.onStatus(ev.id, ev.state)
     }
   }, terminalHost.spawn)

@@ -27,7 +27,7 @@ export function newWorld({ prefs = {}, agents = ['claude', 'pi'] } = {}) {
   git(at('loja'), 'add', '-A')
   git(at('loja'), 'commit', '-m', 'inicio')
   // Abrir o app de novo com ele já aberto: a segunda cópia só chama a primeira
-  const knock = () => spawnSync(process.env.CP_EXE ?? join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe'), process.env.CP_EXE ? [] : [appDir], { env: { ...process.env, SPACEPART_PROFILE_DIR: at('perfil') }, timeout: 15_000, stdio: 'ignore' })
+  const knock = () => spawnSync(process.env.CP_EXE ?? join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe'), process.env.CP_EXE ? [] : process.env.CP_VISIVEL ? [appDir] : ['-r', join(here, 'escondido.cjs'), appDir], { env: { ...process.env, SPACEPART_PROFILE_DIR: at('perfil') }, timeout: 15_000, stdio: 'ignore' })
   const open = (extra = {}) => launch({
     appDir, exe: process.env.CP_EXE, profileDir: at('perfil'), stderrFile: at('erros.txt'),
     env: {
@@ -36,9 +36,9 @@ export function newWorld({ prefs = {}, agents = ['claude', 'pi'] } = {}) {
     }
   })
   // Tudo o que um agente escreveu
-  const wrote = (id) => {
+  const wrote = (id, what = 'txt') => {
     try {
-      return readFileSync(at('bin', `${id}.txt`), 'utf8')
+      return readFileSync(at('bin', `${id}.${what}`), 'utf8')
     } catch {
       return ''
     }

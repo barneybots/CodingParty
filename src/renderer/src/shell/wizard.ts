@@ -4,7 +4,7 @@ import { startSetupRun, useSetupRun } from '../dialogs/SetupRunDialog'
 import { useWorkspace } from '../store/workspace'
 import { canSkipPermission, create, goTo, hasConversation, terminals, teamsOf, type NewAgent } from './agents'
 import { pickFolder, projectFolder, trustFolder } from './projects'
-import { askText, choose, currentTab, focusLine, openTab, say, useShell, type Option } from './state'
+import { askText, choose, currentTab, focusLine, log, openTab, say, useShell, type Option } from './state'
 import { createTeam, inherit, join } from './teams'
 import { fold } from './refs'
 
@@ -168,7 +168,7 @@ export async function newAgent(arg = ''): Promise<void> {
   useShell.setState({ maximized: null })
   openTab(single ? 'console' : 'team')
   useWorkspace.getState().setView({ target: id, ...(single ? { terminal: startsInTerminal(kind) } : {}) })
-  if (!single && first) say(tn('con.new.teamTab', terminals().length))
+  if (!single && first) log({ kind: 'app', text: tn('con.new.teamTab', terminals().length), agent: 'team' })
   focusLine()
 }
 

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+import { create } from 'zustand'
 import { AGENT_LABELS, type AgentLimits } from '@shared/ipc'
 import { t, localeOf } from '@shared/i18n'
 import { notify, openSide, useShell } from './state'
@@ -44,13 +45,15 @@ function warn(limits: AgentLimits[]): void {
   }
 }
 
+export const useLimitList = create<{ list: AgentLimits[] }>(() => ({ list: [] }))
+
 export function useLimits(): AgentLimits[] {
-  const [limits, setLimits] = useState<AgentLimits[]>([])
+  const limits = useLimitList((s) => s.list)
   useEffect(() => {
     let alive = true
     const read = (): void => void window.spacepart.usage.limits().then((list) => {
       if (!alive) return
-      setLimits(list)
+      useLimitList.setState({ list })
       warn(list)
     }, () => undefined)
     read()

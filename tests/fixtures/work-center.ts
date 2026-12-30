@@ -81,6 +81,8 @@ test('phone credentials isolate permissions, reject replay, and revoke only one 
       screen: () => 'saída',
       send: async (...args) => { calls.push(['send', ...args]); return true },
       interrupt: (...args) => calls.push(['interrupt', ...args]),
+      asks: () => [{ id: 'pergunta', agentId: 'agent', kind: 'question', tool: '', what: 'Cor?', at: 1, questions: [{ key: 'cor', title: '', text: 'Cor?', options: [] }] }, { id: 'permissao', agentId: 'agent', kind: 'permission', tool: 'Bash', what: 'npm test', always: 'Bash(npm test)', at: 1 }],
+      answer: (...args) => calls.push(['answer', ...args]),
       review: async () => ({ diff: { patch: '+exemplo', stats: '', truncated: false }, test: 'pass', requiresTest: true }),
       approve: async (...args) => { calls.push(['approve', ...args]) }
     }
@@ -127,6 +129,17 @@ test('phone credentials isolate permissions, reject replay, and revoke only one 
     assert.equal((await call(first, 'approve', 'item')).status, 200)
     assert.equal((await call(first, 'interrupt')).status, 200)
     assert.deepEqual(calls, [['send', 'agent', 'Olá'], ['approve', 'item', 'revision', 'Meu celular'], ['interrupt', 'agent']])
+    // Responder um agente é uma permissão própria, e nunca vale para sempre
+    calls.length = 0
+    const reply = (more) => invoke(make(second, { op: 'answer', ...more }))
+    assert.equal((await reply({ id: 'permissao', allow: true })).status, 403)
+    await bridge.device({ type: 'permissions', id: second.id, permissions: { answer: true, send: false, approve: false, interrupt: false } })
+    assert.equal((await reply({ id: 'outro', allow: true })).status, 409)
+    assert.equal((await reply({ id: 'permissao' })).status, 409)
+    assert.equal((await reply({ id: 'pergunta', allow: true })).status, 400)
+    assert.equal((await reply({ id: 'permissao', allow: true, always: true })).status, 200)
+    assert.equal((await reply({ id: 'pergunta', allow: true, answers: { cor: ['Azul'], outra: ['x'] } })).status, 200)
+    assert.deepEqual(calls, [['answer', 'permissao', { allow: true, reason: undefined, answers: undefined }], ['answer', 'pergunta', { allow: true, reason: undefined, answers: { cor: ['Azul'] } }]])
     const malformed = make(first, { op: 'list' })
     malformed.headers['x-sig'] = 'é'.repeat(64)
     assert.equal((await invoke(malformed)).status, 401)

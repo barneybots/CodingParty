@@ -139,6 +139,52 @@ export function codexNotifyOverride(signalCmd: string): string | undefined {
 export const OPENCODE2_PLUGIN = `${OPENCODE_COMMON}
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// Texto ao vivo, permissões e perguntas: vão para o app, que devolve a resposta da pessoa. Sem o
+// app, ou se ela responder aqui no terminal, nada muda
+const link = process.env.SPACEPART_LINK
+const waits = new Map()
+let live = { key: "", text: "", timer: undefined }
+
+async function post(body, signal) {
+  if (!link) return {}
+  const answer = await fetch(link, { method: "POST", signal, headers: { "content-type": "application/json", "x-spacepart-token": process.env.SPACEPART_TOKEN ?? "" }, body: JSON.stringify(body) })
+  return answer.ok ? answer.json() : {}
+}
+
+function talk(data, final) {
+  const key = data.assistantMessageID + ":" + data.ordinal
+  if (live.key !== key) live = { key, text: "", timer: undefined }
+  live.text = final ? data.text : live.text + data.delta
+  clearTimeout(live.timer)
+  const now = live
+  const send = () => { now.timer = undefined; now.at = Date.now(); void post({ opencode: "text", key, text: now.text, final }).catch(() => {}) }
+  if (final || Date.now() - (now.at ?? 0) > 120) send()
+  else now.timer = setTimeout(send, 120)
+}
+
+async function ask(ctx, type, data) {
+  const form = data.form
+  const id = form?.id ?? data.id
+  const stop = new AbortController()
+  waits.set(id, stop)
+  try {
+    const answer = await post({ opencode: type, data }, stop.signal)
+    if (type === "permission" && answer.decision) await ctx.permission.reply({ sessionID: data.sessionID, requestID: id, decision: answer.decision })
+    if (type === "form" && answer.answer) await ctx.session.form.reply({ sessionID: form.sessionID, formID: id, answer: answer.answer })
+    if (type === "form" && answer.cancel) await ctx.session.form.cancel({ sessionID: form.sessionID, formID: id })
+  } catch {} finally {
+    waits.delete(id)
+  }
+}
+
+function relay(ctx, type, data) {
+  if (type === "session.text.delta") talk(data, false)
+  else if (type === "session.text.ended") talk(data, true)
+  else if (type === "permission.asked") void ask(ctx, "permission", data)
+  else if (type === "form.created") void ask(ctx, "form", data)
+  else if (["permission.replied", "form.replied", "form.cancelled"].includes(type)) waits.get(data.requestID ?? data.id)?.abort()
+}
+
 function event(type, sessionID) {
   if (type === "session.execution.started") {
     if (busy.size === 0) remember(sessionID)
@@ -161,7 +207,10 @@ export default {
     void (async () => {
       while (!stop.signal.aborted) {
         try {
-          for await (const e of ctx.event.subscribe({ signal: stop.signal })) event(e.type, e.data?.sessionID)
+          for await (const e of ctx.event.subscribe({ signal: stop.signal })) {
+            event(e.type, e.data?.sessionID ?? e.data?.form?.sessionID)
+            if (e.data) relay(ctx, e.type, e.data)
+          }
         } catch {}
         await pause(1000)
       }

@@ -34,12 +34,13 @@ export function buildTopology(nodes: ProjectNode[], edges: ProjectEdge[], roles:
   const members = new Map<string, string[]>()
   for (const { id, type, data } of nodes) {
     if (type === 'terminal') {
-      const { title, kind, roleId, host, delegatedBy, cwd, model, bypass } = data as TerminalNodeData
+      const { title, kind, roleId, host, delegatedBy, cwd, model, bypass, archived, forkOf, modelName, effort, mode } = data as TerminalNodeData
+      if (archived) continue
       topology.terminals.push({
         id, title, kind, roleId, delegatedBy,
         role: roles.find((r) => r.id === roleId)?.name,
         remote: host && host.type !== 'local' ? host.type : undefined,
-        launch: { cwd, host, model, bypass: bypass === true }
+        launch: { cwd, host, model, bypass: bypass === true, fork: forkOf, modelName, effort, mode }
       })
     } else if (type === 'note') {
       const { title, text } = data as NoteNodeData

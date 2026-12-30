@@ -188,6 +188,8 @@ export interface SetupCheck {
 }
 
 export interface PhonePermissions {
+  // Responder permissões e perguntas dos agentes
+  answer: boolean
   send: boolean
   approve: boolean
   interrupt: boolean
@@ -296,7 +298,17 @@ export interface PermissionSwitch {
   unsupported: string[]
 }
 
-export interface PtySpawnOptions {
+// Quanto o agente pode fazer sem perguntar. "plano": só estuda e propõe
+export type AgentMode = 'pergunta' | 'edita' | 'plano' | 'auto'
+// O que vale para a próxima abertura do agente
+export interface LaunchTuning {
+  fork?: string
+  modelName?: string
+  effort?: string
+  mode?: AgentMode
+}
+
+export interface PtySpawnOptions extends LaunchTuning {
   id: string
   workspaceId: string
   kind: AgentKind
@@ -340,6 +352,10 @@ export interface AgentLaunch {
   host?: TerminalHost
   model?: ClaudeModel
   bypass?: boolean
+  fork?: string
+  modelName?: string
+  effort?: string
+  mode?: AgentMode
 }
 
 export type ClaudeModel = 'opus' | 'sonnet' | 'haiku'
@@ -371,6 +387,12 @@ export interface Prefs {
   terminalFont: string
   // Animações da interface (o Windows com "efeitos de animação" desligados também desliga)
   animations: boolean
+  // Guarda uma foto dos arquivos antes de cada pedido, para voltar no tempo
+  snapshots: boolean
+  // Não deixa o PC dormir enquanto algum agente trabalha
+  keepAwake: boolean
+  // Agente parado há tantos minutos fecha para liberar memória, e abre quando a pessoa escreve (0: nunca)
+  sleepAfter: number
   // Selecionar texto num terminal já copia
   copyOnSelect: boolean
   // Lê os limites do plano pela barra de status do Claude Code (painel de uso)
@@ -489,6 +511,9 @@ export const DEFAULT_PREFS: Prefs = {
   backgroundStrength: 'medio',
   comfortableText: false,
   agentView: 'conversa',
+  snapshots: true,
+  keepAwake: false,
+  sleepAfter: 0,
   pet: true,
   petName: '',
   uiSounds: false,
@@ -689,6 +714,19 @@ export interface TerminalNodeData {
   bypass?: boolean
   // Descarregado: o processo foi encerrado para liberar memória e só volta quando a pessoa pedir
   unloaded?: boolean
+  // Nome da conversa dado pela pessoa (sem ele, vale o primeiro pedido)
+  label?: string
+  // Guardada: não liga nem aparece entre os agentes, até a pessoa trazer de volta
+  archived?: boolean
+  pinned?: boolean
+  // Conversa de onde esta foi copiada: vale até ela ter a própria
+  forkOf?: string
+  // Modelo dos outros agentes (o do Claude Code fica em "model"), esforço e modo
+  modelName?: string
+  effort?: string
+  mode?: AgentMode
+  // Retoma sozinha quando o limite de uso voltar
+  autoResume?: boolean
   [key: string]: unknown
 }
 
@@ -1207,6 +1245,8 @@ export interface ProjectView {
   closed?: string[]
   // Para quem vai o que ela escreve ("all": a equipe)
   target?: string
+  // Só a conversa deste agente (sem isso, todas as do projeto juntas)
+  solo?: string
   // Conversa ou terminal na aba da conversa
   terminal?: boolean
   // Divisórias dos painéis (0 a 1)
@@ -1372,7 +1412,14 @@ export interface ChatChange {
   lines: string[]
 }
 
+// Os passos que o agente anotou para si
+export interface PlanStep {
+  text: string
+  state: 'todo' | 'doing' | 'done'
+}
+
 export interface ChatSnapshot {
+  plan?: PlanStep[]
   // Muda quando chega algo novo
   rev: string
   entries: ChatEntry[]
@@ -1537,6 +1584,9 @@ export interface NoteAppend {
 }
 
 export const IPC = {
+  // Conversas, fila, permissões, fotos, mudanças e arquivos (shared/work.ts): método + argumentos
+  workCall: 'work:call',
+  workEvent: 'work:event',
   ptySpawn: 'pty:spawn',
   ptyWrite: 'pty:write',
   ptySubmit: 'pty:submit',

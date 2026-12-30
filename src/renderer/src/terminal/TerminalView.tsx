@@ -7,6 +7,7 @@ import type { AgentKind } from '@shared/ipc'
 import { Icon } from '../components/Icon'
 import { token, useThemeKey } from '../components/theme'
 import { startsFresh, takePendingPrompt, useWorkspace } from '../store/workspace'
+import { findTalk, useTalks } from '../shell/talks'
 import { gpuFor } from './gpu'
 import { terminalTheme } from './xterm-theme'
 import { t as translate } from '@shared/i18n'
@@ -38,7 +39,8 @@ function fontStack(name?: string): string {
 }
 
 // Cada terminal montado na janela tem um número: o motor sabe para qual está mandando
-let lastToken = 0
+// (nas janelas separadas, começa noutro ponto para nunca repetir)
+let lastToken = location.hash.startsWith('#talk=') ? Date.now() % 1e9 : 0
 
 interface Props {
   id: string
@@ -86,7 +88,9 @@ export function TerminalView({
   // Busca no terminal (Ctrl+F)
   const [finding, setFinding] = useState(false)
   const openFind = useRef(() => setFinding(true))
-  const unloaded = useWorkspace((s) => s.nodes.some((n) => n.id === id && n.type === 'terminal' && n.data.unloaded === true))
+  useTalks((s) => s.projects)
+  useWorkspace((s) => s.nodes.find((n) => n.id === id))
+  const unloaded = findTalk(id)?.agent.data.unloaded === true
   const epoch = useWorkspace((s) => s.terminalEpochs[id])
   // Lidos só ao iniciar o processo (mudar não reinicia o agente)
   const latest = useRef({ onExit, onFocus, onCols, restarted, fontSize, fontFamily })
@@ -223,7 +227,7 @@ export function TerminalView({
         cols: term.cols,
         rows: term.rows,
         view: { token, visible: shown }
-      }, useWorkspace.getState().topology())
+      }, useWorkspace.getState().workspaceId === workspaceId ? useWorkspace.getState().topology() : undefined)
       .catch((err: unknown) => {
         if (disposed) return
         // O Electron põe o nome do canal antes da mensagem

@@ -66,6 +66,7 @@ import {
   type WorkspaceFile,
   type WorkspaceMeta
 } from '@shared/ipc'
+import type { WorkEvent } from '@shared/work'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, payload: T): void => cb(payload)
@@ -127,6 +128,12 @@ const api = {
     // Consumo de contexto dos agentes (painel de economia)
     onUsage: (cb: (report: AgentUsage[]) => void): (() => void) => subscribe(IPC.ptyUsage, cb),
     onStatus: (cb: (ev: PtyStatusEvent) => void): (() => void) => subscribe(IPC.ptyStatus, cb)
+  },
+
+  // Conversas, fila, permissões, fotos dos arquivos, mudanças e arquivos (shared/work.ts)
+  work: {
+    call: (name: string, args: unknown[]): Promise<unknown> => ipcRenderer.invoke(IPC.workCall, name, args),
+    onEvent: (cb: (event: WorkEvent) => void): (() => void) => subscribe(IPC.workEvent, cb)
   },
 
   workspace: {

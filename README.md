@@ -16,6 +16,10 @@ into tasks and hand back deliveries for you to review.
 | | |
 |---|---|
 | **Console** | Write in the line at the bottom. `@` picks the agent, `/` runs commands, `#` mentions files and notes, `$` uses a saved request. |
+| **Split view** | Up to four conversations side by side, from any project, each with its own line, terminal, changes and files. |
+| **Permissions as cards** | Permissions, questions and plans show up as buttons in the conversation, with what will change. |
+| **Go back** | Each request keeps your files first, so you can return the files, the conversation or both. |
+| **Changes** | Review line by line, comment, undo a piece, commit, push and open a pull request. |
 | **Simple or complete** | Start with one agent and a chat. Terminals side by side, a board, notes, a browser and more appear as you need them. |
 | **Teams** | Start from a ready-made team or build your own. Whoever is in the same team can talk; you see what each agent can reach. |
 | **Runs** | Hand over a whole job: independent tasks run in parallel, and each one receives a summary of what came before. |

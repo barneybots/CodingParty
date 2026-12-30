@@ -2,7 +2,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, stat
 import os from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { AgentKind, ChatChange, ChatEntry, ChatSnapshot } from '@shared/ipc'
+import type { AgentKind, ChatChange, ChatEntry, ChatSnapshot, PlanStep } from '@shared/ipc'
 
 // A conversa de um agente, como a interface mostra: o que foi pedido, as respostas, o que ele fez
 // (com um resumo do resultado) e as mensagens do CodingParty. Sai do que o próprio agente grava:
@@ -25,7 +25,7 @@ const row = (value: unknown): Row => (value && typeof value === 'object' && !Arr
 const list = (value: unknown): Row[] => (Array.isArray(value) ? value.map(row) : [])
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-function summary(input: Row): string {
+export function summary(input: Row): string {
   for (const key of ['command', 'cmd', 'file_path', 'filePath', 'path', 'pattern', 'query', 'url', 'message', 'description', 'code']) {
     if (typeof input[key] === 'string') return input[key]
     if (Array.isArray(input[key])) return input[key].join(' ')
@@ -58,7 +58,7 @@ export function changeOfPatch(patch: string): ChatChange {
   }
 }
 
-function claudeChange(name: string, input: Row): ChatChange | undefined {
+export function claudeChange(name: string, input: Row): ChatChange | undefined {
   if (name === 'Write') return changeOf('', str(input.content))
   if (name === 'Edit') return changeOf(str(input.old_string), str(input.new_string))
   if (name !== 'MultiEdit') return undefined
@@ -66,10 +66,33 @@ function claudeChange(name: string, input: Row): ChatChange | undefined {
   return { added: all.reduce((n, c) => n + c.added, 0), removed: all.reduce((n, c) => n + c.removed, 0), lines: all.flatMap((c) => c.lines).slice(0, CHANGE_LINES) }
 }
 
+const stepState = (status: unknown): PlanStep['state'] => (status === 'completed' || status === 'done' ? 'done' : status === 'in_progress' ? 'doing' : 'todo')
+
 // Monta as falas a partir das linhas de um agente
-class Script {
+export class Script {
   entries: ChatEntry[] = []
+  plan: PlanStep[] = []
+  // Passos criados um a um: o número só vem na resposta
+  private steps = new Map<string, PlanStep>()
   private tools = new Map<string, ChatEntry>()
+
+  // As ferramentas de anotar passos: a lista inteira de uma vez, ou um passo por vez
+  note(id: string, name: string, input: Row): void {
+    const whole = list(input.todos ?? input.plan)
+    if (whole.length) this.plan = whole.map((one) => ({ text: str(one.content) || str(one.step) || str(one.text), state: stepState(one.status) }))
+    else if (name === 'TaskCreate') {
+      if (this.plan.length && this.plan.every((step) => step.state === 'done')) this.plan = []
+      const step: PlanStep = { text: str(input.subject), state: 'todo' }
+      this.plan.push(step)
+      this.steps.set(id, step)
+    } else if (name === 'TaskUpdate') {
+      const step = this.steps.get(`#${String(input.taskId)}`)
+      if (!step) return
+      if (input.status === 'deleted') this.plan = this.plan.filter((one) => one !== step)
+      else if (input.status) step.state = stepState(input.status)
+      if (str(input.subject)) step.text = str(input.subject)
+    }
+  }
 
   user(text: string, at: number): void {
     const clean = text.trim()
@@ -97,6 +120,9 @@ class Script {
     if (!entry) return
     this.tools.delete(id)
     entry.result = resultText(content)
+    const step = this.steps.get(id)
+    const number = step && /#(\d+)/.exec(entry.result)?.[1]
+    if (number) this.steps.set(`#${number}`, step)
     if (error) entry.error = true
   }
 
@@ -115,6 +141,7 @@ export function claudeLine(script: Script, line: Row): void {
     else if (block.type === 'tool_use') {
       const input = row(block.input)
       script.tool(str(block.id), str(block.name), summary(input), at, claudeChange(str(block.name), input))
+      script.note(str(block.id), str(block.name), input)
     } else if (block.type === 'tool_result') script.result(str(block.tool_use_id), block.content, block.is_error === true)
   }
 }
@@ -140,6 +167,7 @@ export function codexLine(script: Script, line: Row): void {
     const files = [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((match) => match[1].trim())
     const text = files.length ? files.join(', ') : Object.keys(input).length ? summary(input) : raw.slice(0, 400)
     script.tool(str(item.call_id), files.length ? 'apply_patch' : str(item.name), text, at, files.length ? changeOfPatch(patch) : undefined)
+    script.note(str(item.call_id), str(item.name), input)
   } else if (item.type === 'function_call_output' || item.type === 'custom_tool_call_output') script.result(str(item.call_id), item.output, false)
 }
 
@@ -153,7 +181,7 @@ class LineFile {
 
   read(): ChatSnapshot {
     if (existsSync(this.path)) this.readNew()
-    return { rev: `${this.path}:${this.rev}`, entries: this.script.entries.slice(-MAX_ENTRIES) }
+    return { rev: `${this.path}:${this.rev}`, entries: this.script.entries.slice(-MAX_ENTRIES), plan: this.script.plan }
   }
 
   private readNew(): void {
@@ -202,7 +230,7 @@ const parse = (data: unknown): Row => {
 
 // ---------- OpenCode ----------
 
-const openCodeFile = (): string => join(process.env.XDG_DATA_HOME || join(os.homedir(), '.local', 'share'), 'opencode', 'opencode.db')
+export const openCodeFile = (): string => join(process.env.XDG_DATA_HOME || join(os.homedir(), '.local', 'share'), 'opencode', 'opencode.db')
 
 class OpenCodeChat {
   private db?: DatabaseSync
@@ -218,7 +246,7 @@ class OpenCodeChat {
       }
       const rev = `${session}:${stamp('session_message')}:${stamp('session_part')}`
       if (rev === known) return null
-      return { rev, entries: this.build(session) }
+      return { rev, ...this.build(session) }
     } catch (err) {
       // Banco trocado numa atualização do OpenCode: tenta abrir de novo na próxima
       this.db = undefined
@@ -227,7 +255,7 @@ class OpenCodeChat {
     }
   }
 
-  private build(session: string): ChatEntry[] {
+  private build(session: string): Omit<ChatSnapshot, 'rev'> {
     const messages = this.db!.prepare('SELECT id, type, time_created AS at, data FROM session_message WHERE session_id = ? ORDER BY seq DESC LIMIT ?').all(session, MAX_ENTRIES).reverse()
     const parts = this.db!.prepare('SELECT type, data, time_created AS at FROM session_part WHERE message_id = ? ORDER BY ordinal')
     const script = new Script()
@@ -243,10 +271,11 @@ class OpenCodeChat {
         const files = list(row(state.metadata).files)
         const change = files.length ? changeOfPatch(files.map((file) => str(file.patch)).join('\n')) : data.name === 'write' ? changeOf('', str(input.content)) : undefined
         script.tool(str(data.id), str(data.name), summary(input), part.at, change)
+        script.note(str(data.id), str(data.name), input)
         if (state.status === 'completed' || state.status === 'error') script.result(str(data.id), state.content, state.status === 'error')
       }
     }
-    return script.entries.slice(-MAX_ENTRIES)
+    return { entries: script.entries.slice(-MAX_ENTRIES), plan: script.plan }
   }
 }
 
@@ -256,7 +285,7 @@ const codexSessionsDir = (): string => join(process.env.CODEX_HOME || join(os.ho
 const samePath = (a: string, b: string): boolean => a.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase() === b.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
 
 // Primeira linha do arquivo: pasta e hora em que a conversa começou
-function codexHeader(path: string): { cwd: string; at: number } | undefined {
+export function codexHeader(path: string): { cwd: string; at: number } | undefined {
   const file = openSync(path, 'r')
   try {
     const buffer = Buffer.alloc(512 * 1024)

@@ -44,7 +44,16 @@ const PAGE_TEXTS = {
   messageFor: 'backend.phonePage.messageFor',
   send: 'backend.phonePage.send',
   emptyScreen: 'backend.phonePage.emptyScreen',
-  openQr: 'backend.phonePage.openQr'
+  openQr: 'backend.phonePage.openQr',
+  asks: 'backend.phonePage.asks',
+  wantsTo: 'backend.phonePage.wantsTo',
+  plan: 'backend.phonePage.plan',
+  allow: 'backend.phonePage.allow',
+  deny: 'backend.phonePage.deny',
+  why: 'backend.phonePage.why',
+  other: 'backend.phonePage.other',
+  answer: 'backend.phonePage.answer',
+  onComputer: 'backend.phonePage.onComputer'
 } satisfies Record<string, Key>
 
 const escapeHtml = (text: string): string =>
@@ -96,6 +105,13 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
 .error { color: var(--accent); font-size: 13px; margin: 8px 0; }
 .task { margin-bottom: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
 .task p { margin: 4px 0; }
+.ask { border-color: var(--warn); }
+.ask pre { min-height: 0; max-height: 40vh; margin: 8px 0; }
+.ask fieldset { margin: 8px 0; padding: 0; border: 0; }
+.ask legend { padding: 0; font-weight: 600; }
+.ask label { display: flex; gap: 10px; padding: 8px 0; }
+.ask input[type="text"] { width: 100%; padding: 9px 10px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.row button { flex: 1; }
 .empty { padding: 32px 8px; color: var(--muted); text-align: center; }
 </style>
 </head>
@@ -186,16 +202,68 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
     main.replaceChildren();
   }
 
+  // O que um agente está pedindo
+  function askCard(ask, name, canAnswer, after) {
+    var card = el('section', 'task ask'), error = el('p', 'error');
+    card.appendChild(el('strong', '', name));
+    card.appendChild(el('p', 'note', ask.kind === 'plan' ? L.plan : ask.kind === 'question' ? L.asks : f(L.wantsTo, { tool: ask.tool })));
+    if (ask.why) card.appendChild(el('p', '', ask.why));
+    if (ask.plan || (ask.kind === 'permission' && ask.what)) card.appendChild(el('pre', '', ask.plan || ask.what));
+    if (ask.change && ask.change.lines.length) card.appendChild(el('pre', '', ask.change.lines.join('\n')));
+    var picked = {};
+    (ask.questions || []).forEach(function (q, n) {
+      var set = el('fieldset');
+      set.appendChild(el('legend', '', q.text));
+      picked[q.key] = function () {
+        var values = Array.prototype.map.call(set.querySelectorAll('input:checked'), function (i) { return i.value; });
+        var other = set.querySelector('input[type="text"]');
+        return other && other.value.trim() ? (q.many ? values.concat(other.value.trim()) : [other.value.trim()]) : values;
+      };
+      q.options.forEach(function (o) {
+        var label = el('label'), input = el('input');
+        input.type = q.many ? 'checkbox' : 'radio'; input.name = ask.id + n; input.value = o.value;
+        label.appendChild(input); label.appendChild(el('span', '', o.label + (o.hint ? ' · ' + o.hint : '')));
+        set.appendChild(label);
+      });
+      if (q.open) { var text = el('input'); text.type = 'text'; text.placeholder = L.other; set.appendChild(text); }
+      card.appendChild(set);
+    });
+    if (!canAnswer) { card.appendChild(el('p', 'note', L.onComputer)); return card; }
+    var row = el('div', 'row'), no = el('button', '', L.deny), yes = el('button', 'primary', ask.kind === 'question' ? L.answer : L.allow);
+    function reply(allow, reason) {
+      var answers = {};
+      Object.keys(picked).forEach(function (key) { answers[key] = picked[key](); });
+      no.disabled = yes.disabled = true;
+      api({ op: 'answer', id: ask.id, allow: allow, reason: reason, answers: answers }).then(after)
+        .catch(function (e) { error.textContent = e.message; no.disabled = yes.disabled = false; });
+    }
+    no.onclick = function () { var reason = prompt(L.why); if (reason !== null) reply(false, reason); };
+    yes.onclick = function () { reply(true); };
+    row.appendChild(no); row.appendChild(yes); card.appendChild(row); card.appendChild(error);
+    return card;
+  }
+
   function showList() {
     screen(null, 'CodingParty');
-    var last = '';
+    var last = '', lastAsks = '', asks = el('div', '');
     var load = function () {
       api({ op: 'list' }).then(function (data) {
         if (current) return;
         var next = JSON.stringify(data);
         if (next === last) return;
         last = next;
-        main.replaceChildren();
+        // Os pedidos só são refeitos quando mudam: o que a pessoa já marcou fica
+        var nextAsks = JSON.stringify([data.asks, data.permissions.answer]);
+        if (nextAsks !== lastAsks) {
+          lastAsks = nextAsks;
+          asks.replaceChildren();
+          data.asks.forEach(function (ask) {
+            var from = data.agents.find(function (a) { return a.id === ask.agentId; });
+            if (from) asks.appendChild(askCard(ask, from.title, data.permissions.answer, load));
+          });
+        }
+        while (main.lastChild && main.lastChild !== asks) main.lastChild.remove();
+        if (main.firstChild !== asks) main.replaceChildren(asks);
         if (data.items.length) main.appendChild(el('h2', 'ws', L.workCenter));
         data.items.forEach(function (item) {
           var card = el('section', 'task');
@@ -267,6 +335,8 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
   function showAgent(a, permissions) {
     screen(a, a.title);
     var pre = el('pre', '', L.loadingScreen), error = el('p', 'error'), actions = el('div', 'row'), composer = el('div', '');
+    var asks = el('div', ''), lastAsks = '';
+    main.appendChild(asks);
     main.appendChild(pre);
     var stop = el('button', '', L.interrupt);
     stop.onclick = function () {
@@ -295,6 +365,11 @@ textarea { width: 100%; min-height: 76px; padding: 10px; color: var(--text); bac
       api({ op: 'screen', id: a.id, lines: 100 }).then(function (data) {
         if (current !== a) return;
         showPermissions(data.permissions);
+        var nextAsks = JSON.stringify([data.asks, data.permissions.answer]);
+        if (nextAsks !== lastAsks) {
+          lastAsks = nextAsks;
+          asks.replaceChildren.apply(asks, data.asks.map(function (ask) { return askCard(ask, a.title, data.permissions.answer, refresh); }));
+        }
         sub.textContent = stateOf(data.agent)[1];
         if (pre.textContent !== data.screen) { pre.textContent = data.screen || L.emptyScreen; if (stick) pre.scrollTop = pre.scrollHeight; }
       }).catch(function (e) { if (current === a) error.textContent = e.message; });

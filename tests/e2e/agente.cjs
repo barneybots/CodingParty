@@ -8,6 +8,10 @@
 //   !entregue 2 | feito  commita a pasta e entrega a tarefa 2 com esse commit
 //   !perigo sudo x       passa o comando pela trava, como o gancho do Claude Code
 //   !fale 10             escreve sem parar por 10 s
+//   !diga um texto longo escreve aos poucos, avisando o app como o gancho de texto do Claude Code
+//   !permita npm test    pede permissão pelo gancho e conta a resposta
+//   !escolha Cor?|A|B    faz uma pergunta com opções pelo gancho
+//   !limite              mostra que o limite de uso acabou
 //   !caia                fecha com erro
 const fs = require('node:fs')
 const os = require('node:os')
@@ -49,7 +53,46 @@ function tool(name, input, result, error = false) {
 // A tentativa da última tarefa recebida: o retorno de uma etapa precisa dela
 let attempt = ''
 let answered = null
+// Os ganchos que o app passou em --settings
+const hooks = (() => {
+  const given = after('--settings')
+  if (!given) return {}
+  return JSON.parse(given.trim().startsWith('{') ? given : fs.readFileSync(given, 'utf8')).hooks ?? {}
+})()
+async function hook(event, body) {
+  const found = (hooks[event] ?? []).flatMap((one) => one.hooks).find((one) => one.type === 'http')
+  if (!found) return {}
+  const reply = await fetch(found.url, { method: 'POST', headers: { 'content-type': 'application/json', ...Object.fromEntries(Object.entries(found.headers ?? {}).map(([name, value]) => [name, value.replace(/\$(\w+)/g, (_, key) => process.env[key] ?? '')])) }, body: JSON.stringify({ session_id: session, cwd: process.cwd(), hook_event_name: event, ...body }) })
+  const text = await reply.text()
+  return text ? JSON.parse(text) : {}
+}
 const jobs = {
+  async diga(arg) {
+    const message_id = randomUUID()
+    const words = arg.split(' ')
+    for (const [index, word] of words.entries()) {
+      await hook('MessageDisplay', { message_id, index, final: index === words.length - 1, delta: `${word} ` })
+      await sleep(250)
+    }
+    record('assistant', [{ type: 'text', text: arg }])
+  },
+  async permita(arg) {
+    signal('waiting')
+    const { hookSpecificOutput: out } = await hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: arg, description: 'para testar' }, permission_suggestions: [{ type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: [{ toolName: 'Bash', ruleContent: arg }] }] })
+    signal('busy')
+    print(`resposta: ${JSON.stringify(out?.decision ?? null)}\n`)
+    tool('Bash', { command: arg }, out?.decision?.behavior === 'allow' ? 'rodou' : 'negado', out?.decision?.behavior !== 'allow')
+  },
+  async escolha(arg) {
+    const [question, ...labels] = arg.split('|')
+    signal('waiting')
+    const { hookSpecificOutput: out } = await hook('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question, header: 'Escolha', multiSelect: false, options: labels.map((label) => ({ label, description: '' })) }] } })
+    signal('busy')
+    print(`escolheu: ${JSON.stringify(out?.decision?.updatedInput?.answers ?? null)}\n`)
+  },
+  limite() {
+    print('You have hit your usage limit\n')
+  },
   espere: (arg) => sleep(Number(arg) * 1000),
   mude(arg) {
     const [name, text = ''] = arg.split('|').map((part) => part.trim())
@@ -102,6 +145,7 @@ let queue = Promise.resolve()
 const submit = (text) => (queue = queue.then(async () => {
   signal('busy')
   record('user', text)
+  fs.appendFileSync(path.join(__dirname, `${id}.pedidos`), `${text}\n`)
   attempt = /--(?:tentativa|attempt) ([\w-]+)/.exec(text)?.[1] ?? attempt
   print('\ntrabalhando\n')
   await sleep(300)

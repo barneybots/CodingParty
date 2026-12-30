@@ -3,7 +3,13 @@
 import { spawn } from 'node:child_process'
 import { openSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
+import { constants, setPriority } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// Tudo o que os testes abrem herda a prioridade baixa
+setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
+const HIDDEN = join(dirname(fileURLToPath(import.meta.url)), 'escondido.cjs')
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -34,10 +40,11 @@ const freePort = () =>
     })
   })
 
-export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFile, autoConfirm = true }) {
+export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFile, autoConfirm = true, attach }) {
   port ??= await freePort()
-  const file = exe ?? join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe')
-  const args = exe ? [] : [appDir]
+  const file = exe ?? join(appDir ?? '', 'node_modules', 'electron', 'dist', 'electron.exe')
+  const visible = Boolean(process.env.CP_VISIVEL)
+  const args = exe ? [] : visible ? [appDir] : ['-r', HIDDEN, appDir]
   // No Windows "Path" e "PATH" são a mesma variável: remove as versões antigas antes de
   // aplicar as novas, senão o processo pode herdar a antiga.
   const finalEnv = { ...process.env }
@@ -48,7 +55,7 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   // stderrFile: guarda a saída de erro do app (uma queda nativa escreve o motivo ali)
   const stdio = ['ignore', 'ignore', stderrFile ? openSync(stderrFile, 'a') : 'ignore']
   // Uma janela de teste coberta por outra contaria como escondida, e o app descansa quando não é visto
-  const child = spawn(file, [...args, `--remote-debugging-port=${port}`, '--disable-features=CalculateNativeWinOcclusion'], { stdio, env: finalEnv })
+  const child = attach ? undefined : spawn(file, [...args, `--remote-debugging-port=${port}`, '--disable-features=CalculateNativeWinOcclusion'], { stdio, env: finalEnv })
   const startedAt = Date.now()
   const targets = async () => {
     try {
@@ -60,7 +67,7 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   // A janela principal é a página que não é a tela de carregamento (data:) nem um portal.
   // Enquanto procura, anota se a tela de carregamento apareceu.
   let splashSeen = false
-  const target = await waitFor(
+  const target = attach ?? await waitFor(
     async () => {
       const list = await targets()
       if (list.some((t) => t.url.startsWith('data:'))) splashSeen = true
@@ -99,6 +106,7 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
   })
   await send('Page.enable')
   await send('Runtime.enable')
+  if (!visible) await send('Emulation.setFocusEmulationEnabled', { enabled: true })
   // Confirmações e avisos do próprio app (dialogs/ConfirmDialog.tsx): aceita e registra, como as
   // do window.confirm. autoConfirm: false deixa a tela aberta para o teste responder.
   let confirmTimer
@@ -208,10 +216,11 @@ export async function launch({ appDir, exe, profileDir, env = {}, port, stderrFi
     ])
     await sleep(1500)
     ws.close()
-    child.kill()
+    child?.kill()
   }
   return {
     child,
+    attach: (page) => launch({ port, attach: page, autoConfirm: false }),
     startedAt,
     splashSeen: () => splashSeen,
     targets,

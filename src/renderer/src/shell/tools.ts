@@ -2,21 +2,30 @@ import { useWorkspace } from '../store/workspace'
 import { newTask } from './board'
 import { BoardView, boardBadge } from './BoardView'
 import { BrowserView, newPage } from './BrowserView'
+import { ChangesView } from './ChangesView'
 import { register } from './commands'
 import { CopiesView, newCopy, newRace } from './CopiesView'
+import { targets } from './agents'
+import { Connections, freeTerminal, Past, runProject } from './Extras'
 import { FilesView } from './FilesView'
+import { handoff, secondOpinion, sideQuestion } from './handoff'
+import { divide, newTalk } from './open'
+import { openSearch } from './Search'
 import { ImagesView, newGenerator } from './ImagesView'
 import { newNote, NotesView } from './NotesView'
 import { Activity, Brain, Pending, Usage } from './Panels'
-import { setTab } from './Shell'
+import { setTab } from './views'
 import { setPanel } from './Side'
 import { Moved } from './Moved'
-import { openSide, openTab } from './state'
+import { openSide, openTab, say } from './state'
+import { t } from '@shared/i18n'
+import { tune } from './tune'
 import { TaskPanel } from './TaskPanel'
 import { Teams } from './TeamsPanel'
 
 // As ferramentas do projeto: cada uma com a aba ou o painel e os comandos dela
 
+setTab('changes', ChangesView)
 setTab('board', BoardView, boardBadge)
 setTab('notes', NotesView)
 setTab('copies', CopiesView)
@@ -24,6 +33,8 @@ setTab('files', FilesView)
 setTab('browser', BrowserView)
 setTab('images', ImagesView)
 
+setPanel('past', Past)
+setPanel('connections', Connections)
 setPanel('task', TaskPanel)
 setPanel('teams', Teams)
 setPanel('migration', Moved)
@@ -34,7 +45,27 @@ setPanel('pending', Pending)
 
 const store = useWorkspace.getState
 
+// Com quem a pessoa está falando agora
+const me = (run: (id: string) => unknown) => (): unknown => {
+  const [agent] = targets()
+  return agent && agent.data.kind !== 'shell' ? run(agent.id) : say(t('con.noAgent'))
+}
+
 register(
+  { id: 'talk', pt: 'conversa', en: 'chat', run: () => newTalk(store().workspaceId) },
+  { id: 'divide', pt: 'dividir', en: 'split', run: divide },
+  { id: 'search', pt: 'buscar', en: 'search', anywhere: true, run: () => openSearch() },
+  { id: 'changes', pt: 'mudancas', en: 'changes', run: () => openTab('changes') },
+  { id: 'terminal', pt: 'terminal', en: 'terminal', run: freeTerminal },
+  { id: 'start', pt: 'rodar', en: 'start', run: runProject },
+  { id: 'ask', pt: 'pergunta', en: 'ask', run: (arg) => me((id) => sideQuestion(id, true, arg || undefined))() },
+  { id: 'second', pt: 'segunda', en: 'second', run: me(secondOpinion) },
+  { id: 'hand', pt: 'passar', en: 'handoff', run: me(handoff) },
+  { id: 'model', pt: 'modelo', en: 'model', run: me((id) => tune(id, 'model')) },
+  { id: 'effort', pt: 'esforco', en: 'effort', run: me((id) => tune(id, 'effort')) },
+  { id: 'mode', pt: 'modo', en: 'mode', run: me((id) => tune(id, 'mode')) },
+  { id: 'past', pt: 'antigas', en: 'past', run: () => openSide('past') },
+  { id: 'links', pt: 'conexoes', en: 'connections', run: () => openSide('connections') },
   { id: 'teams', pt: 'equipes', en: 'teams', run: () => openSide('teams') },
   { id: 'task', pt: 'tarefa', en: 'task', run: (arg) => newTask(arg) },
   { id: 'board', pt: 'quadro', en: 'board', run: () => openTab('board') },
